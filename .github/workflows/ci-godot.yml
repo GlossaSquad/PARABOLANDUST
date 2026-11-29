@@ -51,7 +51,7 @@ jobs:
 
       - name: Upload test log artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: godot-test-logs-${{ github.sha }}
           path: ci-artifacts/test-consistency.log
@@ -71,7 +71,7 @@ jobs:
           tar --exclude='.godot' -czf "staging-out/parabolan-dust-${GITHUB_SHA::7}.tar.gz" "${PROJECT_DIR}"
 
       - name: Upload staging artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: parabolan-dust-staging-${{ github.sha }}
           path: staging-out/*.tar.gz
