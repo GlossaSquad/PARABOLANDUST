@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Parabolan Dust
 
 A dark, humorous **first-person retro PS1 / Win95 terminal roguelike** set in **Nowhereland**—a surreal everyday-life-meets-rust-and-nature world trapped in an Ouroboros loop.
@@ -52,3 +53,6 @@ Open PowerShell in `D:\PARABOLANDUST` and run:
 | [docs/ParabolanDust_Visual_Categories_Spec.md](docs/ParabolanDust_Visual_Categories_Spec.md) | Locked visual style, camera, lighting, and tablet rules |
 | [docs/specs/](docs/specs/) | Modular specs (`actions`, `rooms`, `items`, `pickups`, `enemies`, `characters`, `story`, `mechanics`) |
 | [parabolan-dust/scenes/](parabolan-dust/scenes/) | Distinct editable Godot scenes (`Main`, `RoomStage2D`, `Tablet3D`, `TerminalUI`, `CenterObject2D`, `Pickup2D`) |
+=======
+*PARABOLANDUST*
+>>>>>>> 2ec5d7ebc2b6e381d8deecbe22cb83515198bcc4

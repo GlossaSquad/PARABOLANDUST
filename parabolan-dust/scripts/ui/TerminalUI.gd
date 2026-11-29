@@ -2,104 +2,256 @@ extends Control
 
 const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
 
-## Basic Console Interface (Win95 aesthetic placeholder).
-## Handles non-space char counter, red over-limit block, free commands (s, st, inv), ";" end turn, and clickbait.
+## Literal Unix-style inline console with Left/Right cursor traversal,
+## Up/Down history, color-coded output, and instant @flip hook.
 
-@onready var header_label: Label = %HeaderLabel
 @onready var log_output: RichTextLabel = %LogOutput
-@onready var command_input: LineEdit = %CommandInput
-@onready var char_counter: Label = %CharCounter
-@onready var end_turn_hint: Label = %EndTurnHint
+
+const MODE_PROMPTS := {
+	"world": "user*>",
+	"attack": "user$>",
+	"dialog": "user#>",
+	"system": "user@>",
+}
+
+var current_mode: String = "world"
+var _lines: Array[String] = []
+var _input_buf: String = ""
+var _cursor_pos: int = 0
+var _cmd_history: Array[String] = []
+var _hist_idx: int = -1
+var _cursor_timer: float = 0.0
+var _cursor_on: bool = true
 
 func _ready() -> void:
-	command_input.text_changed.connect(_on_text_changed)
-	command_input.text_submitted.connect(_on_text_submitted)
-	_refresh_hud()
-	_append_log("[b]PARABOLAN DUST[/b]")
-	command_input.grab_focus()
+	if log_output:
+		var sb := log_output.get_v_scroll_bar()
+		if sb:
+			sb.visible = false
+			sb.modulate.a = 0.0
+	_lines.append("[b]PARABOLAN DUST[/b]")
+	_redraw()
 
-func _on_text_changed(new_text: String) -> void:
-	var count := CommandParser.count_non_space(new_text)
-	var limit := RunState.char_limit
-	char_counter.text = "%d/%d" % [count, limit]
-	if count > limit and not CommandParser.is_end_turn(new_text, RunState.end_turn_keyword):
-		char_counter.add_theme_color_override("font_color", Color.RED)
-	else:
-		char_counter.remove_theme_color_override("font_color")
+func _process(delta: float) -> void:
+	_cursor_timer += delta
+	if _cursor_timer >= 0.45:
+		_cursor_timer = 0.0
+		_cursor_on = not _cursor_on
+		_redraw()
 
-func _on_text_submitted(raw_text: String) -> void:
-	var parsed := CommandParser.parse_command(raw_text, RunState.char_limit, RunState.end_turn_keyword)
-	if not parsed["ok"]:
-		if parsed["type"] == "over_limit":
-			_append_log("[color=red][BLOCKED] %s Remove %d chars.[/color]" % [parsed["error"], parsed["excess"]])
-			return # Do not clear input or consume turn when over limit
-		_handle_bad_command(parsed.get("error", "Invalid command."))
-		command_input.clear()
-		_on_text_changed("")
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed:
+		return
+	var k := event as InputEventKey
+	if k.ctrl_pressed or k.alt_pressed:
 		return
 
-	command_input.clear()
-	_on_text_changed("")
+	match k.keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			_submit_current()
+			get_viewport().set_input_as_handled()
+		KEY_LEFT:
+			if _cursor_pos > 0:
+				_cursor_pos -= 1
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_RIGHT:
+			if _cursor_pos < _input_buf.length():
+				_cursor_pos += 1
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_HOME:
+			_cursor_pos = 0
+			_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_END:
+			_cursor_pos = _input_buf.length()
+			_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_BACKSPACE:
+			if _cursor_pos > 0:
+				_input_buf = _input_buf.substr(0, _cursor_pos - 1) + _input_buf.substr(_cursor_pos)
+				_cursor_pos -= 1
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_DELETE:
+			if _cursor_pos < _input_buf.length():
+				_input_buf = _input_buf.substr(0, _cursor_pos) + _input_buf.substr(_cursor_pos + 1)
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_UP:
+			if _cmd_history.size() > 0:
+				_hist_idx = clampi(_hist_idx - 1 if _hist_idx >= 0 else _cmd_history.size() - 1, 0, _cmd_history.size() - 1)
+				_input_buf = _cmd_history[_hist_idx]
+				_cursor_pos = _input_buf.length()
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		KEY_DOWN:
+			if _hist_idx >= 0:
+				_hist_idx += 1
+				if _hist_idx >= _cmd_history.size():
+					_hist_idx = -1
+					_input_buf = ""
+				else:
+					_input_buf = _cmd_history[_hist_idx]
+				_cursor_pos = _input_buf.length()
+				_reset_blink()
+			get_viewport().set_input_as_handled()
+		_:
+			if k.unicode >= 32:
+				var ch := char(k.unicode)
+				_input_buf = _input_buf.substr(0, _cursor_pos) + ch + _input_buf.substr(_cursor_pos)
+				_cursor_pos += 1
+				_reset_blink()
+				get_viewport().set_input_as_handled()
+
+func _reset_blink() -> void:
+	_cursor_on = true
+	_cursor_timer = 0.0
+	_redraw()
+
+func _submit_current() -> void:
+	var raw_text := _input_buf
+	var prompt_str: String = MODE_PROMPTS.get(current_mode, "user*>")
+	var parsed := CommandParser.parse_command(raw_text, RunState.char_limit, RunState.end_turn_keyword)
+
+	if not parsed["ok"] and parsed["type"] == "over_limit":
+		_append_log("[color=red][BLOCKED] %s Remove %d chars.[/color]" % [parsed["error"], parsed["excess"]])
+		return
+
+	_lines.append("[color=lime]%s[/color][b]%s[/b]" % [prompt_str, _escape_bbcode(raw_text.strip_edges())])
+	if not raw_text.strip_edges().is_empty():
+		_cmd_history.append(raw_text.strip_edges())
+	_hist_idx = -1
+	_input_buf = ""
+	_cursor_pos = 0
+
+	if not parsed["ok"]:
+		if parsed["type"] != "empty":
+			_handle_bad_command(parsed.get("error", "Invalid command."))
+		_redraw()
+		return
 
 	match parsed["type"]:
 		"end_turn":
-			_append_log("[color=yellow]>> Turn ended (%s). Enemy phase (TODO).[/color]" % RunState.end_turn_keyword)
+			_append_log("[color=yellow]turn ended (%s)[/color]" % RunState.end_turn_keyword)
 			RunState.turn_action_used = false
 		"free":
 			_execute_free_command(parsed["verb"], parsed["args"])
 		"action":
 			if RunState.turn_action_used:
-				_append_log("[color=red]Action already used this turn. Type %s to end turn.[/color]" % RunState.end_turn_keyword)
+				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
 			else:
 				RunState.turn_action_used = true
-				_append_log("[color=aqua]>> Action executed (%d stage(s)). Type %s when ready.[/color]" % [parsed["segments"].size(), RunState.end_turn_keyword])
-	_refresh_hud()
+				_append_log("[color=aqua]executed (%d stage)[/color]" % parsed["segments"].size())
+	_redraw()
 
 func _handle_bad_command(reason: String) -> void:
 	if RunState.has_passive_tag("nullify_first_mistake_per_room") and not RunState.clickbait_used_in_room:
 		RunState.clickbait_used_in_room = true
-		_append_log("[color=orange][CLICKBAIT] Mistake nullified! (1/1 used this room): %s[/color]" % reason)
+		_append_log("[color=orange][clickbait] %s[/color]" % reason)
 		return
 	RunState.turn_action_used = true
-	_append_log("[color=red][BAD COMMAND] %s Turn action wasted.[/color]" % reason)
-	_refresh_hud()
+	_append_log("[color=red]%s[/color]" % reason)
 
 func _execute_free_command(verb: String, args: Array) -> void:
 	match verb:
 		"s":
-			_append_log("[b][TABLET HELP][/b] Free: s, st, st -e, st -i, inv, %s | Pipe: cmd1 | cmd2" % RunState.end_turn_keyword)
+			_append_log("s, st [-i|-e], inv, cat <code>, @aspect 4:3|16:9, @flip, @quit, debug --all")
 		"st":
 			if args.has("-i"):
-				_append_log("[b][PLAYER][/b] HP: %d/%d | ATK: %d | Limit: %d" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.char_limit])
+				_append_log("HP:%d/%d ATK:%d LIM:%d" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.char_limit])
 			elif args.has("-e"):
-				_append_log("[b][ENEMY][/b] TODO: print active Room enemy stats.")
+				_append_log("enemy: none")
 			else:
-				_append_log("[b][STATUS][/b] Last exchange log (TODO: combat hook).")
+				_append_log("F%d-R%d | HP %d/%d" % [RunState.current_floor, RunState.current_room_idx + 1, RunState.hp, RunState.max_hp])
 		"inv", "inventar":
-			_append_log("[b][INVENTAR][/b] Codes: %s" % str(RunState.inventory_codes))
+			_append_log("inv: %s" % str(RunState.inventory_codes))
 		"cat", "inspect":
-			_append_log("[b][INSPECT][/b] Args: %s (TODO: lookup in GameDB)" % str(args))
-		"set", "aspect":
+			_append_log("inspect: %s" % str(args))
+		"set", "aspect", "@aspect":
 			var mode := ""
-			if verb == "aspect" and args.size() >= 1:
+			if (verb == "aspect" or verb == "@aspect") and args.size() >= 1:
 				mode = str(args[0])
 			elif verb == "set" and args.size() >= 2 and str(args[0]).to_lower() == "aspect":
 				mode = str(args[1])
 			if mode.is_empty():
-				_append_log("[b][ASPECT][/b] Current: %s (4:3 | 16:9)" % Settings.aspect_mode)
+				_append_log("[color=yellow]aspect: %s (4:3 | 16:9)[/color]" % Settings.aspect_mode)
 			elif Settings.ASPECT_RATIOS.has(mode) or Settings.ASPECT_ALIASES.has(mode):
 				Settings.set_aspect_mode(mode)
-				_append_log("[b][ASPECT][/b] Set to %s" % Settings.aspect_mode)
+				_append_log("[color=yellow]aspect -> %s[/color]" % Settings.aspect_mode)
 			else:
-				_append_log("[color=red]Unknown aspect '%s'. Use: 4:3, 16:9[/color]" % mode)
+				_append_log("[color=red]unknown aspect '%s'[/color]" % mode)
+		"@quit", "@exit":
+			get_tree().quit()
+		"@flip":
+			var tab := get_tree().root.find_child("Tablet3D", true, false)
+			if tab and tab.has_method("toggle_flip"):
+				tab.toggle_flip()
+		"debug":
+			_execute_debug(args)
 
-func _refresh_hud() -> void:
-	var r := RunState.get_current_room()
-	var r_txt := "F%d-R%d" % [RunState.current_floor, RunState.current_room_idx + 1] if r else "N/A"
-	header_label.text = "%s | HP %d/%d | Action: %s" % [
-		r_txt, RunState.hp, RunState.max_hp, "USED" if RunState.turn_action_used else "READY"
-	]
-	end_turn_hint.text = "[%s] End Turn" % RunState.end_turn_keyword
+func _execute_debug(args: Array) -> void:
+	if args.is_empty() or args.has("--all") or args.has("--help") or args.has("-h"):
+		_append_log("[color=magenta]debug: -a($) -d(#) -w(*) -s(@) --room <0-5> --give <code> --exec <cmd>[/color]")
+		return
+	var flag := str(args[0]).to_lower()
+	match flag:
+		"-a", "--attack":
+			current_mode = "attack"
+			_append_log("[color=red]mode: attack ($)[/color]")
+		"-d", "--dialog":
+			current_mode = "dialog"
+			_append_log("[color=cyan]mode: dialog (#)[/color]")
+		"-w", "--world":
+			current_mode = "world"
+			_append_log("[color=yellow]mode: world (*)[/color]")
+		"-s", "--system":
+			current_mode = "system"
+			_append_log("[color=lime]mode: system (@)[/color]")
+		"--room":
+			if args.size() >= 2 and str(args[1]).is_valid_int():
+				var idx := int(args[1])
+				RunState.enter_room(idx)
+				_append_log("[color=magenta]room -> F%d-R%d[/color]" % [RunState.current_floor, idx + 1])
+			else:
+				_append_log("[color=red]usage: debug --room <0-5>[/color]")
+		"--give":
+			if args.size() >= 2:
+				var code := str(args[1])
+				RunState.inventory_codes.append(code)
+				_append_log("[color=magenta]+item: %s[/color]" % code)
+			else:
+				_append_log("[color=red]usage: debug --give <code>[/color]")
+		"--exec", "--cmd":
+			if args.size() >= 2:
+				var sub_cmd := " ".join(args.slice(1))
+				var parsed := CommandParser.parse_command(sub_cmd, 999, RunState.end_turn_keyword)
+				_append_log("[color=gray]%s[/color]" % str(parsed))
+			else:
+				_append_log("[color=red]usage: debug --exec <command>[/color]")
+		_:
+			_append_log("[color=red]unknown flag '%s'[/color]" % flag)
 
 func _append_log(bbcode: String) -> void:
-	log_output.append_text(bbcode + "\n")
+	_lines.append(bbcode)
+	if _lines.size() > 80:
+		_lines = _lines.slice(_lines.size() - 80)
+	_redraw()
+
+func _redraw() -> void:
+	if not log_output:
+		return
+	var prompt_str: String = MODE_PROMPTS.get(current_mode, "user*>")
+	var over := CommandParser.is_over_limit(_input_buf, RunState.char_limit) and not CommandParser.is_end_turn(_input_buf, RunState.end_turn_keyword)
+	var input_col := "red" if over else "lime"
+	var left_part := _escape_bbcode(_input_buf.substr(0, _cursor_pos))
+	var right_part := _escape_bbcode(_input_buf.substr(_cursor_pos))
+	var cursor := "|" if _cursor_on else " "
+	var live_line := "[color=lime]%s[/color][color=%s][b]%s[/b][/color][color=white]%s[/color][color=%s][b]%s[/b][/color]" % [
+		prompt_str, input_col, left_part, cursor, input_col, right_part
+	]
+	log_output.text = "\n".join(_lines) + "\n" + live_line
+
+func _escape_bbcode(s: String) -> String:
+	return s.replace("[", "[lb]")

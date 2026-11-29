@@ -11,7 +11,7 @@
 - **5-State Attitude Stat:** Each character has a numeric status/attitude across **5 overall states** (e.g., `-2` = Bad/Hostile, `-1`, `0`, `1` = Neutral, `2` = Allied/Good).
 - **Scene Count & 10+5 Story Array:** Each character tracks a `scene_count` stat and has a **10-scene individual array**, plus **5 collaborative scenes** where multiple characters meet together.
 - **Attitude-Driven Scene Skipping:** Certain attitudes cause characters to **skip scenes** in their array because they act differently.
-- **Predefined Talk Tradeoffs (Item vs. Info vs. Story):** Talking to a character presents predefined inputs; choosing a **story line** can lock out **pickups/items** from that encounter (and vice versa).
+- **Predefined Talk Tradeoffs (Item vs. Info vs. Story):** Talking to a character presents a **drop-list below `$#>` navigable with `Up`/`Down` arrows** (or typed directly); choosing a **story line** can lock out **pickups/items** from that encounter (and vice versa). **Attacking NPCs is disabled for the demo.**
 - **NPC-Taught Battle Codes:** Characters speak secret code commands in dialogue that players must **memorize** for advantages in future battles.
 - **Persistent Karma:** Characters remember how the player treated them across loops.
 - **Visual Style:** 2D pixelated billboard/cutout sprites (*Danganronpa* style + *DOOM* pixelation) inside 3D rooms.

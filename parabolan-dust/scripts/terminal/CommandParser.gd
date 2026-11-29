@@ -8,7 +8,7 @@ extends RefCounted
 ## - Piped ("|") action composition (multiply/sum synergy hook TODO in actions.md)
 ## - Bad command wastes turn action unless nullified by "clickbait" (1/room)
 
-const FREE_COMMANDS := ["s", "st", "inv", "inventar", "cat", "inspect", "set", "aspect"]
+const FREE_COMMANDS := ["s", "st", "inv", "inventar", "cat", "inspect", "set", "aspect", "debug", "@aspect", "@quit", "@exit", "@flip"]
 
 static func count_non_space(raw: String) -> int:
 	return raw.replace(" ", "").length()

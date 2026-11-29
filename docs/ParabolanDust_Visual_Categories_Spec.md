@@ -17,4 +17,4 @@
 - **Interactive Layer:**
   - Center/offset **2D `OBJECT` cutout** (NPC, enemy, or focal prop) with subtle idle/bob.
   - **Edge Pickups/Items** tucked toward the left/right edges so panning reveals them.
-- **Foreground Layer:** `maintablet2d_v1.png` anchored bottom-center with live green monospace prompt (`$#>`) and clickable/typable `*` / `@` / `#` actions.
+- **Foreground Layer:** 3D held tablet (`Tablet3D.tscn`) anchored bottom-center with a **plain Unix-style terminal** (`consolab.ttf`, green `#40f259` + color-coded crucial info, zero UI clutter). Discovered commands/aliases/secret codes are **carved onto the back of the 3D tablet in Win95 font with a scratched effect**, viewable via `@flip`.
