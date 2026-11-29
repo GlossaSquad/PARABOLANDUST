@@ -46,6 +46,7 @@ jobs:
       - name: Run consistency test suite
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          set -o pipefail
           mkdir -p ../ci-artifacts
           ../.godot-bin/godot --headless -s res://tests/test_consistency.gd | tee ../ci-artifacts/test-consistency.log
 
