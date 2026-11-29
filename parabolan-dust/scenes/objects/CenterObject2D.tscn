@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3 uid="uid://bcenterobj2d1"]
+
+[ext_resource type="Texture2D" path="res://assets/objects/prop_barrel.png" id="1_barrel"]
+
+[node name="CenterObject2D" type="TextureRect"]
+texture_filter = 1
+offset_right = 192.0
+offset_bottom = 240.0
+texture = ExtResource("1_barrel")
+expand_mode = 1
+stretch_mode = 5

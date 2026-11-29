@@ -1,0 +1,48 @@
+[gd_scene load_steps=5 format=3 uid="uid://broomstage2d1"]
+
+[ext_resource type="Script" path="res://scripts/ui/RoomStage2D.gd" id="1_stage"]
+[ext_resource type="Texture2D" path="res://assets/rooms/room_rust_office_backdrop.png" id="2_room"]
+[ext_resource type="PackedScene" path="res://scenes/objects/CenterObject2D.tscn" id="3_obj"]
+[ext_resource type="PackedScene" path="res://scenes/objects/Pickup2D.tscn" id="4_pick"]
+
+[node name="RoomStage2D" type="Control"]
+clip_contents = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_stage")
+
+[node name="PanLayer" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_right = 1706.0
+offset_bottom = 720.0
+
+[node name="RoomBackdrop" type="TextureRect" parent="PanLayer"]
+unique_name_in_owner = true
+texture_filter = 1
+layout_mode = 0
+offset_right = 1706.0
+offset_bottom = 720.0
+texture = ExtResource("2_room")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="CenterObject" parent="PanLayer" instance=ExtResource("3_obj")]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 1040.0
+offset_top = 260.0
+offset_right = 1232.0
+offset_bottom = 500.0
+
+[node name="HiddenPickup" parent="PanLayer" instance=ExtResource("4_pick")]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 140.0
+offset_top = 420.0
+offset_right = 236.0
+offset_bottom = 516.0

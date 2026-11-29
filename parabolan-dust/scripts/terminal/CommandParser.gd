@@ -1,0 +1,70 @@
+class_name CommandParser
+extends RefCounted
+
+## Parses and validates Terminal input against Parabolan Dust's locked rules:
+## - Non-space character limit (initial 30)
+## - Configurable end-turn keyword (";" by default)
+## - Free inspection/help commands ("s", "st", "st -e", "st -i", "inv"/"inventar", "cat")
+## - Piped ("|") action composition (multiply/sum synergy hook TODO in actions.md)
+## - Bad command wastes turn action unless nullified by "clickbait" (1/room)
+
+const FREE_COMMANDS := ["s", "st", "inv", "inventar", "cat", "inspect", "set", "aspect"]
+
+static func count_non_space(raw: String) -> int:
+	return raw.replace(" ", "").length()
+
+static func is_over_limit(raw: String, limit: int) -> bool:
+	return count_non_space(raw) > limit
+
+static func is_end_turn(raw: String, end_kw: String) -> bool:
+	return raw.strip_edges() == end_kw
+
+static func parse_command(raw: String, limit: int, end_kw: String) -> Dictionary:
+	var trimmed := raw.strip_edges()
+	if trimmed.is_empty():
+		return {"ok": false, "type": "empty", "error": "Empty command."}
+
+	if is_end_turn(trimmed, end_kw):
+		return {"ok": true, "type": "end_turn"}
+
+	var char_count := count_non_space(trimmed)
+	# Free commands are exempt from char limit and do not consume turn action
+	var first_token := trimmed.split(" ", false)[0].to_lower()
+	if FREE_COMMANDS.has(first_token):
+		return {
+			"ok": true,
+			"type": "free",
+			"verb": first_token,
+			"args": trimmed.split(" ", false).slice(1),
+			"char_count": char_count
+		}
+
+	if char_count > limit:
+		return {
+			"ok": false,
+			"type": "over_limit",
+			"char_count": char_count,
+			"excess": char_count - limit,
+			"error": "Exceeds character limit by %d." % (char_count - limit)
+		}
+
+	# Split piped segments ("|")
+	var raw_segments := trimmed.split("|")
+	var segments: Array[Dictionary] = []
+	for seg in raw_segments:
+		var s := seg.strip_edges()
+		if s.is_empty():
+			return {"ok": false, "type": "invalid", "error": "Empty pipe segment."}
+		var tokens := s.split(" ", false)
+		segments.append({
+			"verb": tokens[0].to_lower(),
+			"tokens": tokens.slice(1)
+		})
+
+	# TODO (OPEN_SPEC): Validate exact verb roster & pipe multiply/sum rules once actions.md is grilled.
+	return {
+		"ok": true,
+		"type": "action",
+		"segments": segments,
+		"char_count": char_count
+	}

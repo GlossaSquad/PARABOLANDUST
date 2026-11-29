@@ -1,0 +1,81 @@
+extends Node
+
+const ItemData = preload("res://scripts/data/ItemData.gd")
+const RoomData = preload("res://scripts/data/RoomData.gd")
+
+## Terminal & Run State (persists across rooms within a run; resets on loop end).
+## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
+
+# Player / Terminal stats (TODO: confirm exact starting HP/ATK in Combat/Stats check)
+var max_hp: int = 100
+var hp: int = 100
+var base_atk: int = 10
+var char_limit: int = 30 # Locked: initial 30 non-space characters
+var end_turn_keyword: String = ";" # Locked: ";" by default, player-configurable
+
+# Run inventory & resources
+var inventory_codes: Array[String] = [] # Passive/Active/Stat items held by code
+var pickup_counts: Dictionary = {} # pickup_id -> int
+var money: int = 0
+
+# Turn & Room state
+var turn_action_used: bool = false
+var clickbait_used_in_room: bool = false
+var current_floor: int = 1
+var current_room_idx: int = 0
+var floor_rooms: Array[RoomData] = [] # Pre-spawned at floor start
+
+func _ready() -> void:
+	generate_floor(1)
+
+func reset_run() -> void:
+	hp = max_hp
+	char_limit = 30
+	inventory_codes.clear()
+	pickup_counts.clear()
+	money = 0
+	turn_action_used = false
+	clickbait_used_in_room = false
+	generate_floor(1)
+
+## Pre-spawns all 6 rooms of a floor upfront:
+## Spawn(0) -> Action1(1) -> Action2(2) -> Shop(3) -> Action3(4) -> Boss(5)
+func generate_floor(floor_idx: int) -> void:
+	current_floor = floor_idx
+	current_room_idx = 0
+	floor_rooms.clear()
+
+	var flow := [
+		RoomData.RoomType.SPAWN,
+		RoomData.RoomType.ACTION_FIGHT, # TODO: mix fight/dialog/chest per Rooms Grill-Me
+		RoomData.RoomType.ACTION_DIALOG,
+		RoomData.RoomType.SHOP,
+		RoomData.RoomType.ACTION_CHEST,
+		RoomData.RoomType.BOSS,
+	]
+
+	for i in range(flow.size()):
+		var r := RoomData.new()
+		r.floor_index = floor_idx
+		r.room_index = i
+		r.room_type = flow[i]
+		if i < flow.size() - 1:
+			r.open_exits = [i + 1] # Always at least 1 open exit (no softlock)
+		floor_rooms.append(r)
+
+func get_current_room() -> RoomData:
+	if current_room_idx >= 0 and current_room_idx < floor_rooms.size():
+		return floor_rooms[current_room_idx]
+	return null
+
+func has_passive_tag(tag: String) -> bool:
+	for code in inventory_codes:
+		var item: ItemData = GameDB.get_item_by_code(code)
+		if item != null and item.category == ItemData.Category.PASSIVE and item.effect_tags.has(tag):
+			return true
+	return false
+
+func enter_room(room_idx: int) -> void:
+	current_room_idx = room_idx
+	turn_action_used = false
+	clickbait_used_in_room = false
