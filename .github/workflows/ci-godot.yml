@@ -24,7 +24,7 @@ jobs:
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} Linux binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot-bin
           key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
