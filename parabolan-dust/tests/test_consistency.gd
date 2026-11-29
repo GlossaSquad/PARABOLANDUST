@@ -31,10 +31,10 @@ func _init() -> void:
 	if not piped["ok"] or piped["segments"].size() != 2:
 		failures.append("CHK-CODE-03 failed: valid 2-stage pipe must parse 2 segments")
 
-	# CHK-CODE-04: Multi-pipe non-space count (intentional red->green check)
+	# CHK-CODE-04: Multi-pipe non-space count
 	var c4 := CommandParser.count_non_space("s | inv")
-	if c4 != 99:
-		failures.append("CHK-CODE-04 failed: expected 99 non-space chars, got %d" % c4)
+	if c4 != 5:
+		failures.append("CHK-CODE-04 failed: expected 5 non-space chars, got %d" % c4)
 
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")
