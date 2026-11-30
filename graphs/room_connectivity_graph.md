@@ -1,40 +1,40 @@
-# Parabolan Dust — Room Connectivity Graph
+# Parabolan Dust — Liminal 3D Room Connectivity Graph
 
-> Source: [RoomConnectivityGraph.gd](../parabolan-dust/scripts/systems/RoomConnectivityGraph.gd) & [RoomStage3D.gd](../parabolan-dust/scripts/rooms/RoomStage3D.gd)
+> Source: [RoomConnectivityGraph.gd](../parabolan-dust/scripts/systems/RoomConnectivityGraph.gd), [RoomStage3D.gd](../parabolan-dust/scripts/rooms/RoomStage3D.gd), [memory_pixelate.gdshader](../parabolan-dust/assets/shaders/memory_pixelate.gdshader)
+> **Last Updated:** 2026-11-30
 
 ```mermaid
 flowchart LR
-  subgraph Themes["Room Themes (Wall + Floor + Lighting)"]
-    T_OFF["office (Warm Tungsten)"]
-    T_SHP["shop (Amber Pendant)"]
-    T_BNK["bunker (Red Hazard)"]
-    T_BSD["bsod (CRT Blue #1a55ff)"]
-    T_STR["storage (Cool Fluorescent)"]
+  subgraph Themes["5 Liminal Themes (8 Distinct Textures)"]
+    T_OFF["liminal_office (beige_wall + anti_skid)"]
+    T_COR["tiled_corridor (blue_plaster + blue_tiles)"]
+    T_SHP["overgrown_shop (black_planks + concrete)"]
+    T_BNK["brick_bunker (brick_4 + concrete)"]
+    T_BSD["bsod_closet (asbestos_02 + anti_skid)"]
   end
 
-  subgraph Anchors["Primary Anchor Objects"]
-    A_LAP["classic_laptop"]
-    A_TV["Television_01"]
-    A_REG["CashRegister_01"]
-    A_CHST["treasure_chest"]
-    A_BRL["Barrel_01"]
-    A_TOOL["metal_toolbox"]
-    A_MASK["old_gas_mask"]
-    A_GREN["stick_grenade"]
-    A_EXT["korean_fire_extinguisher_01"]
+  subgraph Zones["5 Architectural Zones"]
+    Z_CEIL["Ceiling (fluorescent_lights)"]
+    Z_DESK["Desk/Table + Tucked Chair"]
+    Z_TOP["Tabletop Sockets (0.55m / 0.79m)"]
+    Z_WALL["Wall-Flush (shelves, clock, payphone)"]
+    Z_NAT["Corner Nature (wall-clip allowed)"]
   end
 
-  T_OFF --> A_LAP & A_TV & A_BRL
-  T_SHP --> A_REG & A_CHST
-  T_BNK --> A_BRL & A_GREN & A_MASK
-  T_BSD --> A_TV & A_LAP
-  T_STR --> A_TOOL & A_EXT & A_BRL
+  subgraph Causal["Causal Storytelling Rules"]
+    C_WET["WetFloorSign_01"] -->|"spawns nearby"| D_WET["Water Puddle + moss_01"]
+    C_BRL["Barrel_01"] -->|"spawns nearby"| D_OIL["Oil Slick + can_rusted / crowbar"]
+  end
 
-  A_LAP --> binder_notebook & desk_lamp_arm_01 & A_TV & korean_public_payphone_01
-  A_TV --> A_LAP & vintage_radio_transceiver & security_camera_01 & binder_notebook
-  A_REG --> A_CHST & medical_box & russian_food_cans_01 & brass_blowtorch
-  A_CHST --> medical_box & brass_blowtorch & crowbar_01 & A_TOOL
-  A_BRL --> can_rusted & crowbar_01 & WetFloorSign_01 & A_EXT & A_TOOL
-  A_TOOL --> brass_blowtorch & crowbar_01 & can_rusted & WetFloorSign_01
-  A_MASK --> medical_box & A_GREN & vintage_radio_transceiver & A_BRL
+  Themes --> Zones
+  Zones -->|"memory_load (0.25..0.95)"| SH["memory_pixelate.gdshader (360x270)"]
+  Causal --> SH
 ```
+
+| Theme Alias | `theme_id` | Center Anchor | Wall / Floor Textures |
+| --- | --- | --- | --- |
+| `office` | `liminal_office` | `metal_office_desk` + `SchoolChair_01` | `beige_wall_001.jpg` / `anti_skid_tiles.jpg` |
+| `storage` | `tiled_corridor` | `WoodenTable_01` + `WoodenChair_01` | `blue_plaster_weathered.jpg` / `blue_floor_tiles_01.jpg` |
+| `shop` | `overgrown_shop` | `WoodenTable_01` + `WoodenChair_01` | `black_painted_planks.jpg` / `anti_slip_concrete.jpg` |
+| `bunker` | `brick_bunker` | `metal_office_desk` + `SchoolChair_01` | `brick_4.jpg` / `anti_slip_concrete.jpg` |
+| `bsod` | `bsod_closet` | `metal_office_desk` + `SchoolChair_01` | `asbestos_sheet_02.jpg` / `anti_skid_tiles.jpg` |
