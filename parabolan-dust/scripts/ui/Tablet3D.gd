@@ -41,6 +41,9 @@ func toggle_flip() -> void:
 	_is_flipped = not _is_flipped
 	if tablet_pivot:
 		tablet_pivot.rotation_degrees.y = 180.0 if _is_flipped else 0.0
+	var am := get_node_or_null("/root/AudioManager")
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("tablet_flip")
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -56,6 +59,9 @@ func _process(delta: float) -> void:
 
 func adjust_zoom(delta: float) -> void:
 	_zoom_offset = clampf(_zoom_offset + delta, ZOOM_MIN, ZOOM_MAX)
+	var am := get_node_or_null("/root/AudioManager")
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("tablet_zoom")
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:

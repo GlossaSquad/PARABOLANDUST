@@ -130,6 +130,7 @@ func _on_pickup_pressed() -> void:
 		return
 	_pickup_collected = true
 	hidden_pickup.visible = false
+	AudioManager.play_sfx("item_attained")
 	pickup_found.emit("Rusted Can (+1 Scrap)")
 	var term := get_tree().root.find_child("TerminalUI", true, false)
 	if term and term.has_method("_append_log"):

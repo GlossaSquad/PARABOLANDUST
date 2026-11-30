@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://c88o6hrcpuod0"
+path="res://.godot/imported/duo of literacy.ogg-56acdf6020d28bfa5647e9bd59f001aa.oggvorbisstr"
+
+[deps]
+
+source_file="res://assets/audio/music/duo of literacy.ogg"
+dest_files=["res://.godot/imported/duo of literacy.ogg-56acdf6020d28bfa5647e9bd59f001aa.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
