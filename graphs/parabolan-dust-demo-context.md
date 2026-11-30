@@ -1,7 +1,7 @@
 # Parabolan Dust — Demo Context & Architecture Graphs
 
 > Visual map of [AGENT_DEMO_MASTER_TRACKER.md](../docs/AGENT_DEMO_MASTER_TRACKER.md) for fast context reading by humans and agents.
-> **Last Updated:** 2026-11-29
+> **Last Updated:** 2026-11-30
 
 ---
 
@@ -10,10 +10,10 @@
 ```mermaid
 flowchart LR
     M1["M1: Visuals + 3D Tablet\n(SPEC: CLOSED | CODE: DONE)"]
-    M2["M2: Terminal Syntax\n(SPEC: OPEN | CODE: PARTIAL)"]
-    M3["M3: Rooms + Shop + Locks\n(SPEC: CLOSED | CODE: PARTIAL)"]
-    M4["M4: 25 Items + Pickups\n(SPEC: OPEN | CODE: NOT STARTED)"]
-    M5["M5: 4 Enemies + Bosses\n(SPEC: OPEN | CODE: NOT STARTED)"]
+    M2["M2: Terminal Syntax\n(SPEC: CLOSED | CODE: PARTIAL)"]
+    M3["M3: Rooms + 3D Gen + Audio\n(SPEC: CLOSED | CODE: PARTIAL)"]
+    M4["M4: 25 Items + Pickups\n(SPEC: CLOSED | CODE: NOT STARTED)"]
+    M5["M5: 4 Enemies + Bosses\n(SPEC: CLOSED | CODE: NOT STARTED)"]
     M6["M6: Characters + Story + BSOD\n(SPEC: OPEN | CODE: NOT STARTED)"]
 
     M1 --> M2 --> M3 --> M4 --> M5 --> M6
@@ -27,31 +27,35 @@ flowchart LR
 flowchart TD
     Main["Main.tscn (Control)"]
     BlackBG["BlackBG (Pillarboxes)"]
+    BeatASCII["BeatAsciiLayer (4:3 BPM Visualizer)"]
     VPF["ViewportFrame (4:3 / 16:9)"]
-    Room["RoomStage2D (Pan Left/Right)"]
-    Backdrop["Pre-Rendered 2D Backdrop"]
-    Obj["CenterObject2D (Cutout)"]
-    Pick["Pickup2D (Edge Loot)"]
-    Tab3D["Tablet3D (3D Held Casing)"]
+    Room2D["RoomStage2D (Pan 2D Backdrop)"]
+    Room3DCont["Room3DContainer (memory_pixelate shader)"]
+    Room3D["RoomStage3D (Head-Turn + .glb Props)"]
+    Tab3D["Tablet3D (Ctrl +/- Zoom, Alt @flip)"]
     TermVP["TerminalViewport"]
-    TermUI["TerminalUI (Consolas Bold)"]
-    Parser["CommandParser (30-Char + Free)"]
+    TermUI["TerminalUI (Ctrl+Shift +/- Font)"]
+    Parser["CommandParser (30-Char + @testroom/@sfx/@music)"]
     RunState["RunState (Autoload)"]
     Settings["Settings (Autoload)"]
+    Audio["AudioManager (Autoload)"]
     GameDB["GameDB (Autoload)"]
 
     Main --> BlackBG
+    Main --> BeatASCII
     Main --> VPF
-    VPF --> Room
+    VPF --> Room2D
+    VPF --> Room3DCont
+    Room3DCont --> Room3D
     VPF --> Tab3D
-    Room --> Backdrop
-    Room --> Obj
-    Room --> Pick
     Tab3D --> TermVP
     TermVP --> TermUI
     TermUI --> Parser
     Parser --> RunState
     Parser --> Settings
+    TermUI --> Audio
+    BeatASCII --> Audio
+    BeatASCII --> Settings
     RunState --> GameDB
     Settings --> VPF
 ```
