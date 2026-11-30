@@ -1,10 +1,13 @@
-[gd_scene load_steps=5 format=3 uid="uid://bparabolanmain1"]
+[gd_scene load_steps=7 format=3 uid="uid://bparabolanmain1"]
 
 [ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage2D.tscn" id="1_room"]
 [ext_resource type="PackedScene" path="res://scenes/ui/Tablet3D.tscn" id="2_tab3d"]
 [ext_resource type="Script" path="res://scripts/ui/ViewportFrame.gd" id="4_vpf"]
+[ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage3D.tscn" id="5_room3d"]
 
 [sub_resource type="World3D" id="World3D_tablet"]
+
+[sub_resource type="World3D" id="World3D_room3d"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -39,6 +42,26 @@ layout_mode = 2
 
 [node name="RoomStage2D" parent="ViewportFrame/GameContainer" instance=ExtResource("1_room")]
 layout_mode = 1
+
+[node name="Room3DContainer" type="SubViewportContainer" parent="ViewportFrame/GameContainer"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="Room3DViewport" type="SubViewport" parent="ViewportFrame/GameContainer/Room3DContainer"]
+own_world_3d = true
+world_3d = SubResource("World3D_room3d")
+handle_input_locally = false
+size = Vector2i(640, 480)
+render_target_update_mode = 4
+
+[node name="RoomStage3D" parent="ViewportFrame/GameContainer/Room3DContainer/Room3DViewport" instance=ExtResource("5_room3d")]
 
 [node name="Tablet3DContainer" type="SubViewportContainer" parent="ViewportFrame/GameContainer"]
 layout_mode = 1

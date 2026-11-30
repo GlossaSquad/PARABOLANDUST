@@ -1,6 +1,7 @@
 extends Control
 
 const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
+const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
 
 ## Literal Unix-style inline console with Left/Right cursor traversal,
 ## Up/Down history, color-coded output, and instant @flip hook.
@@ -203,18 +204,38 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			if tab and tab.has_method("toggle_flip"):
 				tab.toggle_flip()
 		"@testroom":
+			var theme_arg := ""
 			var seed_val := -1
-			if args.size() >= 1 and str(args[0]).is_valid_int():
-				seed_val = int(args[0])
-			var r := RunState.generate_test_room(seed_val)
-			var stage := get_tree().root.find_child("RoomStage2D", true, false)
-			if stage and stage.has_method("load_room"):
-				stage.load_room(r)
+			for a in args:
+				var s := str(a).to_lower()
+				if s.is_valid_int():
+					seed_val = int(s)
+				else:
+					theme_arg = s
+			var stage2d := get_tree().root.find_child("RoomStage2D", true, false)
+			var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false)
+			var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
+			if theme_arg == "2d":
+				if r3d_cont: r3d_cont.visible = false
+				if stage2d: stage2d.visible = true
+				_append_log("[color=cyan]@testroom -> 2D stage[/color]")
+				return
+			var rng := RandomNumberGenerator.new()
+			if seed_val >= 0:
+				rng.seed = seed_val
+			else:
+				rng.randomize()
+			var spec := RoomConnectivityGraph.generate_connected_room(rng, theme_arg)
+			if stage2d: stage2d.visible = false
+			if r3d_cont: r3d_cont.visible = true
+			if stage3d and stage3d.has_method("apply_room_spec"):
+				stage3d.apply_room_spec(spec)
 			var prop_names: Array[String] = []
-			for p in r.prop_placements:
+			for p in spec["placements"]:
 				prop_names.append(str(p.get("prop_id", "")))
-			_append_log("[color=cyan]@testroom -> type=%s props(%d): %s[/color]" % [
-				str(RoomData.RoomType.keys()[r.room_type]),
+			_append_log("[color=cyan]@testroom [3D] theme=%s anchor=%s props(%d): %s[/color]" % [
+				spec["theme_id"],
+				spec["anchor_id"],
 				prop_names.size(),
 				", ".join(prop_names)
 			])

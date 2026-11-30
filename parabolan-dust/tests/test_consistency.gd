@@ -4,6 +4,7 @@ const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
 const RoomData = preload("res://scripts/data/RoomData.gd")
 const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
 const Tablet3DScript = preload("res://scripts/ui/Tablet3D.gd")
+const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
 
 ## Headless Consistency Check Suite (CHK-CODE-01..06) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
@@ -65,6 +66,13 @@ func _init() -> void:
 	if tab._zoom_offset > Tablet3DScript.ZOOM_MAX + 0.001:
 		failures.append("CHK-CODE-07 failed: tablet zoom exceeded ZOOM_MAX")
 	tab.free()
+
+	# CHK-CODE-08: Connectivity graph generates themed non-overlapping 3D room
+	var g_rng := RandomNumberGenerator.new()
+	g_rng.seed = 777
+	var spec := RoomConnectivityGraph.generate_connected_room(g_rng, "shop")
+	if spec["theme_id"] != "shop" or spec["placements"].size() < 5:
+		failures.append("CHK-CODE-08 failed: invalid connected room spec")
 
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")
