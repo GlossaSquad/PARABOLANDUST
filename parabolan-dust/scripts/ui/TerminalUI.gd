@@ -22,6 +22,10 @@ var _cmd_history: Array[String] = []
 var _hist_idx: int = -1
 var _cursor_timer: float = 0.0
 var _cursor_on: bool = true
+var _font_size: int = 18
+
+const MIN_FONT_SIZE: int = 12
+const MAX_FONT_SIZE: int = 32
 
 func _ready() -> void:
 	if log_output:
@@ -43,6 +47,15 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed:
 		return
 	var k := event as InputEventKey
+	if k.ctrl_pressed and k.shift_pressed:
+		if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]:
+			adjust_font_size(2)
+			get_viewport().set_input_as_handled()
+			return
+		elif k.keycode in [KEY_MINUS, KEY_KP_SUBTRACT, KEY_UNDERSCORE]:
+			adjust_font_size(-2)
+			get_viewport().set_input_as_handled()
+			return
 	if k.ctrl_pressed or k.alt_pressed:
 		return
 
@@ -252,6 +265,12 @@ func _redraw() -> void:
 		prompt_str, input_col, left_part, cursor, input_col, right_part
 	]
 	log_output.text = "\n".join(_lines) + "\n" + live_line
+
+func adjust_font_size(delta: int) -> void:
+	_font_size = clampi(_font_size + delta, MIN_FONT_SIZE, MAX_FONT_SIZE)
+	if log_output:
+		log_output.add_theme_font_size_override("normal_font_size", _font_size)
+		log_output.add_theme_font_size_override("bold_font_size", _font_size)
 
 func _escape_bbcode(s: String) -> String:
 	return s.replace("[", "[lb]")
