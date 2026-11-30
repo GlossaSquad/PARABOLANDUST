@@ -2,6 +2,7 @@ extends Node
 
 const ItemData = preload("res://scripts/data/ItemData.gd")
 const RoomData = preload("res://scripts/data/RoomData.gd")
+const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
 
 ## Terminal & Run State (persists across rooms within a run; resets on loop end).
 ## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
@@ -54,11 +55,15 @@ func generate_floor(floor_idx: int) -> void:
 		RoomData.RoomType.BOSS,
 	]
 
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("floor_%d" % floor_idx)
+
 	for i in range(flow.size()):
 		var r := RoomData.new()
 		r.floor_index = floor_idx
 		r.room_index = i
 		r.room_type = flow[i]
+		r.prop_placements = PropPlacementGenerator.generate_for_room(r.room_type, rng)
 		if i < flow.size() - 1:
 			r.open_exits = [i + 1] # Always at least 1 open exit (no softlock)
 		floor_rooms.append(r)

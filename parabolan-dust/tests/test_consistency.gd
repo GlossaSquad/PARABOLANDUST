@@ -1,6 +1,8 @@
 extends SceneTree
 
 const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
+const RoomData = preload("res://scripts/data/RoomData.gd")
+const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
 
 ## Headless Consistency Check Suite (CHK-CODE-01..06) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
@@ -35,6 +37,21 @@ func _init() -> void:
 	var c4 := CommandParser.count_non_space("s | inv")
 	if c4 != 5:
 		failures.append("CHK-CODE-04 failed: expected 5 non-space chars, got %d" % c4)
+
+	# CHK-CODE-05: Deterministic non-overlapping room prop placement
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	var props := PropPlacementGenerator.generate_for_room(RoomData.RoomType.SHOP, rng, 5)
+	if props.size() != 5:
+		failures.append("CHK-CODE-05 failed: expected 5 prop placements, got %d" % props.size())
+	for i in range(props.size()):
+		if absf(float(props[i]["x"])) < 0.95:
+			failures.append("CHK-CODE-05 failed: prop %s entered center clear zone" % props[i]["prop_id"])
+		for j in range(i + 1, props.size()):
+			var dx := float(props[i]["x"]) - float(props[j]["x"])
+			var dz := float(props[i]["z"]) - float(props[j]["z"])
+			if sqrt(dx * dx + dz * dz) < 1.04:
+				failures.append("CHK-CODE-05 failed: props %d and %d overlap" % [i, j])
 
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")

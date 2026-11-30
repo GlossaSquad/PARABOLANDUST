@@ -23,3 +23,7 @@ var character_ids: Array[String] = [] # >1 triggers collaborative shared scene i
 var reward_item_ids: Array[String] = []
 var reward_pickup_ids: Array[String] = []
 var post_combat_spawned: bool = false
+
+## Deterministic random prop placements generated for this room:
+## Array of { "prop_id": String, "x": float, "z": float, "rot_y": float, "scale": float }
+var prop_placements: Array[Dictionary] = []
