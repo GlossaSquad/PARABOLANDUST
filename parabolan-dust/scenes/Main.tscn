@@ -1,10 +1,11 @@
-[gd_scene load_steps=9 format=3 uid="uid://bparabolanmain1"]
+[gd_scene load_steps=10 format=3 uid="uid://bparabolanmain1"]
 
 [ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage2D.tscn" id="1_room"]
 [ext_resource type="PackedScene" path="res://scenes/ui/Tablet3D.tscn" id="2_tab3d"]
 [ext_resource type="Script" path="res://scripts/ui/ViewportFrame.gd" id="4_vpf"]
 [ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage3D.tscn" id="5_room3d"]
 [ext_resource type="Shader" path="res://assets/shaders/memory_pixelate.gdshader" id="6_pix"]
+[ext_resource type="Script" path="res://scripts/ui/BeatAsciiBorder.gd" id="7_beat"]
 
 [sub_resource type="World3D" id="World3D_tablet"]
 
@@ -33,6 +34,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 1)
+
+[node name="BeatAsciiLayer" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("7_beat")
 
 [node name="ViewportFrame" type="AspectRatioContainer" parent="."]
 layout_mode = 1

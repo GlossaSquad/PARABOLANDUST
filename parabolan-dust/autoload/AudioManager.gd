@@ -20,6 +20,24 @@ const MUSIC_TRACKS: Dictionary = {
 	"dialog_mother_sorry": "res://assets/audio/music/sorry.ogg",
 }
 
+const TRACK_BPM: Dictionary = {
+	"main_menu": 110.0,
+	"main_menu_plain": 110.0,
+	"intro": 92.0,
+	"explore": 105.0,
+	"explore_alt": 98.0,
+	"combat_first": 128.0,
+	"combat_boss": 142.0,
+	"combat_heavy": 150.0,
+	"combat_urgent": 160.0,
+	"shop_nyanbert": 118.0,
+	"dialog_duo_literacy": 102.0,
+	"dialog_duo_loneliness": 88.0,
+	"dialog_mother_sorry": 84.0,
+}
+
+signal beat_hit(beat_index: int, bpm: float)
+
 ## All gameplay sound-insert points.
 ## Real OGGs are wired now; "" entries are explicit placeholder hooks ready for future SFX.
 const SFX_CLIPS: Dictionary = {
@@ -66,6 +84,31 @@ var _music_a: AudioStreamPlayer
 var _music_b: AudioStreamPlayer
 var _sfx_player: AudioStreamPlayer
 var _current_track: String = ""
+var _last_beat_idx: int = -1
+var _bpm_override: float = 0.0
+
+func _process(_delta: float) -> void:
+	if _music_a == null or not _music_a.playing:
+		return
+	var bpm := get_current_bpm()
+	if bpm <= 0.0:
+		return
+	var t := _music_a.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	if t < 0.0:
+		return
+	var beat_idx := int(floor(t * bpm / 60.0))
+	if beat_idx != _last_beat_idx:
+		_last_beat_idx = beat_idx
+		beat_hit.emit(beat_idx, bpm)
+
+func get_current_bpm() -> float:
+	if _bpm_override > 0.0:
+		return _bpm_override
+	return float(TRACK_BPM.get(_current_track, 110.0))
+
+func set_bpm_override(bpm: float) -> void:
+	_bpm_override = maxf(bpm, 0.0)
+	_last_beat_idx = -1
 
 func _ready() -> void:
 	var music_bus := "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master"
@@ -99,6 +142,7 @@ func play_music(track_id: String, crossfade_sec: float = 1.2) -> bool:
 	if stream is AudioStreamOggVorbis:
 		(stream as AudioStreamOggVorbis).loop = true
 	_current_track = track_id
+	_last_beat_idx = -1
 	_music_b.stream = stream
 	_music_b.volume_db = -40.0
 	_music_b.play()
