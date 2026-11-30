@@ -25,6 +25,7 @@ var clickbait_used_in_room: bool = false
 var current_floor: int = 1
 var current_room_idx: int = 0
 var floor_rooms: Array[RoomData] = [] # Pre-spawned at floor start
+var active_test_room: RoomData = null
 
 func _ready() -> void:
 	generate_floor(1)
@@ -69,9 +70,35 @@ func generate_floor(floor_idx: int) -> void:
 		floor_rooms.append(r)
 
 func get_current_room() -> RoomData:
+	if active_test_room != null:
+		return active_test_room
 	if current_room_idx >= 0 and current_room_idx < floor_rooms.size():
 		return floor_rooms[current_room_idx]
 	return null
+
+func generate_test_room(seed_override: int = -1) -> RoomData:
+	var rng := RandomNumberGenerator.new()
+	if seed_override >= 0:
+		rng.seed = seed_override
+	else:
+		rng.randomize()
+	var types := [
+		RoomData.RoomType.SPAWN,
+		RoomData.RoomType.ACTION_FIGHT,
+		RoomData.RoomType.ACTION_DIALOG,
+		RoomData.RoomType.ACTION_CHEST,
+		RoomData.RoomType.SHOP,
+		RoomData.RoomType.BOSS,
+		RoomData.RoomType.LOCKED_BONUS,
+	]
+	var r := RoomData.new()
+	r.floor_index = current_floor
+	r.room_index = rng.randi_range(0, 5)
+	r.room_type = types[rng.randi_range(0, types.size() - 1)]
+	r.prop_placements = PropPlacementGenerator.generate_for_room(r.room_type, rng, rng.randi_range(4, 7))
+	active_test_room = r
+	turn_action_used = false
+	return r
 
 func has_passive_tag(tag: String) -> bool:
 	for code in inventory_codes:
@@ -81,6 +108,7 @@ func has_passive_tag(tag: String) -> bool:
 	return false
 
 func enter_room(room_idx: int) -> void:
+	active_test_room = null
 	current_room_idx = room_idx
 	turn_action_used = false
 	clickbait_used_in_room = false
