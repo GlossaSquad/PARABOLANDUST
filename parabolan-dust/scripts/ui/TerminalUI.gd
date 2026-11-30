@@ -29,6 +29,7 @@ func _ready() -> void:
 		if sb:
 			sb.visible = false
 			sb.modulate.a = 0.0
+			sb.scale = Vector2.ZERO
 	_lines.append("[b]PARABOLAN DUST[/b]")
 	_redraw()
 
@@ -188,6 +189,22 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			var tab := get_tree().root.find_child("Tablet3D", true, false)
 			if tab and tab.has_method("toggle_flip"):
 				tab.toggle_flip()
+		"@testroom":
+			var seed_val := -1
+			if args.size() >= 1 and str(args[0]).is_valid_int():
+				seed_val = int(args[0])
+			var r := RunState.generate_test_room(seed_val)
+			var stage := get_tree().root.find_child("RoomStage2D", true, false)
+			if stage and stage.has_method("load_room"):
+				stage.load_room(r)
+			var prop_names: Array[String] = []
+			for p in r.prop_placements:
+				prop_names.append(str(p.get("prop_id", "")))
+			_append_log("[color=cyan]@testroom -> type=%s props(%d): %s[/color]" % [
+				str(RoomData.RoomType.keys()[r.room_type]),
+				prop_names.size(),
+				", ".join(prop_names)
+			])
 		"debug":
 			_execute_debug(args)
 

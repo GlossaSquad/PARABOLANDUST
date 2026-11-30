@@ -53,6 +53,11 @@ func _init() -> void:
 			if sqrt(dx * dx + dz * dz) < 1.04:
 				failures.append("CHK-CODE-05 failed: props %d and %d overlap" % [i, j])
 
+	# CHK-CODE-06: @testroom parses as free command
+	var tr := CommandParser.parse_command("@testroom", 30, ";")
+	if not tr["ok"] or tr["type"] != "free" or tr["verb"] != "@testroom":
+		failures.append("CHK-CODE-06 failed: '@testroom' must parse as free command")
+
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")
 		quit(0)
