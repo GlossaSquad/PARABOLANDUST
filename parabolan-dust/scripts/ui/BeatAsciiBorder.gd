@@ -72,7 +72,8 @@ func _on_beat_hit(beat_index: int, bpm: float) -> void:
 	# Downbeat horizontal ASCII scanline wave across both pillarboxes
 	if is_downbeat:
 		var wave_row := _rng.randi_range(1, maxi(rows - 2, 1))
-		var wave_glyph := ["=", "/", ":", "~"][(beat_index / 4) % 4]
+		var wave_glyphs: Array[String] = ["=", "/", ":", "~"]
+		var wave_glyph: String = wave_glyphs[(beat_index / 4) % 4]
 		for c in range(cols):
 			for side in [0, 1]:
 				var px := c * CELL_W + 4.0 if side == 0 else (size.x - pillar_w) + c * CELL_W + 4.0
@@ -136,7 +137,7 @@ func _get_pillar_width() -> float:
 	return maxf((size.x - inner_w) * 0.5, 0.0)
 
 func _pick_palette_color(beat_index: int) -> Color:
-	var palette := [
+	var palette: Array[Color] = [
 		Color(0.28, 0.95, 0.42), # Terminal green
 		Color(0.95, 0.72, 0.30), # Warm amber
 		Color(0.35, 0.85, 0.98), # CRT cyan
