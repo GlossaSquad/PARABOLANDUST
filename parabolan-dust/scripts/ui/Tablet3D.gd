@@ -13,9 +13,17 @@ extends Node3D
 
 var _time: float = 0.0
 var _is_flipped: bool = false
+var _base_z: float = 0.0
+var _zoom_offset: float = 0.0
+
+const ZOOM_MIN: float = -0.24
+const ZOOM_MAX: float = 0.56
+const ZOOM_STEP: float = 0.10
 
 func _ready() -> void:
 	set_process_input(true)
+	if tablet_pivot:
+		_base_z = tablet_pivot.position.z
 	if casing_mesh:
 		var c_mat := casing_mesh.get_surface_override_material(0) as StandardMaterial3D
 		if c_mat:
@@ -43,12 +51,27 @@ func _process(delta: float) -> void:
 	var base_yaw := 180.0 if _is_flipped else 0.0
 	var tilt := lerpf(4.0, -4.0, norm_x)
 	tablet_pivot.rotation_degrees.y = base_yaw + tilt
-	tablet_pivot.position.y = sin(_time * 1.8) * 0.008
+	tablet_pivot.position.y = sin(_time * 1.8) * 0.008 + _zoom_offset * 0.12
+	tablet_pivot.position.z = _base_z + _zoom_offset
+
+func adjust_zoom(delta: float) -> void:
+	_zoom_offset = clampf(_zoom_offset + delta, ZOOM_MIN, ZOOM_MAX)
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ALT:
-		toggle_flip()
-		get_viewport().set_input_as_handled()
-		return
+	if event is InputEventKey and event.pressed:
+		var k := event as InputEventKey
+		if not event.echo and k.keycode == KEY_ALT:
+			toggle_flip()
+			get_viewport().set_input_as_handled()
+			return
+		if k.ctrl_pressed and not k.shift_pressed:
+			if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]:
+				adjust_zoom(ZOOM_STEP)
+				get_viewport().set_input_as_handled()
+				return
+			elif k.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
+				adjust_zoom(-ZOOM_STEP)
+				get_viewport().set_input_as_handled()
+				return
 	if not _is_flipped and terminal_viewport and (event is InputEventKey or event is InputEventMouseButton):
 		terminal_viewport.push_input(event)

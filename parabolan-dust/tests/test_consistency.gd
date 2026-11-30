@@ -3,6 +3,7 @@ extends SceneTree
 const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
 const RoomData = preload("res://scripts/data/RoomData.gd")
 const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
+const Tablet3DScript = preload("res://scripts/ui/Tablet3D.gd")
 
 ## Headless Consistency Check Suite (CHK-CODE-01..06) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
@@ -57,6 +58,13 @@ func _init() -> void:
 	var tr := CommandParser.parse_command("@testroom", 30, ";")
 	if not tr["ok"] or tr["type"] != "free" or tr["verb"] != "@testroom":
 		failures.append("CHK-CODE-06 failed: '@testroom' must parse as free command")
+
+	# CHK-CODE-07: Tablet zoom clamp
+	var tab := Tablet3DScript.new()
+	tab.adjust_zoom(5.0)
+	if tab._zoom_offset > Tablet3DScript.ZOOM_MAX + 0.001:
+		failures.append("CHK-CODE-07 failed: tablet zoom exceeded ZOOM_MAX")
+	tab.free()
 
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")
