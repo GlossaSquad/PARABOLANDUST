@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://biovah1v5yhbh"
+path="res://.godot/imported/WHAT ARE YOUWAINTINFOOOOR.ogg-a3f3be3359e77d82397e37a5e10993d0.oggvorbisstr"
+
+[deps]
+
+source_file="res://assets/audio/music/WHAT ARE YOUWAINTINFOOOOR.ogg"
+dest_files=["res://.godot/imported/WHAT ARE YOUWAINTINFOOOOR.ogg-a3f3be3359e77d82397e37a5e10993d0.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

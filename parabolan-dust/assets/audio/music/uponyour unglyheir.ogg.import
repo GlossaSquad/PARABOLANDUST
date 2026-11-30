@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://cm0y0pkp4lbdv"
+path="res://.godot/imported/uponyour unglyheir.ogg-fd9e308bf9678e1e7559b66444f3d07b.oggvorbisstr"
+
+[deps]
+
+source_file="res://assets/audio/music/uponyour unglyheir.ogg"
+dest_files=["res://.godot/imported/uponyour unglyheir.ogg-fd9e308bf9678e1e7559b66444f3d07b.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

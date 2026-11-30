@@ -37,6 +37,7 @@ func _ready() -> void:
 			sb.scale = Vector2.ZERO
 	_lines.append("[b]PARABOLAN DUST[/b]")
 	_redraw()
+	AudioManager.play_music("explore")
 
 func _process(delta: float) -> void:
 	_cursor_timer += delta
@@ -117,6 +118,7 @@ func _input(event: InputEvent) -> void:
 				var ch := char(k.unicode)
 				_input_buf = _input_buf.substr(0, _cursor_pos) + ch + _input_buf.substr(_cursor_pos)
 				_cursor_pos += 1
+				AudioManager.play_sfx("key_type")
 				_reset_blink()
 				get_viewport().set_input_as_handled()
 
@@ -131,8 +133,11 @@ func _submit_current() -> void:
 	var parsed := CommandParser.parse_command(raw_text, RunState.char_limit, RunState.end_turn_keyword)
 
 	if not parsed["ok"] and parsed["type"] == "over_limit":
+		AudioManager.play_sfx("over_limit")
 		_append_log("[color=red][BLOCKED] %s Remove %d chars.[/color]" % [parsed["error"], parsed["excess"]])
 		return
+
+	AudioManager.play_sfx("key_enter")
 
 	_lines.append("[color=lime]%s[/color][b]%s[/b]" % [prompt_str, _escape_bbcode(raw_text.strip_edges())])
 	if not raw_text.strip_edges().is_empty():
@@ -155,13 +160,17 @@ func _submit_current() -> void:
 			_execute_free_command(parsed["verb"], parsed["args"])
 		"action":
 			if RunState.turn_action_used:
+				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
 			else:
 				RunState.turn_action_used = true
-				_append_log("[color=aqua]executed (%d stage)[/color]" % parsed["segments"].size())
+				var segs: Array = parsed["segments"]
+				AudioManager.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
+				_append_log("[color=aqua]executed (%d stage)[/color]" % segs.size())
 	_redraw()
 
 func _handle_bad_command(reason: String) -> void:
+	AudioManager.play_sfx("bad_command")
 	if RunState.has_passive_tag("nullify_first_mistake_per_room") and not RunState.clickbait_used_in_room:
 		RunState.clickbait_used_in_room = true
 		_append_log("[color=orange][clickbait] %s[/color]" % reason)
@@ -230,6 +239,15 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			if r3d_cont: r3d_cont.visible = true
 			if stage3d and stage3d.has_method("apply_room_spec"):
 				stage3d.apply_room_spec(spec)
+			AudioManager.play_sfx("door_open")
+			var theme_music := {
+				"liminal_office": "explore",
+				"tiled_corridor": "explore_alt",
+				"overgrown_shop": "shop_nyanbert",
+				"brick_bunker": "combat_boss",
+				"bsod_closet": "combat_heavy",
+			}
+			AudioManager.play_music(str(theme_music.get(spec["theme_id"], "explore")))
 			var prop_names: Array[String] = []
 			for p in spec["placements"]:
 				prop_names.append(str(p.get("prop_id", "")))
@@ -239,6 +257,30 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				prop_names.size(),
 				", ".join(prop_names)
 			])
+		"@sfx":
+			if args.is_empty():
+				_append_log("[color=yellow]sfx: %s[/color]" % ", ".join(AudioManager.SFX_CLIPS.keys()))
+				_append_log("[color=gray]placeholders: %s[/color]" % ", ".join(AudioManager.get_placeholder_sfx_ids()))
+			else:
+				var sid := str(args[0]).to_lower()
+				if AudioManager.play_sfx(sid):
+					_append_log("[color=lime]sfx -> %s[/color]" % sid)
+				elif AudioManager.SFX_CLIPS.has(sid):
+					_append_log("[color=yellow]sfx '%s' is a placeholder (assign file in AudioManager.gd)[/color]" % sid)
+				else:
+					_append_log("[color=red]unknown sfx '%s'[/color]" % sid)
+		"@music":
+			if args.is_empty():
+				_append_log("[color=yellow]music: %s | stop[/color]" % ", ".join(AudioManager.MUSIC_TRACKS.keys()))
+			elif str(args[0]).to_lower() == "stop":
+				AudioManager.stop_music()
+				_append_log("[color=yellow]music stopped[/color]")
+			else:
+				var mid := str(args[0]).to_lower()
+				if AudioManager.play_music(mid):
+					_append_log("[color=lime]music -> %s[/color]" % mid)
+				else:
+					_append_log("[color=red]unknown music '%s'[/color]" % mid)
 		"debug":
 			_execute_debug(args)
 
