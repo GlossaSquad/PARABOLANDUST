@@ -34,9 +34,9 @@
 | 2 | [ParabolanDust_Rooms_Grill_Me.md](ParabolanDust_Rooms_Grill_Me.md) & [specs/rooms.md](specs/rooms.md) | **CLOSED** | **PARTIAL** | 2 floors × 6 rooms (`Spawn→A1→A2→Shop→A3→Boss`); 1–2 open exits; 50/50 locked room (`60%` Chest/Item, `40%` Secret/Dialog, `0%` ambush); `10%` Luck-Circle (unlooted pickups only); Shop `5` slots (`2` items `15–35`, `2` pickups `5–15`, `1` tip `10–20`); `5` backdrop templates. | Sync `specs/rooms.md` open questions to `CLOSED`; implement room transitions, shop, & locked doors in Godot. |
 | 3 | [specs/mechanics.md](specs/mechanics.md) | **PARTIAL** | **PARTIAL** | Godot `4.7.2` (`GL Compatibility`/`opengl3`); **100% terminal-only interaction** (gameplay, settings, `quit`/`exit`, no `Esc` menu); `Room` orchestrates `RunState` + `Event`; Combo/Rank cut for demo; local JSON saves in `user://`. | Sync renderer (`opengl3`) & 2D-room/3D-tablet architecture into `specs/mechanics.md`; confirm Windows `.exe` vs. + Linux export target. |
 | 4 | [specs/actions.md](specs/actions.md) & [ParabolanDust_Terminal_Syntax_Grill_Me.md](ParabolanDust_Terminal_Syntax_Grill_Me.md) | **CLOSED** | **PARTIAL** | 30 non-space char cap; `;` end-turn (`@end <kw>`); mode-gated sigils (`$` combat, `#` dialog, `*` world/loot, `@` system free); `Up`/`Down` arrow NPC drop-list (no attacking NPCs in demo); `@flip` tablet-back carved help; long+short aliases; max `3` pipes (`DMG+DMG` sums, `Buff+DMG` multiplies); ASCII-only. | Implement sigil/mode validation, `Up`/`Down` drop-list, `@flip`, `@end`, `@quit`, and pipe evaluator in `CommandParser.gd` / `TerminalUI.gd` / `Tablet3D.gd`. |
-| 5 | [specs/items.md](specs/items.md) | **OPEN** | **NOT_STARTED** | 25 demo items (`10` Stat-Up, `5` Active `-i <code>`, `10` Passive incl. `clickbait`); code length = quality (`3–4` regular, `5–6` powerful). | Grill: exact 10 Stat-Up items, 5 Active items + cooldowns, 9 remaining Passives, item-to-item pipe synergies. |
-| 6 | [specs/pickups.md](specs/pickups.md) | **OPEN** | **NOT_STARTED** | Single-use consumables: Healing, Keys, Lockpicks, Bombs, Money. | Grill: exact `3–4` char ASCII codes, heal/damage values, money drop ranges, slot limits. |
-| 7 | [specs/enemies.md](specs/enemies.md) | **OPEN** | **NOT_STARTED** | 4 Regular Enemies + 2 Floor Bosses + Motherly Figure (Final Boss) + Win95 BSOD (Secret Boss); non-numerical terminal counters; no Combo scaling. | Grill: final names, HP/ATK/money, exact terminal counter rules, target turns-to-kill. |
+| 5 | [specs/items.md](specs/items.md) | **CLOSED** | **NOT_STARTED** | 25 demo items locked (`10` Stat-Up Passives, `5` Active `-i <code>` `1/room` items, `10` Mechanics Passives incl. `clickbait`); code length = quality (`3–4` regular, `5–6` powerful). | Populate `GameDB.gd` 25-item table, wire `-i <code>`, passives, and `cat <code>`. |
+| 6 | [specs/pickups.md](specs/pickups.md) | **CLOSED** | **NOT_STARTED** | Single-use, no slot cap: `med` (+25 HP), `key` (100% unlock), `pick` (70% unlock), `bmb` (break wall/door or 30 DMG), `ptr` (+7 char limit), `coins` (`5–10`/enemy, `25–40`/boss). | Populate `GameDB.gd` pickup table & wire `*use -i <code>`. |
+| 7 | [specs/enemies.md](specs/enemies.md) | **CLOSED** | **NOT_STARTED** | 4 Regular Enemies (`30–45 HP`) + `Rust Warden` (`90 HP`) + `Null Auditor` (`120 HP`) + `Motherly Figure` (`160 HP`) + `Win95 BSOD` (`100 HP`); pacing `2–3` / `4–6` / `6–8` turns; 4 terminal minigame twists. | Populate `GameDB.gd` enemy table & implement boss minigame rules in combat loop. |
 | 8 | [specs/characters.md](specs/characters.md) | **OPEN** | **NOT_STARTED** | 2 Demo Characters (Lost Pair + Motherly Figure); 5-state attitude (`-2`..`+2`); 10 individual + 5 collaborative scenes; attitude scene skipping; item vs. info vs. story talk tradeoffs; memorized NPC battle codes. | Grill: 5-state attitude labels, 10+5 scene outline, skip thresholds, exact secret battle codes. |
 | 9 | [specs/story.md](specs/story.md) | **OPEN** | **NOT_STARTED** | Nowhereland Ouroboros loop; log-based narrative; Lost Pair + Motherly Figure arc; loop endings with Hero + Purveyor commentary. | Grill: opening intro script, 3 story milestones, demo cliffhanger ending text. |
 
@@ -59,6 +59,7 @@
 3. **Aspect Ratio:** Landscape **4:3** (`1.3333`, default) and **16:9** (`1.7778`), with `3:4` and `9:16` aliases, framed over black pillarboxes via `AspectRatioContainer`.
 4. **100% Terminal Interaction:** No `Esc` pause/settings menus. All gameplay, settings (`aspect`, `set`), and closing the game (`quit`/`exit`) run through the terminal.
 5. **Modular Editable Scenes:** Keep every visual element as a distinct `.tscn` prefab so the owner can modify each independently in Godot.
+6. **Official Game Dev CI/CD & Git Branching Setup (Mandatory for All Agents):** Treat `.github/workflows/ci-godot.yml`, `.github/pull_request_template.md`, and `parabolan-dust/tests/test_consistency.gd` as the **active game development CI/CD & verification setup**. Every mechanic, spec closure, or asset batch **must** be developed on its own dedicated Git branch (e.g. `feature/<mechanic>`, `art/<asset-pack>`, `docs/<spec>`), committed with clear messages, and merged via PR into `master`. Every gameplay/parser/scene change must pass `D:\PARABOLANDUST\godot\Godot_v4.7.2-stable_win64_console.exe --headless -s res://tests/test_consistency.gd` (run from `D:\PARABOLANDUST\parabolan-dust`) before commit or PR, and new mechanics must add headless assertions to `tests/test_consistency.gd`.
 
 ---
 
@@ -83,12 +84,11 @@
 - [ ] **M3 — Implement Rooms, Exits, Locked Doors & Shop (`rooms.md`):** `SPEC CLOSED — READY FOR CODE`
   1. Sync `specs/rooms.md` status header to `CLOSED`.
   2. Implement `open_exits` / `locked_exit` (`60/40` weights), `10%` Luck-Circle revisit logic, `5`-slot Shop, room-to-room backdrop/cutout swapping, and render the other 4 room backdrops (`Spawn`, `Shop`, `Boss`, `BSOD/Secret`).
-- [ ] **M4 — Close & Implement Items & Pickups (`items.md`, `pickups.md`):** `OPEN`
-  1. Grill & lock 25 items + 5 pickup types.
-  2. Populate `GameDB.gd`, wire `-i <code>` active items, passives, pickups, and `cat <code>` inspect.
-- [ ] **M5 — Close & Implement Combat & Enemies (`enemies.md`):** `OPEN`
-  1. Grill & lock 4 regular enemies + 2 floor bosses + Motherly Figure.
-  2. Implement turn loop, enemy intents, tactical syntax counters, post-combat rewards.
+- [ ] **M4 — Close & Implement Items & Pickups (`items.md`, `pickups.md`):** `SPEC CLOSED — READY FOR CODE`
+  1. Populate `GameDB.gd` with all 25 items + 6 pickups (`med`, `key`, `pick`, `bmb`, `ptr`, `coins`), wire `-i <code>` actives, passives, and `cat <code>` inspect.
+- [ ] **M5 — Close & Implement Combat & Enemies (`enemies.md`):** `SPEC CLOSED — READY FOR CODE`
+  1. Populate `GameDB.gd` with 4 regular enemies + 4 bosses (`Rust Warden`, `Null Auditor`, `Motherly Figure`, `Win95 BSOD`).
+  2. Implement turn loop, enemy intents, tactical syntax counters, boss minigame twists, and post-combat rewards.
 - [ ] **M6 — Close & Implement Characters, Story & BSOD Secret (`characters.md`, `story.md`):** `OPEN`
   1. Grill & lock 5-state attitude, 10+5 scenes, talk tradeoffs, secret battle codes, intro/ending.
   2. Implement character scene indexing, persistent karma, and Win95 BSOD save-scum secret battle (last).
@@ -101,5 +101,8 @@
   - **CLOSED** [ParabolanDust_Visual_Categories_Spec.md](ParabolanDust_Visual_Categories_Spec.md) (5/5 visual categories locked from `references/` + `Frame 4`/`Frame 5`).
   - **CLOSED** [ParabolanDust_Rooms_Grill_Me.md](ParabolanDust_Rooms_Grill_Me.md) (4/4 room decisions locked: `60/40` locked room, `10%` leftovers-only Luck-Circle, `5`-slot Shop, `5` pre-rendered backdrops).
   - **IMPLEMENTED (M1):** Switched Godot renderer to `gl_compatibility`/`opengl3`; rendered `room_rust_office_backdrop.png`, `prop_barrel.png`, `pickup_can_rusted.png`, and `maintablet_pixel.png` via Blender; extracted distinct Godot scenes (`Main`, `RoomStage2D`, `Tablet3D`, `TerminalUI`, `CenterObject2D`, `Pickup2D`); added bold `consolab.ttf` with zero support text; added terminal-only `4:3`/`16:9` aspect switching (`Settings.gd`, `ViewportFrame.gd`, `CommandParser.gd`, `TerminalUI.gd`).
+  - **CLOSED** [specs/pickups.md](specs/pickups.md) & [specs/items.md](specs/items.md) (6 pickups incl. `ptr` +7 chars & `5–10` coins/enemy; all 25 items locked: 10 Stat-Up Passives, 5 Active `1/room` items, 10 Mechanics Passives).
   - **CLOSED** [ParabolanDust_Terminal_Syntax_Grill_Me.md](ParabolanDust_Terminal_Syntax_Grill_Me.md) & [specs/actions.md](specs/actions.md) (5/5 syntax rules locked: mode-gated `$`/`#`/`*`/`@` sigils, long+short aliases, `@end <kw>`, `@quit`/`@exit`, max-3 pipe sum/multiply).
+  - **CLOSED** [specs/enemies.md](specs/enemies.md) (4 regular enemies, 2 floor bosses, `Motherly Figure`, `Win95 BSOD` stats, turns-to-kill pacing, and 4 terminal minigame mechanics locked).
+  - **INFRA & ASSETS:** Added Godot `4.7.2` CI/CD (`.github/workflows/ci-godot.yml`, `.github/pull_request_template.md`, `.github/dependabot.yml`) as mandatory game dev setup (Invariant #6); rendered 4 remaining room backdrops (`spawn`, `shop`, `boss`, `bsod`) + `.blend` files via Blender 5.3.
   - **CREATED** this master tracker (`docs/AGENT_DEMO_MASTER_TRACKER.md`).
