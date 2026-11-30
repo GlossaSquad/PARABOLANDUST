@@ -1,0 +1,67 @@
+[gd_scene load_steps=6 format=3 uid="uid://broomstage3d01"]
+
+[ext_resource type="Script" path="res://scripts/rooms/RoomStage3D.gd" id="1_rs3d"]
+
+[sub_resource type="Environment" id="Environment_room"]
+background_mode = 1
+background_color = Color(0.02, 0.02, 0.02, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.08, 0.07, 0.06, 1)
+ambient_light_energy = 0.7
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_floor"]
+size = Vector2(11, 7)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_back"]
+size = Vector2(11, 4.5)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_side"]
+size = Vector2(7, 4.5)
+
+[node name="RoomStage3D" type="Node3D"]
+script = ExtResource("1_rs3d")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+unique_name_in_owner = true
+environment = SubResource("Environment_room")
+
+[node name="RoomCamera" type="Camera3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.984808, 0.173648, 0, -0.173648, 0.984808, 0, 1.55, 4.3)
+fov = 52.0
+
+[node name="KeyLight" type="SpotLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.422618, 0.906308, 0, -0.906308, 0.422618, 0, 3.6, 1.2)
+light_energy = 9.0
+shadow_enabled = true
+spot_range = 12.0
+spot_angle = 65.0
+
+[node name="FillLight" type="OmniLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 2.2)
+light_energy = 2.2
+omni_range = 10.0
+
+[node name="FloorMesh" type="MeshInstance3D" parent="."]
+unique_name_in_owner = true
+mesh = SubResource("PlaneMesh_floor")
+
+[node name="BackWallMesh" type="MeshInstance3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 2.25, -2.5)
+mesh = SubResource("PlaneMesh_back")
+
+[node name="LeftWallMesh" type="MeshInstance3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(-4.37114e-08, 1, -4.37114e-08, 0, -4.37114e-08, -1, -1, -4.37114e-08, 1.91069e-15, -5.5, 2.25, 0)
+mesh = SubResource("PlaneMesh_side")
+
+[node name="RightWallMesh" type="MeshInstance3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(-4.37114e-08, -1, 4.37114e-08, 0, -4.37114e-08, -1, 1, -4.37114e-08, 1.91069e-15, 5.5, 2.25, 0)
+mesh = SubResource("PlaneMesh_side")
+
+[node name="PropsRoot" type="Node3D" parent="."]
+unique_name_in_owner = true
