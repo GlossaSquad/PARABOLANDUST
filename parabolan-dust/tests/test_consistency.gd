@@ -54,6 +54,11 @@ func _init() -> void:
 			if sqrt(dx * dx + dz * dz) < 1.04:
 				failures.append("CHK-CODE-05 failed: props %d and %d overlap" % [i, j])
 
+	# CHK-CODE-06: @testroom parses as free command
+	var tr := CommandParser.parse_command("@testroom", 30, ";")
+	if not tr["ok"] or tr["type"] != "free" or tr["verb"] != "@testroom":
+		failures.append("CHK-CODE-06 failed: '@testroom' must parse as free command")
+
 	# CHK-CODE-07: Tablet zoom clamp
 	var tab := Tablet3DScript.new()
 	tab.adjust_zoom(5.0)
