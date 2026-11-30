@@ -67,12 +67,21 @@ func _init() -> void:
 		failures.append("CHK-CODE-07 failed: tablet zoom exceeded ZOOM_MAX")
 	tab.free()
 
-	# CHK-CODE-08: Connectivity graph generates themed non-overlapping 3D room
+	# CHK-CODE-08: Connectivity graph generates themed liminal 3D room with zones & nature
 	var g_rng := RandomNumberGenerator.new()
 	g_rng.seed = 777
 	var spec := RoomConnectivityGraph.generate_connected_room(g_rng, "shop")
-	if spec["theme_id"] != "shop" or spec["placements"].size() < 5:
+	if spec["theme_id"] != "overgrown_shop" or spec["placements"].size() < 8:
 		failures.append("CHK-CODE-08 failed: invalid connected room spec")
+	var has_tabletop := false
+	var has_nature := false
+	for p in spec["placements"]:
+		if p.get("zone") == "tabletop" and float(p.get("y", 0.0)) > 0.4:
+			has_tabletop = true
+		if p.get("zone") == "nature_intrusion" and bool(p.get("allow_wall_clip", false)):
+			has_nature = true
+	if not has_tabletop or not has_nature:
+		failures.append("CHK-CODE-08 failed: missing tabletop socket or wall-clipping nature zone")
 
 	if failures.is_empty():
 		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..03)")
