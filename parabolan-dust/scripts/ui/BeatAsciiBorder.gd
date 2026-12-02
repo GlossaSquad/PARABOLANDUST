@@ -25,9 +25,9 @@ func _ready() -> void:
 		_font = ThemeDB.fallback_font
 	AudioManager.beat_hit.connect(_on_beat_hit)
 	Settings.aspect_changed.connect(_on_aspect_changed)
-	_on_aspect_changed(Settings.aspect_mode)
+	_on_aspect_changed(Settings.get_aspect_ratio(), Settings.aspect_mode)
 
-func _on_aspect_changed(mode: String) -> void:
+func _on_aspect_changed(_ratio: float, mode: String) -> void:
 	visible = (mode == "4:3")
 	if not visible:
 		_particles.clear()

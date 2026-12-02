@@ -24,6 +24,7 @@ var aspect_mode: String = "4:3"
 var music_volume: float = 0.80
 var sfx_volume: float = 0.85
 var end_turn_key: String = ";"
+var boot_count: int = 0
 var aliases: Dictionary = {
 	"a": "attack",
 	"h": "heal",
@@ -78,6 +79,14 @@ func set_alias(short_cmd: String, target_cmd: String) -> void:
 func get_aspect_ratio() -> float:
 	return ASPECT_RATIOS.get(aspect_mode, 4.0 / 3.0)
 
+func consume_boot_intro_is_rare(rare_chance: float = 0.10) -> bool:
+	var is_first_startup := (boot_count <= 0)
+	boot_count += 1
+	_save_settings()
+	if is_first_startup:
+		return false
+	return randf() < rare_chance
+
 func _apply_audio_and_controls() -> void:
 	AudioManager.set_music_volume(music_volume)
 	AudioManager.set_sfx_volume(sfx_volume)
@@ -90,6 +99,7 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("controls", "end_turn_key", end_turn_key)
 	cfg.set_value("aliases", "map", aliases)
+	cfg.set_value("meta", "boot_count", boot_count)
 	cfg.save(CFG_PATH)
 
 func _load_settings() -> void:
@@ -102,6 +112,7 @@ func _load_settings() -> void:
 		music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.80)), 0.0, 1.0)
 		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 		end_turn_key = str(cfg.get_value("controls", "end_turn_key", ";"))
+		boot_count = maxi(int(cfg.get_value("meta", "boot_count", 0)), 0)
 		var saved_aliases: Variant = cfg.get_value("aliases", "map", aliases)
 		if saved_aliases is Dictionary:
 			aliases = saved_aliases

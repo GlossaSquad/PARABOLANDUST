@@ -97,7 +97,13 @@ func _recalc_bounds() -> void:
 	_pan_x = clampf(_pan_x, -_max_pan, _max_pan)
 	_apply_pan()
 
+func _is_startup_active() -> bool:
+	var term := get_tree().root.find_child("TerminalUI", true, false)
+	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
+
 func _process(delta: float) -> void:
+	if not visible or _is_startup_active():
+		return
 	if _max_pan <= 1.0:
 		return
 	var vp_size := get_viewport_rect().size
@@ -126,7 +132,7 @@ func _apply_pan() -> void:
 	pan_layer.position = Vector2(base_x + _pan_x, 0.0)
 
 func _on_pickup_pressed() -> void:
-	if _pickup_collected:
+	if not visible or _pickup_collected or _is_startup_active():
 		return
 	_pickup_collected = true
 	hidden_pickup.visible = false

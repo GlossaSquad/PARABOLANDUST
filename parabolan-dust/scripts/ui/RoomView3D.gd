@@ -43,9 +43,11 @@ func _process(delta: float) -> void:
 func _on_pickup_input_event(_camera: Node, event: InputEvent, _pos: Vector3, _normal: Vector3, _shape_idx: int) -> void:
 	if _collected:
 		return
+	var term := get_tree().root.find_child("TerminalUI", true, false)
+	if term and term.has_method("is_startup_active") and bool(term.is_startup_active()):
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_collected = true
 		pickup_area.visible = false
-		var term := get_tree().root.find_child("TerminalUI", true, false)
 		if term and term.has_method("_append_log"):
 			term._append_log("[color=lime]@Picked up: Rusted Can (+1 Scrap)[/color]")

@@ -39,3 +39,53 @@
 ## 4. Assets & Inputs Pending from User
 - Full **intro text + time codes** and **ASCII art**.
 - Confirmation of exact logo file in `references/logos/` (currently present: `logo.png`, `rec.png`, `short*.png`, `*.png` ASCII-named files) or text-element breakdown.
+
+
+# introoo
+
+1s this is a story about ____(insert steam nickname) 
+he heard about legendary game with wild and very original name
+He heard about it
+from an AD
+0:23
+he surely fell the power and intence
+StOOrYteLlIng 
+that this game was ready to give
+And then he saw a price... it was big...
+0:47
+After few years he remembered it
+after he saw it
+ON STEAM SALE
+AND HE RAN FOR HIS CREDIT CARD
+BECAUSE AD WAS SOOOO COOL AND IMMERSIVE AND AMAZING
+AND WITH A LOT OF HOURS TO PLAY   
+AND AMAZING CHARACTERS TO SEE
+and he bought it.
+
+and this is how his adventure begun in Nowhere(1:11)
+of(11:14)
+logo appears in middle screen(from 1:20 ro 1:24 and screen slowly starts going down reveling the main menu) 
+
+this will be the rare event, this is normal text 
+# normal one 
+
+1s this is a story about ____(insert steam nickname) 
+he was a warrior in a long gone contry
+with no name
+and no soul
+0:23
+his people hated him from the blood to the bones
+and he was banned for a thousands of years 
+of what he done
+and the only thing he wanted
+was to be forgotten
+0:47
+his friend from long ago told a story about a place
+from no one could return
+with a risk with a high reward
+to find a legendary artifact
+which could be a saviour 
+
+and he went in Nowhere(1:11)
+to find(11:14)
+logo appears in middle screen(from 1:20 ro 1:24 and screen slowly starts going down reveling the main menu) 

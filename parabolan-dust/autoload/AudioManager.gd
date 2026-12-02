@@ -5,9 +5,11 @@ extends Node
 ## Drop replacement .ogg/.wav files into res://assets/audio/sfx/ and update SFX_CLIPS below.
 
 const MUSIC_TRACKS: Dictionary = {
+	"pc_boot": "res://assets/audio/sfx/startup.ogg",
 	"main_menu": "res://assets/audio/music/mainmenu.ogg",
 	"main_menu_plain": "res://assets/audio/music/mainmenuplain.ogg",
 	"intro": "res://assets/audio/music/intro.ogg",
+	"rare_intro": "res://assets/audio/music/rare intro.ogg",
 	"explore": "res://assets/audio/music/walktrhouht.ogg",
 	"explore_alt": "res://assets/audio/music/waldkfr2.ogg",
 	"combat_first": "res://assets/audio/music/FirstEncounter.ogg",
@@ -24,6 +26,7 @@ const TRACK_BPM: Dictionary = {
 	"main_menu": 110.0,
 	"main_menu_plain": 110.0,
 	"intro": 92.0,
+	"rare_intro": 96.0,
 	"explore": 105.0,
 	"explore_alt": 98.0,
 	"combat_first": 128.0,
@@ -45,7 +48,8 @@ const SFX_CLIPS: Dictionary = {
 	"attack": "res://assets/audio/sfx/goodoneshot.ogg",
 	"attack_crit": "res://assets/audio/sfx/NICCCCCCCCESHOT.ogg",
 	"attack_pipe": "res://assets/audio/sfx/NICCCCCCCCESHOT.ogg",
-	"take_damage": "res://assets/audio/sfx/skillisue.ogg",      # placeholder until dedicated hit SFX
+	"take_damage": "res://assets/audio/sfx/hurtem.ogg",
+	"heartbeat": "res://assets/audio/sfx/heartbeat(fatsrr and fstr).ogg",
 	"defend_block": "",                                         # PLACEHOLDER: shield / defend
 	"enemy_death": "",                                          # PLACEHOLDER: enemy defeated
 	"player_death": "",                                         # PLACEHOLDER: loop reset / death
@@ -56,22 +60,29 @@ const SFX_CLIPS: Dictionary = {
 	"pickup": "res://assets/audio/sfx/item_attained.ogg",
 	"item_shiny": "res://assets/audio/sfx/oohhhhshiine.ogg",
 	"chest_open": "res://assets/audio/sfx/oohhhhshiine.ogg",
-	"heal_med": "",                                             # PLACEHOLDER: *use med
-	"bomb_explode": "",                                         # PLACEHOLDER: *use bmb
+	"heal_med": "res://assets/audio/sfx/heal.ogg",
+	"bomb_explode": "res://assets/audio/sfx/BOOOOM.ogg",
+	"info_attained": "res://assets/audio/sfx/thiswasagoodtalk(infoattained).ogg",
 	"shop_buy": "",                                             # PLACEHOLDER: purchase chime
 
 	# --- Rooms & Doors ---
 	"door_open": "res://assets/audio/sfx/doorssss.ogg",
 	"room_enter": "res://assets/audio/sfx/doorssss.ogg",
 	"boss_door_wake": "res://assets/audio/sfx/doorssss.ogg",    # Boss Door ambush hook
+	"footstep": "res://assets/audio/sfx/footstep.ogg",
 	"door_locked": "",                                          # PLACEHOLDER: locked door rattle
 
-	# --- Terminal & Tablet UI ---
+	# --- PC State, Terminal & Tablet UI ---
+	"pc_boot": "res://assets/audio/sfx/startup.ogg",
+	"pc_shutdown": "res://assets/audio/sfx/turningoffthepc.ogg",
 	"bad_command": "res://assets/audio/sfx/skillisue.ogg",
 	"over_limit": "res://assets/audio/sfx/skillisue.ogg",
-	"key_type": "",                                             # PLACEHOLDER: terminal keypress
-	"key_enter": "",                                            # PLACEHOLDER: terminal submit
-	"tablet_flip": "",                                          # PLACEHOLDER: Alt / @flip
+	"key_type": "res://assets/audio/sfx/terminteraction.ogg",
+	"key_enter": "res://assets/audio/sfx/terminteraction.ogg",
+	"menu_move": "res://assets/audio/sfx/terminteraction.ogg",
+	"menu_select": "res://assets/audio/sfx/terminteraction.ogg",
+	"dvd_bounce": "res://assets/audio/sfx/terminteraction.ogg",
+	"tablet_flip": "res://assets/audio/sfx/tabletrotatert.ogg",
 	"tablet_zoom": "",                                          # PLACEHOLDER: Ctrl +/-
 
 	# --- Character Voices ---
@@ -82,10 +93,16 @@ const SFX_CLIPS: Dictionary = {
 
 var _music_a: AudioStreamPlayer
 var _music_b: AudioStreamPlayer
-var _sfx_player: AudioStreamPlayer
+var _sfx_pool: Array[AudioStreamPlayer] = []
+var _sfx_pool_idx: int = 0
+var _stream_cache: Dictionary = {}
+var _sfx_volume_linear: float = 0.85
+var _music_volume_linear: float = 0.80
 var _current_track: String = ""
 var _last_beat_idx: int = -1
 var _bpm_override: float = 0.0
+var _music_tween: Tween = null
+const SFX_POOL_SIZE: int = 10
 
 func _process(_delta: float) -> void:
 	if _music_a == null or not _music_a.playing:
@@ -127,66 +144,121 @@ func _ready() -> void:
 	_music_b.bus = music_bus
 	add_child(_music_b)
 
-	_sfx_player = AudioStreamPlayer.new()
-	_sfx_player.name = "SfxPlayer"
-	_sfx_player.bus = sfx_bus
-	_sfx_player.max_polyphony = 6
-	add_child(_sfx_player)
+	_sfx_pool.clear()
+	for i in range(SFX_POOL_SIZE):
+		var p := AudioStreamPlayer.new()
+		p.name = "SfxPlayer_%d" % i
+		p.bus = sfx_bus
+		add_child(p)
+		_sfx_pool.append(p)
 
-func play_music(track_id: String, crossfade_sec: float = 1.2) -> bool:
+func _load_audio_stream(path: String) -> AudioStream:
+	if path.is_empty():
+		return null
+	if _stream_cache.has(path):
+		return _stream_cache[path] as AudioStream
+	var loaded: AudioStream = null
+	if path.to_lower().ends_with(".ogg"):
+		var abs_path := ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(abs_path):
+			loaded = AudioStreamOggVorbis.load_from_file(abs_path)
+	if loaded == null and ResourceLoader.exists(path):
+		loaded = load(path) as AudioStream
+	if loaded != null:
+		_stream_cache[path] = loaded
+	return loaded
+
+func play_music(track_id: String, crossfade_sec: float = 1.2, loop_track: bool = true) -> bool:
 	if track_id == _current_track and _music_a.playing:
 		return true
 	var path: String = str(MUSIC_TRACKS.get(track_id, ""))
-	if path.is_empty() or not ResourceLoader.exists(path):
+	var loaded := _load_audio_stream(path)
+	if loaded == null:
 		return false
-	var stream := load(path) as AudioStream
+	var stream := loaded.duplicate() as AudioStream
 	if stream == null:
-		return false
+		stream = loaded
 	if stream is AudioStreamOggVorbis:
-		(stream as AudioStreamOggVorbis).loop = true
+		(stream as AudioStreamOggVorbis).loop = loop_track
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
+		_music_b.stop()
 	_current_track = track_id
 	_last_beat_idx = -1
 	_music_b.stream = stream
-	_music_b.volume_db = -40.0
+	_music_b.volume_db = -60.0
 	_music_b.play()
+	var old_player := _music_a
+	var new_player := _music_b
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_music_a, "volume_db", -40.0, crossfade_sec)
-	tw.tween_property(_music_b, "volume_db", 0.0, crossfade_sec)
-	tw.chain().tween_callback(_music_a.stop)
-	var tmp := _music_a
-	_music_a = _music_b
-	_music_b = tmp
+	_music_tween = tw
+	tw.tween_method(func(w: float) -> void:
+		var vol := maxf(_music_volume_linear, 0.0001)
+		old_player.volume_db = linear_to_db(maxf(sqrt(1.0 - w) * vol, 0.0001))
+		new_player.volume_db = linear_to_db(maxf(sqrt(w) * vol, 0.0001))
+	, 0.0, 1.0, crossfade_sec)
+	tw.chain().tween_callback(old_player.stop)
+	_music_a = new_player
+	_music_b = old_player
 	return true
 
 func stop_music() -> void:
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
 	_current_track = ""
 	if _music_a: _music_a.stop()
 	if _music_b: _music_b.stop()
 
-func play_sfx(sfx_id: String, pitch_jitter: float = 0.05) -> bool:
-	if not SFX_CLIPS.has(sfx_id):
+func get_music_position() -> float:
+	if _music_a and _music_a.playing:
+		return _music_a.get_playback_position()
+	return 0.0
+
+func seek_music(pos_sec: float) -> void:
+	if _music_a and _music_a.playing:
+		_music_a.seek(maxf(pos_sec, 0.0))
+
+func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 0.0) -> bool:
+	if not SFX_CLIPS.has(sfx_id) or _sfx_pool.is_empty():
 		return false
 	var path: String = str(SFX_CLIPS[sfx_id])
-	if path.is_empty() or not ResourceLoader.exists(path):
-		# Placeholder hook: silent no-op until a file is assigned in SFX_CLIPS
+	if path.is_empty():
 		return false
-	var stream := load(path) as AudioStream
+	var stream := _load_audio_stream(path)
 	if stream == null:
 		return false
-	_sfx_player.stream = stream
-	_sfx_player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
-	_sfx_player.play()
+	var player: AudioStreamPlayer = _sfx_pool[_sfx_pool_idx]
+	_sfx_pool_idx = (_sfx_pool_idx + 1) % _sfx_pool.size()
+	player.stop()
+	player.stream = stream
+	player.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
+	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	player.play()
+	if max_duration > 0.0:
+		var token := Time.get_ticks_msec()
+		player.set_meta("clip_token", token)
+		var t := get_tree().create_timer(max_duration)
+		t.timeout.connect(func() -> void:
+			if is_instance_valid(player) and int(player.get_meta("clip_token", 0)) == token:
+				player.stop()
+		)
 	return true
 
 func set_music_volume(linear_0_to_1: float) -> void:
+	_music_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)
 	var idx := AudioServer.get_bus_index("Music")
 	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(linear_0_to_1, 0.0001)))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(_music_volume_linear, 0.0001)))
+	elif _music_a and _music_a.playing:
+		_music_a.volume_db = linear_to_db(maxf(_music_volume_linear, 0.0001))
 
 func set_sfx_volume(linear_0_to_1: float) -> void:
+	_sfx_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)
 	var idx := AudioServer.get_bus_index("SFX")
 	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(linear_0_to_1, 0.0001)))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(_sfx_volume_linear, 0.0001)))
+	for p in _sfx_pool:
+		p.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
 
 func get_placeholder_sfx_ids() -> Array[String]:
 	var out: Array[String] = []
