@@ -8,6 +8,8 @@ uniform float base_pixel_size : hint_range(1.0, 8.0) = 2.0;
 uniform float memory_load : hint_range(0.0, 1.0) = 0.35;
 uniform float edge_degradation : hint_range(0.0, 4.0) = 2.0;
 uniform float color_steps : hint_range(8.0, 64.0) = 28.0;
+uniform float blur_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float red_tint : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec2 tex_size = vec2(textureSize(TEXTURE, 0));
@@ -22,7 +24,23 @@ void fragment() {
 	vec2 snapped_uv = (floor(UV * grid) + 0.5) / grid;
 	vec4 col = texture(TEXTURE, snapped_uv);
 
+	if (blur_amount > 0.01) {
+		vec2 off = (1.0 / grid) * (1.0 + blur_amount * 2.5);
+		vec4 b = col;
+		b += texture(TEXTURE, clamp(snapped_uv + vec2(off.x, 0.0), vec2(0.0), vec2(1.0)));
+		b += texture(TEXTURE, clamp(snapped_uv - vec2(off.x, 0.0), vec2(0.0), vec2(1.0)));
+		b += texture(TEXTURE, clamp(snapped_uv + vec2(0.0, off.y), vec2(0.0), vec2(1.0)));
+		b += texture(TEXTURE, clamp(snapped_uv - vec2(0.0, off.y), vec2(0.0), vec2(1.0)));
+		col = mix(col, b * 0.2, blur_amount * 0.85);
+	}
+
 	// Subtle PS1-style color quantization
 	col.rgb = floor(col.rgb * color_steps + 0.5) / color_steps;
+
+	if (red_tint > 0.01) {
+		float vig = clamp(dist_edge * 1.15, 0.2, 1.0);
+		vec3 blood = vec3(col.r * 1.35 + 0.18, col.g * 0.35, col.b * 0.35);
+		col.rgb = mix(col.rgb, blood, red_tint * vig * 0.78);
+	}
 	COLOR = col;
 }

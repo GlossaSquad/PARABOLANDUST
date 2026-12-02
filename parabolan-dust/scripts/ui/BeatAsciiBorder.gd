@@ -34,7 +34,7 @@ func _on_aspect_changed(mode: String) -> void:
 	queue_redraw()
 
 func _on_beat_hit(beat_index: int, bpm: float) -> void:
-	if not visible:
+	if not visible or not AudioManager.is_boss_music():
 		return
 	_last_bpm = bpm
 	_last_beat = beat_index
@@ -94,6 +94,11 @@ func _on_beat_hit(beat_index: int, bpm: float) -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	if not AudioManager.is_boss_music():
+		if not _particles.is_empty():
+			_particles.clear()
+			queue_redraw()
+		return
 	if _beat_flash > 0.0:
 		_beat_flash = maxf(_beat_flash - delta * 3.5, 0.0)
 	if _particles.is_empty():
@@ -122,13 +127,6 @@ func _draw() -> void:
 			var idx := clampi(int(floor(t * float(DECAY_GLYPHS.size()))), 0, DECAY_GLYPHS.size() - 1)
 			ch = DECAY_GLYPHS[idx]
 		draw_string(_font, Vector2(float(p["x"]), float(p["y"])), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
-
-	# Subtle BPM readout in bottom-left pillarbox
-	var pulse_col := Color(0.30, 0.90, 0.45, 0.35 + _beat_flash * 0.55)
-	var marker := "*" if _beat_flash > 0.35 else "."
-	var label := "%d BPM %s" % [int(round(_last_bpm)), marker]
-	if pillar_w >= 88.0:
-		draw_string(_font, Vector2(8.0, size.y - 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, pulse_col)
 
 func _get_pillar_width() -> float:
 	if size.y <= 0.0:

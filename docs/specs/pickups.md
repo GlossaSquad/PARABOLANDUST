@@ -1,16 +1,17 @@
 # Pickups Specification (`pickups.md`)
 
-> **Status:** Active spec.
+> **Status:** **CLOSED — Ready for Implementation** on 2026-11-29.
 
 ## Locked Rules
 - **One-Time Use:** Pickups drop from items, chests, and rooms for **single-use** actions (consumed immediately when used).
-- **Confirmed Types:**
-  - **Healing supplies** (e.g., `apple` / `med`)
-  - **Keys** (open locked key rooms/chests)
-  - **Lockpicks** (alternative door/chest opener)
-  - **Bombs** (break dried/cracked walls, locked doors, or combat damage)
-  - **Money** (dropped by enemies; spent in Shop for items, pickups, or info)
+- **No Slot Cap:** Pickups stack with no inventory slot limit.
 
-## Open Questions
-- Exact ASCII codes (`3–4` chars), heal amounts, and money drop ranges.
-- Whether pickups have an inventory slot limit.
+## Locked Pickup Table (`3–4` Char ASCII Codes)
+| Code | Type | Effect / Rule |
+|---|---|---|
+| `med` | Healing | Restores `+25 HP` (single-use). |
+| `key` | Key | Opens `1` locked room/chest (`100%` success). |
+| `pick` | Lockpick | Opens `1` locked room/chest (`70%` success; breaks on fail). |
+| `bmb` | Bomb | Breaks dried/cracked walls or locked doors, OR deals `30 DMG` in combat. |
+| `ptr` | Pointer | Adds `+7` characters to the terminal limit (single-use). |
+| `coins` | Money | Drops `5–10` per regular enemy, `25–40` per boss; spent in Shop (`5` slots). |

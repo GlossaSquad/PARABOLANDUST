@@ -1,9 +1,10 @@
 extends Node
 
-## Global user settings (aspect ratio switching: 3:4, 4:3, 16:9).
+## Global user settings (aspect ratio, music/SFX volumes, controls, command aliases).
 ## Persists to user://settings.cfg.
 
 signal aspect_changed(ratio: float, mode_name: String)
+signal settings_changed()
 
 const CFG_PATH := "user://settings.cfg"
 
@@ -17,10 +18,21 @@ const ASPECT_ALIASES := {
 	"9:16": "16:9",
 }
 
+const END_TURN_OPTIONS: Array[String] = [";", "end", "done"]
+
 var aspect_mode: String = "4:3"
+var music_volume: float = 0.80
+var sfx_volume: float = 0.85
+var end_turn_key: String = ";"
+var aliases: Dictionary = {
+	"a": "attack",
+	"h": "heal",
+	"e": "enter",
+}
 
 func _ready() -> void:
 	_load_settings()
+	_apply_audio_and_controls()
 
 func set_aspect_mode(mode: String) -> void:
 	var canonical: String = ASPECT_ALIASES.get(mode, mode)
@@ -29,13 +41,55 @@ func set_aspect_mode(mode: String) -> void:
 	aspect_mode = canonical
 	_save_settings()
 	aspect_changed.emit(ASPECT_RATIOS[canonical], canonical)
+	settings_changed.emit()
+
+func set_music_volume(val: float) -> void:
+	music_volume = clampf(val, 0.0, 1.0)
+	AudioManager.set_music_volume(music_volume)
+	_save_settings()
+	settings_changed.emit()
+
+func set_sfx_volume(val: float) -> void:
+	sfx_volume = clampf(val, 0.0, 1.0)
+	AudioManager.set_sfx_volume(sfx_volume)
+	_save_settings()
+	settings_changed.emit()
+
+func set_end_turn_key(key_str: String) -> void:
+	if key_str.strip_edges().is_empty():
+		return
+	end_turn_key = key_str.strip_edges()
+	RunState.end_turn_keyword = end_turn_key
+	_save_settings()
+	settings_changed.emit()
+
+func set_alias(short_cmd: String, target_cmd: String) -> void:
+	var k := short_cmd.strip_edges().to_lower()
+	var v := target_cmd.strip_edges()
+	if k.is_empty():
+		return
+	if v.is_empty():
+		aliases.erase(k)
+	else:
+		aliases[k] = v
+	_save_settings()
+	settings_changed.emit()
 
 func get_aspect_ratio() -> float:
 	return ASPECT_RATIOS.get(aspect_mode, 4.0 / 3.0)
 
+func _apply_audio_and_controls() -> void:
+	AudioManager.set_music_volume(music_volume)
+	AudioManager.set_sfx_volume(sfx_volume)
+	RunState.end_turn_keyword = end_turn_key
+
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display", "aspect_mode", aspect_mode)
+	cfg.set_value("audio", "music_volume", music_volume)
+	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	cfg.set_value("controls", "end_turn_key", end_turn_key)
+	cfg.set_value("aliases", "map", aliases)
 	cfg.save(CFG_PATH)
 
 func _load_settings() -> void:
@@ -45,3 +99,9 @@ func _load_settings() -> void:
 		var canonical: String = ASPECT_ALIASES.get(saved, saved)
 		if ASPECT_RATIOS.has(canonical):
 			aspect_mode = canonical
+		music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.80)), 0.0, 1.0)
+		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+		end_turn_key = str(cfg.get_value("controls", "end_turn_key", ";"))
+		var saved_aliases: Variant = cfg.get_value("aliases", "map", aliases)
+		if saved_aliases is Dictionary:
+			aliases = saved_aliases

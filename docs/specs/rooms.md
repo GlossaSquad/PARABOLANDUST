@@ -11,6 +11,7 @@
 - **Locked Rooms (50/50):** 50% chance to spawn an extra locked room (dried/cracked wall, key room). Locked rooms skew toward **positive/non-enemy rewards**.
 - **One-Way + Rare Luck-Circle:** Progression is one-way, except a rare **luck-circle path** letting the player loop over visited rooms indefinitely to loot until taking a "no rounding back" exit.
 - **Shop:** Plain shop — spend enemy-dropped money on items, pickups, or info.
+- **Boss Door (Saved Idea):** After clearing an enemy in a room and trying to exit through the door to the next room, the **door itself wakes up as a Boss** (see `specs/enemies.md`).
 
 ## Open Questions (Single-Theme Grill-Me: Rooms & Map Flow)
 1. **Locked Room Reward Weights:** Exact % split for 50/50 locked rooms (e.g., 50% Chest/Item, 30% Character/Secret, 20% Elite).

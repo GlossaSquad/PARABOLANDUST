@@ -1,0 +1,2500 @@
+{
+	"version": 1,
+	"items": [
+		{
+			"model": "Barrel_01",
+			"footprint": [
+				0.56,
+				0.56,
+				0.88
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "binder_notebook",
+			"footprint": [
+				0.37,
+				0.2,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "brass_blowtorch",
+			"footprint": [
+				0.15,
+				0.26,
+				0.21
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "can_rusted",
+			"footprint": [
+				0.15,
+				0.15,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "CashRegister_01",
+			"footprint": [
+				0.6,
+				0.44,
+				0.62
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "classic_laptop",
+			"footprint": [
+				0.65,
+				0.49,
+				0.47
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "crowbar_01",
+			"footprint": [
+				0.15,
+				0.15,
+				0.56
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "desk_lamp_arm_01",
+			"footprint": [
+				0.53,
+				0.48,
+				1.03
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"table"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						-0.35,
+						0.95,
+						0.0
+					]
+				},
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.35,
+						0.95,
+						0.0
+					]
+				}
+			],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "fern_02",
+			"footprint": [
+				0.99,
+				0.89,
+				0.43
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/banner_red",
+			"footprint": [
+				1.5,
+				0.31,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/bottle_A_labeled_green",
+			"footprint": [
+				0.37,
+				0.37,
+				0.89
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/bottle_B_brown",
+			"footprint": [
+				0.55,
+				0.55,
+				0.89
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/candle_lit",
+			"footprint": [
+				0.33,
+				0.33,
+				1.05
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"light_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/candle_melted",
+			"footprint": [
+				0.33,
+				0.33,
+				0.7
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"light_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/candle_triple",
+			"footprint": [
+				0.5,
+				0.39,
+				0.87
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"light_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/crates_stacked",
+			"footprint": [
+				2.09,
+				2.25,
+				2.14
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover",
+				"stackable"
+			],
+			"rotation_rule": "free",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						2.14,
+						0.0
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/floor_tile_grate",
+			"footprint": [
+				3.0,
+				2.0,
+				1.03
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"floor_decor"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/keg_decorated",
+			"footprint": [
+				3.0,
+				2.0,
+				2.05
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/pillar",
+			"footprint": [
+				1.5,
+				1.5,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/pillar_decorated",
+			"footprint": [
+				2.23,
+				1.71,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/rubble_half",
+			"footprint": [
+				3.0,
+				3.0,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"utility"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/shelf_small_candles",
+			"footprint": [
+				1.0,
+				0.5,
+				0.99
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						0.64,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/table_medium_broken",
+			"footprint": [
+				2.28,
+				2.43,
+				0.97
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"table"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						-0.35,
+						0.89,
+						0.0
+					]
+				},
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.35,
+						0.89,
+						0.0
+					]
+				}
+			],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_dungeon/torch_mounted",
+			"footprint": [
+				0.55,
+				0.62,
+				1.06
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/armchair_pillows",
+			"footprint": [
+				1.8,
+				1.6,
+				1.22
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter",
+				"corner_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol",
+				"Corner"
+			],
+			"tags": [
+				"seating",
+				"furniture"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/bed_double_A",
+			"footprint": [
+				3.0,
+				3.0,
+				1.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"bedroom"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/bed_single_A",
+			"footprint": [
+				1.6,
+				3.0,
+				1.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"bedroom"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/book_set",
+			"footprint": [
+				0.78,
+				0.36,
+				0.5
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/cabinet_medium_decorated",
+			"footprint": [
+				2.04,
+				1.0,
+				1.83
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						1.1,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/cabinet_small_decorated",
+			"footprint": [
+				1.05,
+				1.1,
+				1.62
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						1.05,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/cactus_medium_A",
+			"footprint": [
+				0.88,
+				0.84,
+				0.83
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/couch_pillows",
+			"footprint": [
+				3.0,
+				1.6,
+				1.22
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"seating",
+				"cover"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/lamp_standing",
+			"footprint": [
+				1.0,
+				1.0,
+				2.52
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"utility"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/lamp_table",
+			"footprint": [
+				1.0,
+				1.0,
+				1.02
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"light_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/pictureframe_large_A",
+			"footprint": [
+				1.01,
+				0.2,
+				1.2
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/pictureframe_medium",
+			"footprint": [
+				0.7,
+				0.2,
+				0.9
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/rug_oval_A",
+			"footprint": [
+				3.0,
+				2.0,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"floor_decor"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/rug_rectangle_A",
+			"footprint": [
+				3.0,
+				2.0,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"floor_decor"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/shelf_B_large_decorated",
+			"footprint": [
+				2.0,
+				0.5,
+				0.82
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						0.6,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_furniture/table_low",
+			"footprint": [
+				2.4,
+				1.5,
+				0.5
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/chair_A",
+			"footprint": [
+				0.75,
+				0.8,
+				1.21
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter",
+				"corner_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol",
+				"Corner"
+			],
+			"tags": [
+				"seating",
+				"furniture"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/chair_stool",
+			"footprint": [
+				0.75,
+				0.75,
+				0.5
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter",
+				"corner_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol",
+				"Corner"
+			],
+			"tags": [
+				"seating",
+				"furniture"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/dishrack_plates",
+			"footprint": [
+				1.2,
+				1.2,
+				1.1
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/fridge_A_decorated",
+			"footprint": [
+				2.85,
+				1.74,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/kitchencounter_sink",
+			"footprint": [
+				2.0,
+				2.04,
+				1.8
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						1.1,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/kitchencounter_straight_A_decorated",
+			"footprint": [
+				2.01,
+				2.26,
+				2.1
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						1.1,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/menu",
+			"footprint": [
+				0.5,
+				0.3,
+				0.8
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/oven",
+			"footprint": [
+				2.0,
+				2.35,
+				2.05
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/plate_dirty",
+			"footprint": [
+				0.95,
+				0.95,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/pot_A_stew",
+			"footprint": [
+				1.4,
+				1.0,
+				0.52
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/stove_multi_decorated",
+			"footprint": [
+				2.2,
+				2.29,
+				1.72
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "kaykit_restaurant/table_round_A_decorated",
+			"footprint": [
+				3.0,
+				3.0,
+				1.86
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"table"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						-0.35,
+						0.95,
+						0.0
+					]
+				},
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.35,
+						0.95,
+						0.0
+					]
+				}
+			],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "korean_fire_extinguisher_01",
+			"footprint": [
+				0.28,
+				0.37,
+				0.66
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"utility"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "korean_public_payphone_01",
+			"footprint": [
+				3.0,
+				3.0,
+				3.0
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "medical_box",
+			"footprint": [
+				0.53,
+				0.52,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover",
+				"stackable"
+			],
+			"rotation_rule": "free",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						0.15,
+						0.0
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "metal_office_desk",
+			"footprint": [
+				2.0,
+				0.95,
+				0.79
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"table"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						-0.35,
+						0.73,
+						0.0
+					]
+				},
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.35,
+						0.73,
+						0.0
+					]
+				}
+			],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "metal_toolbox",
+			"footprint": [
+				0.4,
+				0.32,
+				0.17
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover",
+				"stackable"
+			],
+			"rotation_rule": "free",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						0.17,
+						0.0
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "moss_01",
+			"footprint": [
+				0.3,
+				0.3,
+				0.3
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "mounted_fluorescent_lights",
+			"footprint": [
+				0.91,
+				0.15,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"light_point"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"light",
+				"ceiling"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "old_gas_mask",
+			"footprint": [
+				0.21,
+				0.31,
+				1.13
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "potted_plant_01",
+			"footprint": [
+				0.59,
+				0.63,
+				1.34
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "potted_plant_02",
+			"footprint": [
+				0.73,
+				0.76,
+				0.63
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "rock_moss_set_01",
+			"footprint": [
+				2.66,
+				3.0,
+				1.77
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 0.4,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "root_cluster_01",
+			"footprint": [
+				3.0,
+				2.68,
+				1.51
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "russian_food_cans_01",
+			"footprint": [
+				0.15,
+				0.15,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "SchoolChair_01",
+			"footprint": [
+				0.57,
+				0.68,
+				1.01
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter",
+				"corner_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol",
+				"Corner"
+			],
+			"tags": [
+				"seating",
+				"furniture"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "security_camera_01",
+			"footprint": [
+				0.8,
+				0.8,
+				0.8
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "standing_chalkboard_01",
+			"footprint": [
+				0.92,
+				0.76,
+				1.51
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "steel_frame_shelves_01",
+			"footprint": [
+				1.1,
+				0.5,
+				2.14
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "stick_grenade",
+			"footprint": [
+				0.15,
+				0.15,
+				0.38
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "Television_01",
+			"footprint": [
+				0.6,
+				0.47,
+				0.46
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "trashbag",
+			"footprint": [
+				0.53,
+				0.46,
+				0.57
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "treasure_chest",
+			"footprint": [
+				0.96,
+				0.78,
+				0.58
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "vintage_radio_transceiver",
+			"footprint": [
+				0.49,
+				0.4,
+				0.44
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"surface_small"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Corner",
+				"Patrol"
+			],
+			"tags": [
+				"prop_small",
+				"loot"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "wall_clock",
+			"footprint": [
+				0.32,
+				0.15,
+				0.32
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"decor_wall"
+			],
+			"zones_allowed": [
+				"Entry",
+				"Trade",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"decor",
+				"wall"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "weed_plant_02",
+			"footprint": [
+				0.22,
+				0.29,
+				0.15
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"nature"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "WetFloorSign_01",
+			"footprint": [
+				0.3,
+				0.36,
+				0.63
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"door_side",
+				"floor_clutter"
+			],
+			"zones_allowed": [
+				"Corner",
+				"Entry",
+				"Storage",
+				"Patrol"
+			],
+			"tags": [
+				"utility"
+			],
+			"rotation_rule": "free",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "wooden_bookshelf_worn",
+			"footprint": [
+				1.37,
+				0.58,
+				2.06
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"wall_storage"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Trade",
+				"Corner"
+			],
+			"tags": [
+				"storage",
+				"cover",
+				"surface_provider"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						1.1,
+						0.05
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "wooden_crate_01",
+			"footprint": [
+				0.83,
+				0.41,
+				0.35
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"corner_clutter",
+				"floor_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Storage",
+				"Corner",
+				"Entry",
+				"Patrol"
+			],
+			"tags": [
+				"clutter",
+				"cover",
+				"stackable"
+			],
+			"rotation_rule": "free",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.0,
+						0.35,
+						0.0
+					]
+				}
+			],
+			"weight": 1.0,
+			"max_per_room": 2,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "WoodenChair_01",
+			"footprint": [
+				0.69,
+				0.66,
+				2.27
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_clutter",
+				"corner_clutter",
+				"door_side"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Entry",
+				"Patrol",
+				"Corner"
+			],
+			"tags": [
+				"seating",
+				"furniture"
+			],
+			"rotation_rule": "face_room",
+			"children_slots": [],
+			"weight": 1.0,
+			"max_per_room": 3,
+			"requires": [],
+			"excludes": []
+		},
+		{
+			"model": "WoodenTable_01",
+			"footprint": [
+				1.8,
+				0.66,
+				0.55
+			],
+			"pivot": "bottom_center",
+			"fits_slot_types": [
+				"floor_centerpiece"
+			],
+			"zones_allowed": [
+				"Trade",
+				"Storage"
+			],
+			"tags": [
+				"furniture",
+				"surface_provider",
+				"table"
+			],
+			"rotation_rule": "snap90",
+			"children_slots": [
+				{
+					"type": "surface_small",
+					"local_offset": [
+						-0.35,
+						0.55,
+						0.0
+					]
+				},
+				{
+					"type": "surface_small",
+					"local_offset": [
+						0.35,
+						0.55,
+						0.0
+					]
+				}
+			],
+			"weight": 1.2,
+			"max_per_room": 1,
+			"requires": [],
+			"excludes": []
+		}
+	]
+}

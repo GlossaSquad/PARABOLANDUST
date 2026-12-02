@@ -106,6 +106,9 @@ func get_current_bpm() -> float:
 		return _bpm_override
 	return float(TRACK_BPM.get(_current_track, 110.0))
 
+func is_boss_music() -> bool:
+	return _current_track in ["combat_boss", "combat_heavy", "combat_urgent"]
+
 func set_bpm_override(bpm: float) -> void:
 	_bpm_override = maxf(bpm, 0.0)
 	_last_beat_idx = -1

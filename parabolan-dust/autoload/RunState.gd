@@ -112,3 +112,59 @@ func enter_room(room_idx: int) -> void:
 	current_room_idx = room_idx
 	turn_action_used = false
 	clickbait_used_in_room = false
+
+func add_item(code: String) -> bool:
+	var it := GameDB.get_item_by_code(code)
+	if it == null:
+		return false
+	inventory_codes.append(it.code)
+	if it.hp_delta != 0:
+		max_hp = maxi(10, max_hp + it.hp_delta)
+		hp = clampi(hp + maxi(it.hp_delta, 0), 1, max_hp)
+	if it.atk_delta != 0:
+		base_atk = maxi(1, base_atk + it.atk_delta)
+	if it.char_limit_delta != 0:
+		char_limit = maxi(10, char_limit + it.char_limit_delta)
+	return true
+
+func add_pickup(code: String, qty: int = 1) -> bool:
+	var p := GameDB.get_pickup_by_code(code)
+	if p == null or qty <= 0:
+		return false
+	if p.code == "coins":
+		money += qty
+	else:
+		pickup_counts[p.code] = int(pickup_counts.get(p.code, 0)) + qty
+	return true
+
+func use_pickup(code: String) -> Dictionary:
+	var c := code.to_lower()
+	var p := GameDB.get_pickup_by_code(c)
+	if p == null:
+		return {"ok": false, "msg": "unknown pickup '%s'" % code}
+	var count := int(pickup_counts.get(c, 0))
+	if count <= 0:
+		return {"ok": false, "msg": "no '%s' in inventory" % c}
+	pickup_counts[c] = count - 1
+	if pickup_counts[c] <= 0:
+		pickup_counts.erase(c)
+	match c:
+		"med":
+			hp = mini(max_hp, hp + p.value)
+			AudioManager.play_sfx("heal_med")
+			return {"ok": true, "msg": "+%d HP (%d/%d)" % [p.value, hp, max_hp]}
+		"ptr":
+			char_limit += p.value
+			return {"ok": true, "msg": "+%d char limit (%d)" % [p.value, char_limit]}
+		"bmb":
+			AudioManager.play_sfx("bomb_explode")
+			return {"ok": true, "msg": "bomb detonated (%d DMG / door breach)" % p.value}
+		"key":
+			return {"ok": true, "msg": "key used (100% unlock)"}
+		"pick":
+			var success := has_passive_tag("lockpick_100") or randf() <= 0.70
+			if not success and has_passive_tag("lockpick_100"):
+				success = true
+			return {"ok": success, "msg": "lockpick unlocked!" if success else "lockpick broke!"}
+		_:
+			return {"ok": true, "msg": "used %s" % c}
