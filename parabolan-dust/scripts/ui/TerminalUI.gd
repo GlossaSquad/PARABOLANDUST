@@ -45,6 +45,7 @@ var _intro_beats: Array[Dictionary] = []
 var _intro_beat_idx: int = 0
 var _intro_elapsed: float = 0.0
 var _intro_logo_shown: bool = false
+var _intro_skip_used: bool = false
 var _is_tablet_fullscreen: bool = false
 var _intro_logo_rect: TextureRect = null
 var _press_any_lbl: Label = null
@@ -72,6 +73,7 @@ func _ready() -> void:
 			sb.visible = false
 			sb.modulate.a = 0.0
 			sb.scale = Vector2.ZERO
+	_cmd_history = Settings.cmd_history.duplicate()
 	Settings.aspect_changed.connect(_on_aspect_changed)
 	call_deferred("_enter_os_select")
 
@@ -101,6 +103,14 @@ func _toggle_window_fullscreen() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and _startup_phase == StartupPhase.INTRO_PLAYING and not _bios_open:
+			if not _intro_skip_used:
+				_intro_skip_used = true
+				_finish_intro_sequence()
+			get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey) or not event.pressed:
 		return
 	var k := event as InputEventKey
@@ -245,9 +255,14 @@ func _submit_current() -> void:
 
 	AudioManager.play_sfx("key_enter", 0.04, 0.12)
 
-	_lines.append("[color=lime]%s[/color][b]%s[/b]" % [prompt_str, _escape_bbcode(raw_text.strip_edges())])
-	if not raw_text.strip_edges().is_empty():
-		_cmd_history.append(raw_text.strip_edges())
+	var trimmed_cmd := raw_text.strip_edges()
+	_lines.append("[color=lime]%s[/color][b]%s[/b]" % [prompt_str, _escape_bbcode(trimmed_cmd)])
+	if not trimmed_cmd.is_empty():
+		var existing_idx := _cmd_history.find(trimmed_cmd)
+		if existing_idx >= 0:
+			_cmd_history.remove_at(existing_idx)
+		_cmd_history.append(trimmed_cmd)
+		Settings.record_cmd_history(trimmed_cmd)
 	_hist_idx = -1
 	_input_buf = ""
 	_cursor_pos = 0
@@ -678,7 +693,7 @@ func _handle_bios_input(k: InputEventKey) -> void:
 		KEY_LEFT:
 			AudioManager.play_sfx("menu_select", 0.05, 0.10)
 			_bios_adjust(-1)
-		KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER:
+		KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			AudioManager.play_sfx("menu_select", 0.05, 0.10)
 			_bios_adjust(1)
 
@@ -1130,6 +1145,7 @@ func _enter_os_select() -> void:
 	var stage2d := get_tree().root.find_child("RoomStage2D", true, false)
 	if stage2d:
 		stage2d.visible = false
+	_prepare_menu_backdrop()
 	_show_intro_logo(false)
 	_show_press_any_label(false)
 	_set_tablet_fullscreen(true, true)
@@ -1151,6 +1167,7 @@ func _start_intro_sequence(is_rare: bool) -> void:
 	_intro_beat_idx = 0
 	_intro_elapsed = 0.0
 	_intro_logo_shown = false
+	_intro_skip_used = false
 	_lines.clear()
 	_show_intro_logo(false)
 	_set_tablet_fullscreen(true, false)
@@ -1291,7 +1308,7 @@ func _handle_startup_input(k: InputEventKey) -> void:
 				_sel_pulse_time = 0.0
 				AudioManager.play_sfx("menu_move", 0.05, 0.10)
 				_redraw()
-			KEY_ENTER, KEY_KP_ENTER:
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				AudioManager.play_sfx("menu_select", 0.03, 0.12)
 				_activate_os_option(_os_row)
 			KEY_1:
@@ -1304,8 +1321,8 @@ func _handle_startup_input(k: InputEventKey) -> void:
 				AudioManager.play_sfx("menu_select", 0.03, 0.12)
 				_activate_os_option(2)
 	elif _startup_phase == StartupPhase.INTRO_PLAYING:
-		if not k.echo and k.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
-			AudioManager.play_sfx("menu_select", 0.03, 0.12)
+		if not _intro_skip_used and not k.echo and k.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+			_intro_skip_used = true
 			_finish_intro_sequence()
 	elif _startup_phase == StartupPhase.DVD_SCREENSAVER:
 		if not k.echo:
@@ -1324,7 +1341,7 @@ func _handle_startup_input(k: InputEventKey) -> void:
 				_sel_pulse_time = 0.0
 				AudioManager.play_sfx("menu_move", 0.05, 0.10)
 				_redraw()
-			KEY_ENTER, KEY_KP_ENTER:
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				AudioManager.play_sfx("menu_select", 0.03, 0.12)
 				_activate_startup_menu(_menu_row)
 			KEY_1:

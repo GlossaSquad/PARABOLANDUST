@@ -77,7 +77,7 @@ const SFX_CLIPS: Dictionary = {
 	"pc_shutdown": "res://assets/audio/sfx/turningoffthepc.ogg",
 	"bad_command": "res://assets/audio/sfx/skillisue.ogg",
 	"over_limit": "res://assets/audio/sfx/skillisue.ogg",
-	"key_type": "res://assets/audio/sfx/terminteraction.ogg",
+	"key_type": "res://assets/audio/sfx/tabletwriting.ogg",
 	"key_enter": "res://assets/audio/sfx/terminteraction.ogg",
 	"menu_move": "res://assets/audio/sfx/terminteraction.ogg",
 	"menu_select": "res://assets/audio/sfx/terminteraction.ogg",
@@ -89,6 +89,16 @@ const SFX_CLIPS: Dictionary = {
 	"voice_duo_1": "res://assets/audio/sfx/duo1.ogg",
 	"voice_duo_2": "res://assets/audio/sfx/duo2.ogg",
 	"voice_nyanbert": "res://assets/audio/sfx/nyanbert speaks.ogg",
+}
+
+const SFX_VOLUME_SCALE: Dictionary = {
+	"key_type": 0.22,
+	"key_enter": 0.25,
+	"menu_move": 0.22,
+	"menu_select": 0.28,
+	"tablet_flip": 0.35,
+	"tablet_zoom": 0.30,
+	"dvd_bounce": 0.22,
 }
 
 var _music_a: AudioStreamPlayer
@@ -218,7 +228,7 @@ func seek_music(pos_sec: float) -> void:
 	if _music_a and _music_a.playing:
 		_music_a.seek(maxf(pos_sec, 0.0))
 
-func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 0.0) -> bool:
+func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 0.0, volume_scale: float = 1.0) -> bool:
 	if not SFX_CLIPS.has(sfx_id) or _sfx_pool.is_empty():
 		return false
 	var path: String = str(SFX_CLIPS[sfx_id])
@@ -231,7 +241,8 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 	_sfx_pool_idx = (_sfx_pool_idx + 1) % _sfx_pool.size()
 	player.stop()
 	player.stream = stream
-	player.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
+	var scale := float(SFX_VOLUME_SCALE.get(sfx_id, 1.0)) * volume_scale
+	player.volume_db = linear_to_db(maxf(_sfx_volume_linear * scale, 0.0001))
 	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
 	player.play()
 	if max_duration > 0.0:

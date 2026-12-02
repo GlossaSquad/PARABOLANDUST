@@ -25,6 +25,7 @@ var music_volume: float = 0.80
 var sfx_volume: float = 0.85
 var end_turn_key: String = ";"
 var boot_count: int = 0
+var cmd_history: Array[String] = []
 var aliases: Dictionary = {
 	"a": "attack",
 	"h": "heal",
@@ -87,6 +88,18 @@ func consume_boot_intro_is_rare(rare_chance: float = 0.10) -> bool:
 		return false
 	return randf() < rare_chance
 
+func record_cmd_history(cmd: String, max_items: int = 50) -> void:
+	var clean := cmd.strip_edges()
+	if clean.is_empty():
+		return
+	var existing_idx := cmd_history.find(clean)
+	if existing_idx >= 0:
+		cmd_history.remove_at(existing_idx)
+	cmd_history.append(clean)
+	if cmd_history.size() > max_items:
+		cmd_history = cmd_history.slice(cmd_history.size() - max_items)
+	_save_settings()
+
 func _apply_audio_and_controls() -> void:
 	AudioManager.set_music_volume(music_volume)
 	AudioManager.set_sfx_volume(sfx_volume)
@@ -100,6 +113,7 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "end_turn_key", end_turn_key)
 	cfg.set_value("aliases", "map", aliases)
 	cfg.set_value("meta", "boot_count", boot_count)
+	cfg.set_value("terminal", "cmd_history", cmd_history)
 	cfg.save(CFG_PATH)
 
 func _load_settings() -> void:
@@ -116,3 +130,10 @@ func _load_settings() -> void:
 		var saved_aliases: Variant = cfg.get_value("aliases", "map", aliases)
 		if saved_aliases is Dictionary:
 			aliases = saved_aliases
+		var saved_hist: Variant = cfg.get_value("terminal", "cmd_history", [])
+		if saved_hist is Array:
+			cmd_history.clear()
+			for entry in saved_hist:
+				var s := str(entry).strip_edges()
+				if not s.is_empty() and not cmd_history.has(s):
+					cmd_history.append(s)
