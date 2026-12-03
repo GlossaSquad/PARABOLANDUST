@@ -10,6 +10,8 @@ var floor_index: int = 1
 var room_index: int = 0 # 0..5 in 6-room flow: Spawn -> A1 -> A2 -> Shop -> A3 -> Boss
 var room_type: RoomType = RoomType.SPAWN
 var is_locked: bool = false
+var door_minigame_kind: String = "" # "", "simon_says", "romance_door"
+var door_minigame_cleared: bool = false
 var is_luck_circle: bool = false # Rare loop exit allowing revisit until forward-only room chosen
 var completed: bool = false
 

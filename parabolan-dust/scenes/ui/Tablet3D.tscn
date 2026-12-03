@@ -112,10 +112,4 @@ theme_override_fonts/bold_font = ExtResource("4_font")
 theme_override_font_sizes/normal_font_size = 15
 theme_override_font_sizes/bold_font_size = 15
 bbcode_enabled = true
-text = "[b]--- CARVED COMMANDS ---[/b]
-$attack / $atk   $defend / $def   $focus / $foc
-#talk  #help  #harass  #reply
-*use   *loot  *buy     *enter  *open
-@aspect 4:3|16:9   @end <kw>   @flip   @quit
-s   st [-i|-e]   inv   cat <code>   ; (end turn)
-debug -a|-d|-w|-s --room --give --exec --all"
+text = ""

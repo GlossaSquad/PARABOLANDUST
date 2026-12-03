@@ -181,13 +181,13 @@ const PROP_GRAPH: Dictionary = {
 }
 
 const WALL_DECAL_POOLS: Dictionary = {
-	"liminal_office": ["grunge_stain", "wood_patch", "floral_vine", "leak_01", "leak_02"],
+	"liminal_office": ["grunge_stain", "floral_vine", "leak_01", "leak_02"],
 	"tiled_corridor": ["grunge_stain", "claw_scratch", "floral_vine", "leak_02", "leak_03"],
-	"overgrown_shop": ["floral_vine", "wood_patch", "grunge_stain", "leak_01", "leak_04"],
+	"overgrown_shop": ["floral_vine", "grunge_stain", "leak_01", "leak_04"],
 	"brick_bunker": ["claw_scratch", "grunge_stain", "leak_03", "leak_04"],
 	"bsod_closet": ["grunge_stain", "claw_scratch", "leak_02"],
-	"liminal_bedroom": ["floral_vine", "wood_patch", "leak_01", "grunge_stain"],
-	"retro_diner": ["grunge_stain", "leak_02", "leak_03", "wood_patch"],
+	"liminal_bedroom": ["floral_vine", "leak_01", "grunge_stain"],
+	"retro_diner": ["grunge_stain", "leak_02", "leak_03"],
 	"mystic_cave": ["claw_scratch", "floral_vine", "leak_03", "leak_04", "grunge_stain"],
 }
 

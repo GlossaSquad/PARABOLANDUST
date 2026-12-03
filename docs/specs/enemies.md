@@ -34,4 +34,8 @@
 | `Win95 BSOD` | Secret Boss | `100` | `16` | `—` | **Crash Recovery:** Prints `FATAL EXCEPTION 0E` with a 3-turn countdown to `Memory Dump: 100%`; type the recovery sequence (`fsck` / `debug -r` / 3-stage pipe) to force a reboot and win. |
 
 ## Saved Boss Concepts (Idea Backlog)
-- **Boss Door (Exit Mimic Boss):** After defeating the room's enemy and attempting to open/walk through the exit door to the next room, **the door itself is the boss** — locking the transition and initiating a surprise boss fight right at the doorway.
+- **Boss Door (Room-to-Room Survival Boss):** After defeating a room's enemy or triggering the doorway, **the door itself is the boss** — forcing you to move room-to-room while trying to survive.
+- **Win95 BSOD Desktop Boss:** Terminal transforms into a **Windows 95 desktop**; defeat it by playing **Minesweeper** and classic Windows games.
+- **No-Tablet / Pencil-on-Paper Boss:** You lose your 3D tablet; your mouse becomes a **pencil** and you write commands by hand on paper.
+- **Visual Novel Enemy:** Charm the enemy with sweet words (VN-style affection/dialogue counter instead of standard attacks).
+- *(Full grill-me backlog saved in [gameplay_loop_ideas.md](gameplay_loop_ideas.md)).*

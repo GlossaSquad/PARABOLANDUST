@@ -66,6 +66,7 @@ func _register_confirmed_items() -> void:
 	_add_item("zap", "Static Zapper", "Deals 12 DMG and clears enemy syntax debuffs.", ItemData.Category.ACTIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["active_zap_12"])
 	_add_item("crowbr", "Crowbar", "Deals 18 DMG in combat OR pries open 1 locked door/chest.", ItemData.Category.ACTIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["active_crowbar_18", "unlock_door"])
 	_add_item("reboot", "Hard Reboot", "Restores +20 HP and grants 1 extra action this turn (1/room).", ItemData.Category.ACTIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["active_reboot"])
+	_add_item("worm", "FS Worm", "Shifts a writable /room/* or /inv/* file value by ±1..3 (1/room).", ItemData.Category.ACTIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["fs_worm"])
 
 	# 3. Mechanics Passives (10)
 	_add_item("clickbait", "Clickbait", "Nullifies first mistake in a room (1/room).", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["nullify_first_mistake_per_room"])
@@ -78,6 +79,7 @@ func _register_confirmed_items() -> void:
 	_add_item("thorns", "Rust Thorns", "Reflects 5 DMG back to attackers.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["reflect_5"])
 	_add_item("vamp", "Vamp Drain", "Defeating an enemy heals +8 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["kill_heal_8"])
 	_add_item("patch", "Armor Patch", "Flat -2 incoming damage from all hits.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["flat_dr_2"])
+	_add_item("sudo", "Root Sudo", "Superuser override: allows doing anything (bypasses FS locks, limits, sigils, and rules).", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["sudo_all"])
 
 func _register_confirmed_pickups() -> void:
 	var defs := [
@@ -87,6 +89,8 @@ func _register_confirmed_pickups() -> void:
 		["bmb", "bmb", "Bomb (break wall/door or 30 DMG)", PickupData.PickupType.BOMB, 30],
 		["ptr", "ptr", "Pointer (+7 char limit)", PickupData.PickupType.POINTER, 7],
 		["coins", "coins", "Coins (Shop currency)", PickupData.PickupType.MONEY, 1],
+		["food", "food", "Ration Pack (+35 Hunger, +5 HP)", PickupData.PickupType.HEAL, 35],
+		["water", "water", "Water Bottle (+40 Thirst)", PickupData.PickupType.HEAL, 40],
 	]
 	for d in defs:
 		var p := PickupData.new()
@@ -117,11 +121,14 @@ func _register_confirmed_enemies() -> void:
 	_add_enemy("static_hound", "h", "Static Hound", 45, 10, 8, false, "pipe_armor", "Takes 0 DMG from 1-stage commands; vulnerable to 2+ piped stages.")
 	_add_enemy("syntax_leech", "l", "Syntax Leech", 30, 7, 7, false, "buffer_shrink", "Cuts 30-char limit to 18 until $def or *use -i clears it.")
 	_add_enemy("flag_jammer", "j", "Flag Jammer", 40, 9, 10, false, "verb_lock", "Blocks repeating last turn's verb.")
+	_add_enemy("rhythm_phantom", "rp", "Rhythm Phantom", 60, 12, 20, false, "fnf_rhythm", "FNF 4-lane rhythm battle: hit arrows on beat with Arrows/WASD (@fnf).")
 	# 4 Bosses (2 Floor Bosses + Final Boss + Secret Boss)
 	_add_enemy("rust_warden", "rw", "Rust Warden", 90, 14, 30, true, "wire_cut_lock", "Pipe matching 3-token order in 1 turn to crack armor.")
 	_add_enemy("null_auditor", "na", "Null Auditor", 120, 18, 40, true, "forbidden_key", "Bans 1 char or sigil per turn; using it heals the boss.")
 	_add_enemy("motherly_figure", "mf", "Motherly Figure", 160, 20, 0, true, "memory_quiz", "Mixes combat with 3 mid-fight #reply prompts about Lost Pair.")
-	_add_enemy("win95_bsod", "bsod", "Win95 BSOD", 100, 16, 0, true, "crash_recovery", "3-turn Memory Dump countdown; type recovery sequence to win.")
+	_add_enemy("win95_bsod", "bsod", "Win95 BSOD", 100, 16, 40, true, "crash_recovery", "Win95 desktop gauntlet: clear Minesweeper, Paint & Solitaire (@boss bsod).")
+	_add_enemy("door_boss", "db", "The Door Boss", 110, 20, 35, true, "door_chase", "4-room survival chase: read clues, seal locks, pick safe exits (@boss door).")
+	_add_enemy("pencil_boss", "pb", "Paper Warden", 60, 10, 40, true, "pencil_paper", "Steals your 3D tablet: handwrite commands on paper (@boss pencil).")
 
 func _register_confirmed_characters() -> void:
 	var pair := CharacterData.new()

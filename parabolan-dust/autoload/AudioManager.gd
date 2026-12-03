@@ -12,6 +12,9 @@ const MUSIC_TRACKS: Dictionary = {
 	"rare_intro": "res://assets/audio/music/rare intro.ogg",
 	"explore": "res://assets/audio/music/walktrhouht.ogg",
 	"explore_alt": "res://assets/audio/music/waldkfr2.ogg",
+	"explore_deep": "res://assets/audio/music/thefurtehdskls.ogg",
+	"explore_starving": "res://assets/audio/music/badhabit.ogg",
+	"flat_ambient": "res://assets/audio/music/plsssgetfrompccc.ogg",
 	"combat_first": "res://assets/audio/music/FirstEncounter.ogg",
 	"combat_boss": "res://assets/audio/music/rebel.ogg",
 	"combat_heavy": "res://assets/audio/music/uponyour unglyheir.ogg",
@@ -20,6 +23,13 @@ const MUSIC_TRACKS: Dictionary = {
 	"dialog_duo_literacy": "res://assets/audio/music/duo of literacy.ogg",
 	"dialog_duo_loneliness": "res://assets/audio/music/duo of loneliness.ogg",
 	"dialog_mother_sorry": "res://assets/audio/music/sorry.ogg",
+	"door_sad": "res://assets/audio/music/does doors dream of no kicks.ogg",
+	"door_romance": "res://assets/audio/music/you adoorable.ogg", # Drop 'you adoorable.ogg' here; falls back gracefully if missing
+	"boss_door": "res://assets/audio/music/boss_door.ogg", # Drop Door Boss theme here
+	"boss_bsod": "res://assets/audio/music/deception.ogg",
+	"boss_pencil": "res://assets/audio/music/boss_pencil.ogg", # Drop Pencil Boss theme here
+	"rhythm_part1": "res://assets/audio/music/Project_9.ogg",
+	"rhythm_part2": "res://assets/audio/music/completewaste.ogg",
 }
 
 const TRACK_BPM: Dictionary = {
@@ -29,6 +39,9 @@ const TRACK_BPM: Dictionary = {
 	"rare_intro": 96.0,
 	"explore": 105.0,
 	"explore_alt": 98.0,
+	"explore_deep": 96.0,
+	"explore_starving": 90.0,
+	"flat_ambient": 94.0,
 	"combat_first": 128.0,
 	"combat_boss": 142.0,
 	"combat_heavy": 150.0,
@@ -37,6 +50,11 @@ const TRACK_BPM: Dictionary = {
 	"dialog_duo_literacy": 102.0,
 	"dialog_duo_loneliness": 88.0,
 	"dialog_mother_sorry": 84.0,
+	"boss_door": 138.0,
+	"boss_bsod": 140.0,
+	"boss_pencil": 112.0,
+	"rhythm_part1": 136.0,
+	"rhythm_part2": 148.0,
 }
 
 signal beat_hit(beat_index: int, bpm: float)
@@ -50,6 +68,7 @@ const SFX_CLIPS: Dictionary = {
 	"attack_pipe": "res://assets/audio/sfx/NICCCCCCCCESHOT.ogg",
 	"take_damage": "res://assets/audio/sfx/hurtem.ogg",
 	"heartbeat": "res://assets/audio/sfx/heartbeat(fatsrr and fstr).ogg",
+	"verge_of_death": "res://assets/audio/sfx/onvergeofdeath.ogg",
 	"defend_block": "",                                         # PLACEHOLDER: shield / defend
 	"enemy_death": "",                                          # PLACEHOLDER: enemy defeated
 	"player_death": "",                                         # PLACEHOLDER: loop reset / death
@@ -103,18 +122,22 @@ const SFX_VOLUME_SCALE: Dictionary = {
 
 var _music_a: AudioStreamPlayer
 var _music_b: AudioStreamPlayer
+var _verge_player: AudioStreamPlayer
+var _verge_dying_mode: bool = false
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_pool_idx: int = 0
 var _stream_cache: Dictionary = {}
 var _sfx_volume_linear: float = 0.85
 var _music_volume_linear: float = 0.80
 var _current_track: String = ""
+var _current_track_loop: bool = true
 var _last_beat_idx: int = -1
 var _bpm_override: float = 0.0
 var _music_tween: Tween = null
 const SFX_POOL_SIZE: int = 10
 
 func _process(_delta: float) -> void:
+	_update_verge_of_death_audio()
 	if _music_a == null or not _music_a.playing:
 		return
 	var bpm := get_current_bpm()
@@ -133,6 +156,9 @@ func get_current_bpm() -> float:
 		return _bpm_override
 	return float(TRACK_BPM.get(_current_track, 110.0))
 
+func get_current_track() -> String:
+	return _current_track
+
 func is_boss_music() -> bool:
 	return _current_track in ["combat_boss", "combat_heavy", "combat_urgent"]
 
@@ -147,12 +173,20 @@ func _ready() -> void:
 	_music_a = AudioStreamPlayer.new()
 	_music_a.name = "MusicA"
 	_music_a.bus = music_bus
+	_music_a.finished.connect(func() -> void: _on_music_player_finished(_music_a))
 	add_child(_music_a)
 
 	_music_b = AudioStreamPlayer.new()
 	_music_b.name = "MusicB"
 	_music_b.bus = music_bus
+	_music_b.finished.connect(func() -> void: _on_music_player_finished(_music_b))
 	add_child(_music_b)
+
+	_verge_player = AudioStreamPlayer.new()
+	_verge_player.name = "VergeOfDeathPlayer"
+	_verge_player.bus = sfx_bus
+	_verge_player.finished.connect(func() -> void: _verge_dying_mode = false)
+	add_child(_verge_player)
 
 	_sfx_pool.clear()
 	for i in range(SFX_POOL_SIZE):
@@ -194,8 +228,10 @@ func play_music(track_id: String, crossfade_sec: float = 1.2, loop_track: bool =
 		_music_tween.kill()
 		_music_b.stop()
 	_current_track = track_id
+	_current_track_loop = loop_track
 	_last_beat_idx = -1
 	_music_b.stream = stream
+	_music_b.pitch_scale = 1.0
 	_music_b.volume_db = -60.0
 	_music_b.play()
 	var old_player := _music_a
@@ -216,8 +252,13 @@ func stop_music() -> void:
 	if _music_tween and _music_tween.is_valid():
 		_music_tween.kill()
 	_current_track = ""
+	_current_track_loop = false
 	if _music_a: _music_a.stop()
 	if _music_b: _music_b.stop()
+
+func _on_music_player_finished(player: AudioStreamPlayer) -> void:
+	if player == _music_a and _current_track_loop and not _current_track.is_empty() and not player.stream_paused:
+		player.play(0.0)
 
 func get_music_position() -> float:
 	if _music_a and _music_a.playing:
@@ -226,7 +267,76 @@ func get_music_position() -> float:
 
 func seek_music(pos_sec: float) -> void:
 	if _music_a and _music_a.playing:
+		_last_beat_idx = -1
 		_music_a.seek(maxf(pos_sec, 0.0))
+
+func set_music_pitch_scale(scale: float) -> void:
+	var clamped := clampf(scale, 0.25, 3.0)
+	if _music_a:
+		_music_a.pitch_scale = clamped
+
+func set_music_paused(paused: bool) -> void:
+	if _music_a:
+		_music_a.stream_paused = paused
+	if _music_b:
+		_music_b.stream_paused = paused
+	if _verge_player:
+		_verge_player.stream_paused = paused
+
+func _ensure_verge_stream() -> AudioStream:
+	if _verge_player == null:
+		return null
+	if _verge_player.stream == null:
+		var loaded := _load_audio_stream(str(SFX_CLIPS.get("verge_of_death", "")))
+		if loaded != null:
+			var dup := loaded.duplicate() as AudioStream
+			if dup is AudioStreamOggVorbis:
+				(dup as AudioStreamOggVorbis).loop = false
+			_verge_player.stream = dup if dup != null else loaded
+	return _verge_player.stream
+
+func _update_verge_of_death_audio() -> void:
+	if _verge_player == null or _verge_dying_mode:
+		return
+	var rs := get_node_or_null("/root/RunState")
+	if rs == null:
+		return
+	var hp_val: int = int(rs.get("hp"))
+	var max_hp_val: int = maxi(1, int(rs.get("max_hp")))
+	var hp_ratio := float(hp_val) / float(max_hp_val)
+	if hp_val <= 0 or hp_ratio > 0.35:
+		if _verge_player.playing:
+			_verge_player.stop()
+		return
+	var stream := _ensure_verge_stream()
+	if stream == null:
+		return
+	var intensity := clampf((0.35 - hp_ratio) / 0.34, 0.08, 1.0)
+	_verge_player.volume_db = linear_to_db(maxf(intensity * _sfx_volume_linear * 0.95, 0.0001))
+	var total_len := stream.get_length()
+	var loop_end := maxf(total_len - 10.0, 1.0)
+	if not _verge_player.playing:
+		_verge_player.play(0.0)
+	elif _verge_player.get_playback_position() >= loop_end:
+		_verge_player.seek(0.0)
+
+func play_verge_death_finale() -> void:
+	var stream := _ensure_verge_stream()
+	if stream == null or _verge_player == null:
+		return
+	_verge_dying_mode = true
+	var start_pos := maxf(stream.get_length() - 10.0, 0.0)
+	_verge_player.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
+	_verge_player.play(start_pos)
+
+func sync_needs_music(is_deprived: bool) -> void:
+	var explore_tracks := ["explore", "explore_alt", "explore_deep", "explore_starving"]
+	if not (_current_track in explore_tracks):
+		return
+	if is_deprived and _current_track != "explore_starving":
+		play_music("explore_starving", 0.85, true)
+	elif not is_deprived and _current_track == "explore_starving":
+		play_music("explore_alt", 0.85, true)
 
 func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 0.0, volume_scale: float = 1.0) -> bool:
 	if not SFX_CLIPS.has(sfx_id) or _sfx_pool.is_empty():

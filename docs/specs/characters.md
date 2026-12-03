@@ -70,3 +70,6 @@ arp searches him by discuise, because emma send him to search for us too
 nyan/meowbert is just a watcher, he is helping us
 
 there will be few sessions of dialog, each character got 10 screens each, and when they are meeting there 5
+
+
+EACH CHARACTER MEETUP IS UNIQYE

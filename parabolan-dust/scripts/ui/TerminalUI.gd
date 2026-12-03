@@ -3,6 +3,15 @@ extends Control
 const CommandParser = preload("res://scripts/terminal/CommandParser.gd")
 const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
 const IntroSequenceData = preload("res://scripts/data/IntroSequenceData.gd")
+const GameplayLoop = preload("res://scripts/systems/GameplayLoop.gd")
+const WorldFilesystem = preload("res://scripts/systems/WorldFilesystem.gd")
+const MiniCodeInterpreter = preload("res://scripts/systems/MiniCodeInterpreter.gd")
+const FnfRhythmBattleScript = preload("res://scripts/ui/FnfRhythmBattle.gd")
+const DoorMinigame = preload("res://scripts/systems/DoorMinigame.gd")
+const DoorBossChase = preload("res://scripts/systems/DoorBossChase.gd")
+const Win95BsodDesktopScript = preload("res://scripts/ui/Win95BsodDesktop.gd")
+const PencilPaperBossScript = preload("res://scripts/ui/PencilPaperBoss.gd")
+const FlatHub3DScript = preload("res://scripts/rooms/FlatHub3D.gd")
 
 ## Literal Unix-style inline console with Left/Right cursor traversal,
 ## Up/Down history, color-coded output, and instant @flip hook.
@@ -32,6 +41,13 @@ var _hist_idx: int = -1
 var _cursor_timer: float = 0.0
 var _cursor_on: bool = true
 var _font_size: int = 18
+var _code_interp: MiniCodeInterpreter = MiniCodeInterpreter.new()
+var _last_raw_submitted: String = ""
+var _fnf_desktop_app: Control = null
+var _bsod_desktop_app: Control = null
+var _pencil_boss_overlay: Control = null
+var _flat_hub_overlay: Control = null
+var _door_prev_music: String = ""
 var _current_room_spec: Dictionary = {}
 var _bios_open: bool = false
 var _bios_tab: int = 0
@@ -46,9 +62,13 @@ var _intro_beat_idx: int = 0
 var _intro_elapsed: float = 0.0
 var _intro_logo_shown: bool = false
 var _intro_skip_used: bool = false
+var _intro_speed: float = 1.0
+var _intro_sync_hud: bool = false
 var _is_tablet_fullscreen: bool = false
 var _intro_logo_rect: TextureRect = null
+var _main_menu_logo_rect: TextureRect = null
 var _press_any_lbl: Label = null
+var _intro_timer_lbl: Label = null
 var _sel_pulse_time: float = 0.0
 var _sel_redraw_accum: float = 0.0
 var _dvd_vel: Vector2 = Vector2(115.0, 82.0)
@@ -91,6 +111,8 @@ func _process(delta: float) -> void:
 	elif (_startup_phase == StartupPhase.OS_SELECT or _startup_phase == StartupPhase.STARTUP_MENU) and not _bios_open:
 		_sel_pulse_time += delta
 		_sel_redraw_accum += delta
+		if _startup_phase == StartupPhase.STARTUP_MENU:
+			_tick_main_menu_logo(delta)
 		if _sel_redraw_accum >= 0.05:
 			_sel_redraw_accum = 0.0
 			_redraw()
@@ -106,9 +128,6 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and _startup_phase == StartupPhase.INTRO_PLAYING and not _bios_open:
-			if not _intro_skip_used:
-				_intro_skip_used = true
-				_finish_intro_sequence()
 			get_viewport().set_input_as_handled()
 		return
 	if not (event is InputEventKey) or not event.pressed:
@@ -129,6 +148,14 @@ func _input(event: InputEvent) -> void:
 			return
 		_handle_bios_input(k)
 		get_viewport().set_input_as_handled()
+		return
+	if _fnf_desktop_app != null and _fnf_desktop_app.has_method("is_battle_active") and bool(_fnf_desktop_app.is_battle_active()):
+		return
+	if _bsod_desktop_app != null and _bsod_desktop_app.has_method("is_boss_active") and bool(_bsod_desktop_app.is_boss_active()):
+		return
+	if _pencil_boss_overlay != null and _pencil_boss_overlay.has_method("is_boss_active") and bool(_pencil_boss_overlay.is_boss_active()):
+		return
+	if _flat_hub_overlay != null and _flat_hub_overlay.has_method("is_flat_active") and bool(_flat_hub_overlay.is_flat_active()):
 		return
 	if _startup_phase != StartupPhase.NONE:
 		_handle_startup_input(k)
@@ -245,8 +272,70 @@ func _submit_current() -> void:
 		_append_log("[color=gray]exit cancelled.[/color]")
 		return
 
+	if not RunState.active_door_boss.is_empty():
+		var chase_in := raw_text.strip_edges()
+		_lines.append("[color=red]chase>[/color][b]%s[/b]" % _escape_bbcode(chase_in))
+		_input_buf = ""
+		_cursor_pos = 0
+		var cres := DoorBossChase.process_input(RunState, RunState.active_door_boss, chase_in)
+		for l in cres.get("lines", []):
+			_append_log(l)
+		if bool(cres.get("done", false)):
+			RunState.active_door_boss.clear()
+			_restore_door_music()
+			if bool(cres.get("won", false)):
+				AudioManager.play_sfx("item_attained")
+			elif RunState.hp <= 0:
+				AudioManager.play_verge_death_finale()
+		elif not bool(cres.get("ok", false)):
+			AudioManager.play_sfx("take_damage")
+		else:
+			AudioManager.play_sfx("door_open", 0.04)
+		_redraw()
+		return
+
+	if not RunState.active_door_minigame.is_empty():
+		var door_in := raw_text.strip_edges()
+		_lines.append("[color=#ff66cc]door>[/color][b]%s[/b]" % _escape_bbcode(door_in))
+		_input_buf = ""
+		_cursor_pos = 0
+		var dres := DoorMinigame.process_input(RunState, RunState.active_door_minigame, door_in)
+		for l in dres.get("lines", []):
+			_append_log(l)
+		if bool(dres.get("unlocked", false)):
+			if bool(dres.get("deleted", false)):
+				AudioManager.play_sfx("pc_shutdown", 0.04)
+			else:
+				AudioManager.play_sfx("door_open", 0.04)
+			_restore_door_music()
+			var cur_room := RunState.get_current_room()
+			var was_practice := bool(RunState.active_door_minigame.get("practice", false))
+			RunState.active_door_minigame.clear()
+			if not was_practice and cur_room != null:
+				cur_room.door_minigame_cleared = true
+				var enter_res := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*enter", "tokens": ["next"]}]})
+				if bool(enter_res.get("transition", false)):
+					var dest := str(enter_res.get("dest_label", "NEXT ROOM"))
+					var out_lines: Array = enter_res.get("lines", [])
+					_play_room_transition_tablet(dest, func() -> void:
+						for ol in out_lines:
+							_append_log(ol)
+					)
+				else:
+					for ol in enter_res.get("lines", []):
+						_append_log(ol)
+		elif bool(dres.get("cancelled", false)):
+			RunState.active_door_minigame.clear()
+			_restore_door_music()
+		else:
+			if not bool(dres.get("ok", false)):
+				AudioManager.play_sfx("bad_command")
+		_redraw()
+		return
+
 	var expanded := _expand_alias(raw_text)
-	var parsed := CommandParser.parse_command(expanded, RunState.char_limit, RunState.end_turn_keyword)
+	var eff_limit := RunState.get_effective_char_limit()
+	var parsed := CommandParser.parse_command(expanded, eff_limit, RunState.end_turn_keyword)
 
 	if not parsed["ok"] and parsed["type"] == "over_limit":
 		AudioManager.play_sfx("over_limit")
@@ -256,6 +345,7 @@ func _submit_current() -> void:
 	AudioManager.play_sfx("key_enter", 0.04, 0.12)
 
 	var trimmed_cmd := raw_text.strip_edges()
+	_last_raw_submitted = trimmed_cmd
 	_lines.append("[color=lime]%s[/color][b]%s[/b]" % [prompt_str, _escape_bbcode(trimmed_cmd)])
 	if not trimmed_cmd.is_empty():
 		var existing_idx := _cmd_history.find(trimmed_cmd)
@@ -275,19 +365,48 @@ func _submit_current() -> void:
 
 	match parsed["type"]:
 		"end_turn":
-			_append_log("[color=yellow]turn ended (%s)[/color]" % RunState.end_turn_keyword)
-			RunState.turn_action_used = false
+			for l in GameplayLoop.end_turn(RunState):
+				_append_log(l)
 		"free":
+			_maybe_announce_new_cmd(parsed["verb"])
 			_execute_free_command(parsed["verb"], parsed["args"])
 		"action":
-			if RunState.turn_action_used:
+			var is_free_zone := GameplayLoop.is_free_time_zone(RunState.get_current_room())
+			if RunState.turn_action_used and not is_free_zone:
 				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
 			else:
-				RunState.turn_action_used = true
 				var segs: Array = parsed["segments"]
-				AudioManager.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
-				_append_log("[color=aqua]executed (%d stage)[/color]" % segs.size())
+				var res := GameplayLoop.execute_action(RunState, parsed)
+				if res.get("bad", false):
+					_handle_bad_command(str(res["lines"][0]) if not res["lines"].is_empty() else "Invalid action.")
+				else:
+					if res.get("ok", false):
+						for seg in segs:
+							_maybe_announce_new_cmd(str(seg.get("verb", "")))
+						if not is_free_zone and not bool(res.get("free_action", false)):
+							RunState.turn_action_used = true
+						var dmg_dealt: int = int(res.get("dmg_dealt", 0))
+						if not is_free_zone or dmg_dealt > 0:
+							AudioManager.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
+						if dmg_dealt > 0:
+							var hit_fx := get_tree().root.find_child("HitFxOverlay", true, false)
+							if hit_fx != null and hit_fx.has_method("play_hit_fx"):
+								hit_fx.play_hit_fx("", dmg_dealt)
+					var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
+					current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
+					if bool(res.get("transition", false)):
+						var dest := str(res.get("dest_label", "NEXT ROOM"))
+						var out_lines: Array = res.get("lines", [])
+						_play_room_transition_tablet(dest, func() -> void:
+							for l in out_lines:
+								_append_log(l)
+						)
+					else:
+						if not RunState.active_door_minigame.is_empty():
+							_start_door_music(str(RunState.active_door_minigame.get("kind", "")))
+						for l in res.get("lines", []):
+							_append_log(l)
 	_redraw()
 
 func _handle_bad_command(reason: String) -> void:
@@ -296,18 +415,267 @@ func _handle_bad_command(reason: String) -> void:
 		RunState.clickbait_used_in_room = true
 		_append_log("[color=orange][clickbait] %s[/color]" % reason)
 		return
-	RunState.turn_action_used = true
+	if not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
+		RunState.turn_action_used = true
 	_append_log("[color=red]%s[/color]" % reason)
+
+func _maybe_announce_new_cmd(cmd_verb: String) -> void:
+	var clean := cmd_verb.strip_edges().to_lower()
+	if clean.is_empty():
+		return
+	if RunState.register_discovered_command(clean):
+		var col: String = RunState.get_command_color(clean, true)
+		_append_log("[color=%s][NEW] %s[/color] [color=gray](written to tablet back — Alt to flip)[/color]" % [col, clean])
+
+func _get_raw_tail(verb: String) -> String:
+	var s := _last_raw_submitted.strip_edges()
+	if s.to_lower().begins_with(verb.to_lower()):
+		return s.substr(verb.length()).strip_edges()
+	return ""
+
+func _start_door_music(kind: String) -> void:
+	if kind != "depressed_door":
+		return
+	var cur := AudioManager.get_current_track()
+	if cur != "door_sad":
+		_door_prev_music = cur if not cur.is_empty() else "explore"
+	AudioManager.play_music("door_sad", 0.5, true)
+
+func _restore_door_music() -> void:
+	if not _door_prev_music.is_empty():
+		AudioManager.play_music(_door_prev_music, 0.6, true)
+		_door_prev_music = ""
+
+func _ensure_fnf_desktop_app() -> Control:
+	if _fnf_desktop_app == null or not is_instance_valid(_fnf_desktop_app):
+		_fnf_desktop_app = FnfRhythmBattleScript.new()
+		_fnf_desktop_app.name = "FnfDesktopApp"
+		_fnf_desktop_app.battle_finished.connect(_on_fnf_battle_finished)
+		add_child(_fnf_desktop_app)
+	return _fnf_desktop_app
+
+func _ensure_bsod_desktop_app() -> Control:
+	if _bsod_desktop_app == null or not is_instance_valid(_bsod_desktop_app):
+		_bsod_desktop_app = Win95BsodDesktopScript.new()
+		_bsod_desktop_app.name = "Win95BsodDesktop"
+		_bsod_desktop_app.boss_finished.connect(_on_bsod_boss_finished)
+		add_child(_bsod_desktop_app)
+	return _bsod_desktop_app
+
+func _on_bsod_boss_finished(won: bool) -> void:
+	_restore_door_music()
+	if won:
+		RunState.add_pickup("coins", 40)
+		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins)[/color]")
+	else:
+		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
+	_redraw()
+
+func _ensure_pencil_boss_overlay() -> Control:
+	if _pencil_boss_overlay == null or not is_instance_valid(_pencil_boss_overlay):
+		var game_cont := get_tree().root.find_child("GameContainer", true, false)
+		if game_cont == null:
+			return null
+		_pencil_boss_overlay = PencilPaperBossScript.new()
+		_pencil_boss_overlay.name = "PencilPaperBoss"
+		_pencil_boss_overlay.boss_finished.connect(_on_pencil_boss_finished)
+		game_cont.add_child(_pencil_boss_overlay)
+	return _pencil_boss_overlay
+
+func _on_pencil_boss_finished(won: bool) -> void:
+	_restore_door_music()
+	if won:
+		_append_log("[color=lime][TABLET RECLAIMED] Paper Warden defeated! (+40 coins)[/color]")
+	else:
+		_append_log("[color=yellow][PAPER WARDEN] Returned to 3D tablet.[/color]")
+	_redraw()
+
+func _ensure_flat_hub_overlay() -> Control:
+	if _flat_hub_overlay == null or not is_instance_valid(_flat_hub_overlay):
+		var game_cont := get_tree().root.find_child("GameContainer", true, false)
+		if game_cont == null:
+			return null
+		_flat_hub_overlay = FlatHub3DScript.new()
+		_flat_hub_overlay.name = "FlatHub3D"
+		_flat_hub_overlay.flat_exited.connect(_on_flat_hub_exited)
+		game_cont.add_child(_flat_hub_overlay)
+	return _flat_hub_overlay
+
+func _on_flat_hub_exited() -> void:
+	AudioManager.play_music("explore_alt", 0.5, true)
+	_append_log("[color=lime]Stepped out of the flat into Loop #%d![/color]" % RunState.loop_count)
+	for l in GameplayLoop.describe_room(RunState):
+		_append_log(l)
+	_redraw()
+
+func _on_fnf_battle_finished(won: bool, score: int, max_combo: int, accuracy: float) -> void:
+	if won:
+		RunState.add_pickup("coins", 20)
+		var room := RunState.get_current_room()
+		if room != null and (room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS):
+			room.completed = true
+			RunState.enemy_hp = 0
+		_append_log("[color=lime][FNF VICTORY] Score: %d | Max Combo: %d | Acc: %.1f%% (+20 coins!)[/color]" % [score, max_combo, accuracy])
+	else:
+		RunState.hp = maxi(0, RunState.hp - 15)
+		_append_log("[color=red][FNF DEFEAT] Score: %d | Acc: %.1f%% (-15 HP -> %d/%d)[/color]" % [score, accuracy, RunState.hp, RunState.max_hp])
+		if RunState.hp <= 0 and AudioManager.has_method("play_verge_death_finale"):
+			AudioManager.play_verge_death_finale()
+	_redraw()
+
+func _execute_sudo_command(args: Array) -> void:
+	if not RunState.has_sudo():
+		AudioManager.play_sfx("bad_command")
+		_append_log("[color=red]sudo: user is not in the sudoers file. (Requires 'sudo' item)[/color]")
+		return
+	if args.is_empty():
+		_append_log("[color=yellow]usage: sudo <kill | heal [amt] | give <code|coins> [qty] | skip | worm ... | any cmd>[/color]")
+		return
+	var sub := str(args[0]).to_lower()
+	match sub:
+		"kill":
+			var room := RunState.get_current_room()
+			if room != null and not room.completed and RunState.enemy_hp > 0:
+				RunState.enemy_hp = 0
+				room.completed = true
+				_append_log("[color=#ff66cc][SUDO] Process terminated. Enemy HP -> 0; room cleared![/color]")
+			else:
+				_append_log("[color=gray][SUDO] No active enemy to terminate.[/color]")
+		"heal":
+			var amt := str(args[1]).to_int() if (args.size() >= 2 and str(args[1]).is_valid_int()) else RunState.max_hp
+			RunState.hp = mini(RunState.max_hp, RunState.hp + amt)
+			AudioManager.play_sfx("heal_med", 0.04)
+			_append_log("[color=lime][SUDO] HP -> %d/%d[/color]" % [RunState.hp, RunState.max_hp])
+		"give":
+			if args.size() < 2:
+				_append_log("[color=yellow]usage: sudo give <item_code|pickup_code|coins> [qty][/color]")
+				return
+			var code := str(args[1]).to_lower()
+			var qty := str(args[2]).to_int() if (args.size() >= 3 and str(args[2]).is_valid_int()) else 1
+			if RunState.add_item(code):
+				_append_log("[color=lime][SUDO] Granted item '%s'.[/color]" % code)
+			elif RunState.add_pickup(code, maxi(1, qty)):
+				_append_log("[color=lime][SUDO] Granted %dx '%s'.[/color]" % [maxi(1, qty), code])
+			else:
+				_append_log("[color=red][SUDO] Unknown item/pickup '%s'.[/color]" % code)
+		"skip", "enter":
+			var room := RunState.get_current_room()
+			if room != null:
+				room.completed = true
+			var res := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*enter", "tokens": ["next"]}]})
+			for l in res.get("lines", []):
+				_append_log(l)
+		"worm":
+			var w_res := WorldFilesystem.apply_worm(RunState, args.slice(1))
+			for l in w_res.get("lines", []):
+				_append_log(l)
+		_:
+			var tail := _get_raw_tail("sudo")
+			var parsed := CommandParser.parse_command(tail, 9999, RunState.end_turn_keyword)
+			if parsed.get("ok", false) and parsed.get("type", "") == "action":
+				var ares := GameplayLoop.execute_action(RunState, parsed)
+				for l in ares.get("lines", []):
+					_append_log(l)
+			elif parsed.get("ok", false) and parsed.get("type", "") == "free":
+				_execute_free_command(parsed["verb"], parsed["args"])
+			else:
+				_append_log("[color=#ff66cc][SUDO] Executed override: %s[/color]" % _escape_bbcode(tail))
 
 func _execute_free_command(verb: String, args: Array) -> void:
 	match verb:
+		"help":
+			_append_log("[color=yellow]== BASIC COMMANDS ==[/color]")
+			_append_log("  [color=#ff6b6b]Combat ($):[/color] $atk, $def, $foc, $atk | $foc, ; (end turn)")
+			_append_log("  [color=#ffd54f]World  (*):[/color] *look, *inspect <target>, *loot, *buy <1-5>, *use <code>, *enter next")
+			_append_log("  [color=#4dd0e1]Dialog (#):[/color] #talk, #reply <1-3>")
+			_append_log("  [color=#b388ff]System (@):[/color] st [-i|-e], inv, ls [/room|/inv], cat <path|code>, note <text>, @flip, bios, @quit")
+			_append_log("  [color=#ff66cc]Tools:[/color]      worm <path> <key> <±1..3>, sudo <cmd>, py <code>, cpp <code>, @fnf, @door <simon|dep>, @boss <door|bsod|pencil>, @flat")
+		"note":
+			var note_body := _get_raw_tail("note")
+			if note_body.is_empty():
+				_append_log("[color=yellow]usage: note <anything>  (or press Alt to flip tablet & type directly on the back)[/color]")
+			else:
+				RunState.add_tablet_back_note(note_body)
+				_append_log("[color=lime]Wrote note onto tablet back (persists until new run).[/color]")
+		"py", "python":
+			var py_src := _get_raw_tail(verb)
+			var py_res := _code_interp.run_python(py_src)
+			for l in py_res.get("lines", []):
+				_append_log(l)
+		"cpp", "c++":
+			var cpp_src := _get_raw_tail(verb)
+			var cpp_res := _code_interp.run_cpp(cpp_src)
+			for l in cpp_res.get("lines", []):
+				_append_log(l)
+		"sudo":
+			_execute_sudo_command(args)
+		"fnf", "@fnf":
+			var track := "rhythm_part1"
+			if not args.is_empty():
+				var a0 := str(args[0]).to_lower()
+				if a0 == "2" or a0 == "part2" or a0 == "completewaste":
+					track = "rhythm_part2"
+				elif a0 != "1" and a0 != "part1":
+					track = a0
+			var fnf := _ensure_fnf_desktop_app()
+			_append_log("[color=#ff66cc][FNF.EXE] Launching in desktop (%s)... Use Arrows or WASD.[/color]" % track)
+			fnf.start_battle(track, "Rhythm Phantom")
+		"@door":
+			var arg0 := str(args[0]).to_lower() if not args.is_empty() else "simon"
+			var kind := "depressed_door" if arg0.begins_with("d") else "simon_says"
+			RunState.active_door_minigame = DoorMinigame.create_state(kind, int(Time.get_ticks_msec() % 10000))
+			RunState.active_door_minigame["practice"] = true
+			_start_door_music(kind)
+			for l in DoorMinigame.format_intro(RunState.active_door_minigame):
+				_append_log(l)
+		"@boss":
+			var bkind := str(args[0]).to_lower() if not args.is_empty() else ""
+			match bkind:
+				"door":
+					_door_prev_music = AudioManager.get_current_track() if not AudioManager.get_current_track().is_empty() else "explore"
+					AudioManager.play_music("boss_door", 0.35, true)
+					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+					for l in DoorBossChase.format_room(RunState.active_door_boss):
+						_append_log(l)
+				"bsod", "win95":
+					_door_prev_music = AudioManager.get_current_track() if not AudioManager.get_current_track().is_empty() else "explore"
+					var bsod := _ensure_bsod_desktop_app()
+					_append_log("[color=aqua][BSOD] FATAL EXCEPTION 0E — Launching Win95 Desktop gauntlet...[/color]")
+					bsod.start_boss()
+				"pencil", "paper":
+					_door_prev_music = AudioManager.get_current_track() if not AudioManager.get_current_track().is_empty() else "explore"
+					var pb := _ensure_pencil_boss_overlay()
+					if pb != null:
+						_append_log("[color=yellow][PAPER WARDEN] Your 3D tablet was stolen! Write commands by hand on paper![/color]")
+						pb.start_boss()
+				_:
+					_append_log("[color=yellow]usage: @boss <door | bsod | pencil>[/color]")
+		"@flat":
+			var flat := _ensure_flat_hub_overlay()
+			if flat != null:
+				_append_log("[color=aqua]Returning to your small flat (WASD + Mouse, E to interact)...[/color]")
+				flat.enter_flat()
 		"s":
-			_append_log("s, st [-i|-e], inv, cat <code>, bios, @enter <back|left|right>, @slotroom, @debugslots, @flip, @quit")
+			_append_log("s, st [-i|-e], inv, ls [/room|/inv], cat </room/...|code>, worm <path> <key> <±1..3>, *look, *inspect <target>, bios, @flip, @quit")
+		"ls":
+			var target_dir := str(args[0]) if not args.is_empty() else "/"
+			var ls_res := WorldFilesystem.list_dir(RunState, target_dir)
+			for l in ls_res.get("lines", []):
+				_append_log(l)
+		"worm", "*worm", "$worm":
+			var w_res := WorldFilesystem.apply_worm(RunState, args)
+			if bool(w_res.get("ok", false)):
+				AudioManager.play_sfx("attack_pipe", 0.04)
+			else:
+				AudioManager.play_sfx("bad_command")
+			for l in w_res.get("lines", []):
+				_append_log(l)
 		"st":
 			if args.has("-i"):
-				_append_log("HP:%d/%d ATK:%d LIM:%d" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.char_limit])
+				_append_log("HP:%d/%d ATK:%d LIM:%d COINS:%d HGR:%d%% THR:%d%%" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.get_effective_char_limit(), RunState.money, RunState.hunger, RunState.thirst])
 			elif args.has("-e"):
-				_append_log("enemy: none")
+				for l in GameplayLoop.describe_room(RunState):
+					_append_log(l)
 			else:
 				_append_log("F%d-R%d | HP %d/%d" % [RunState.current_floor, RunState.current_room_idx + 1, RunState.hp, RunState.max_hp])
 		"inv", "inventar":
@@ -319,7 +687,11 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			_append_log("[color=yellow]items:[/color] %s | [color=aqua]pickups:[/color] %s | [color=lime]coins: %d[/color]" % [it_str, pk_str, RunState.money])
 		"cat", "inspect":
 			if args.is_empty():
-				_append_log("[color=yellow]usage: cat <code> (items: %d, pickups: %d, enemies: %d)[/color]" % [GameDB.items.size(), GameDB.pickups.size(), GameDB.enemies.size()])
+				_append_log("[color=yellow]usage: cat </room/...|/inv/...|code> (items: %d, pickups: %d, enemies: %d)[/color]" % [GameDB.items.size(), GameDB.pickups.size(), GameDB.enemies.size()])
+			elif verb == "cat" and WorldFilesystem.is_fs_path(str(args[0])):
+				var fs_res := WorldFilesystem.read_file(RunState, str(args[0]))
+				for l in fs_res.get("lines", []):
+					_append_log(l)
 			else:
 				var q := str(args[0]).to_lower()
 				var it := GameDB.get_item_by_code(q)
@@ -331,6 +703,10 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					_append_log("[color=aqua]%s[/color] — %s" % [pk.code, pk.display_name_key])
 				elif en != null:
 					_append_log("[color=red]%s[/color] (HP:%d ATK:%d) — %s" % [en.display_name_key, en.max_hp, en.base_atk, en.rule_description_key])
+				elif verb == "inspect":
+					var ires := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*inspect", "tokens": args}]})
+					for l in ires.get("lines", []):
+						_append_log(l)
 				else:
 					_append_log("[color=red]unknown code '%s'[/color]" % q)
 		"use", "*use":
@@ -470,7 +846,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 
 func _execute_debug(args: Array) -> void:
 	if args.is_empty() or args.has("--all") or args.has("--help") or args.has("-h"):
-		_append_log("[color=magenta]debug: -a($) -d(#) -w(*) -s(@) --room <0-5> --give <code> --exec <cmd>[/color]")
+		_append_log("[color=magenta]debug: -a($) -d(#) -w(*) -s(@) --room <0-5> --give <code> --spawn <enemy|chest|shop|dialog> [id] --stat <hp|maxhp|atk|lim|coins> <val> --vfx [name] --exec <cmd>[/color]")
 		return
 	var flag := str(args[0]).to_lower()
 	match flag:
@@ -490,9 +866,53 @@ func _execute_debug(args: Array) -> void:
 			if args.size() >= 2 and str(args[1]).is_valid_int():
 				var idx := int(args[1])
 				RunState.enter_room(idx)
-				_append_log("[color=magenta]room -> F%d-R%d[/color]" % [RunState.current_floor, idx + 1])
+				for l in GameplayLoop.describe_room(RunState):
+					_append_log(l)
 			else:
 				_append_log("[color=red]usage: debug --room <0-5>[/color]")
+		"--spawn":
+			if args.size() < 2:
+				_append_log("[color=red]usage: debug --spawn <enemy [id]|chest [code]|shop|dialog>[/color]")
+				return
+			var kind := str(args[1]).to_lower()
+			var res: Dictionary = {}
+			match kind:
+				"enemy", "e":
+					var eid := str(args[2]).to_lower() if args.size() >= 3 else "fluffy_rabbit"
+					res = RunState.debug_spawn_enemy(eid)
+				"chest", "c":
+					var icode := str(args[2]).to_lower() if args.size() >= 3 else ""
+					res = RunState.debug_spawn_chest(icode)
+				"shop":
+					res = RunState.debug_spawn_shop()
+				"dialog", "npc":
+					res = RunState.debug_spawn_dialog()
+				_:
+					res = {"ok": false, "msg": "unknown spawn type '%s' (enemy, chest, shop, dialog)" % kind}
+			if res.get("ok", false):
+				_append_log("[color=magenta]%s[/color]" % str(res.get("msg", "")))
+				for l in GameplayLoop.describe_room(RunState):
+					_append_log(l)
+			else:
+				_append_log("[color=red]%s[/color]" % str(res.get("msg", "")))
+		"--stat":
+			if args.size() >= 3 and str(args[2]).is_valid_int():
+				var sres := RunState.debug_set_stat(str(args[1]), int(args[2]))
+				if sres.get("ok", false):
+					_append_log("[color=magenta]stats -> %s[/color]" % str(sres.get("msg", "")))
+				else:
+					_append_log("[color=red]%s[/color]" % str(sres.get("msg", "")))
+			else:
+				_append_log("[color=red]usage: debug --stat <hp|maxhp|atk|lim|coins> <value>[/color]")
+		"--vfx":
+			var hit_fx := get_tree().root.find_child("HitFxOverlay", true, false)
+			if hit_fx == null or not hit_fx.has_method("play_hit_fx"):
+				_append_log("[color=red]HitFxOverlay not found in scene.[/color]")
+			else:
+				hit_fx.reload_vfx()
+				var fx_name := str(args[1]) if args.size() >= 2 else ""
+				var played: String = hit_fx.play_hit_fx(fx_name, 15)
+				_append_log("[color=magenta]vfx -> %s (loaded: %s)[/color]" % [played, ", ".join(hit_fx.get_vfx_names())])
 		"--give":
 			if args.size() >= 2:
 				var code := str(args[1]).to_lower()
@@ -586,7 +1006,47 @@ func _handle_enter_door(args: Array) -> void:
 		return
 
 	AudioManager.stop_music()
-	_enter_3d_room(str(chosen.get("target_theme", "")))
+	var tgt_theme := str(chosen.get("target_theme", ""))
+	var door_lbl := str(chosen.get("label", tgt_theme))
+	_play_room_transition_tablet(door_lbl, func() -> void:
+		_enter_3d_room(tgt_theme)
+	)
+
+func _play_room_transition_tablet(dest_label: String, on_midpoint: Callable) -> void:
+	if not is_inside_tree():
+		if on_midpoint.is_valid():
+			on_midpoint.call()
+		return
+	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	var tgt_l := 0.22 if Settings.aspect_mode == "16:9" else 0.14
+	var tgt_t := 0.50 if Settings.aspect_mode == "16:9" else 0.52
+	var tgt_r := 0.78 if Settings.aspect_mode == "16:9" else 0.86
+	var tgt_b := 1.02
+
+	_append_log("[color=yellow]>> MOVING TO %s...[/color]" % dest_label)
+	if tab and tab.has_method("play_fnaf_raise"):
+		tab.play_fnaf_raise(0.22)
+	var tw := create_tween()
+	if cont:
+		tw.set_parallel(true)
+		tw.tween_property(cont, "anchor_left", 0.04, 0.22)
+		tw.tween_property(cont, "anchor_top", 0.06, 0.22)
+		tw.tween_property(cont, "anchor_right", 0.96, 0.22)
+		tw.tween_property(cont, "anchor_bottom", 0.96, 0.22)
+	tw.chain().tween_interval(0.42)
+	tw.chain().tween_callback(func() -> void:
+		if on_midpoint.is_valid():
+			on_midpoint.call()
+		if tab and tab.has_method("play_fnaf_lower"):
+			tab.play_fnaf_lower(0.24)
+	)
+	if cont:
+		tw.set_parallel(true)
+		tw.tween_property(cont, "anchor_left", tgt_l, 0.24)
+		tw.tween_property(cont, "anchor_top", tgt_t, 0.24)
+		tw.tween_property(cont, "anchor_right", tgt_r, 0.24)
+		tw.tween_property(cont, "anchor_bottom", tgt_b, 0.24)
 
 
 func _append_log(bbcode: String) -> void:
@@ -614,7 +1074,7 @@ func _redraw() -> void:
 		log_output.text = "[left]" + "\n".join(_lines) + "[/left]"
 		return
 	var prompt_str: String = MODE_PROMPTS.get(current_mode, "user*>")
-	var over := CommandParser.is_over_limit(_input_buf, RunState.char_limit) and not CommandParser.is_end_turn(_input_buf, RunState.end_turn_keyword)
+	var over := CommandParser.is_over_limit(_input_buf, RunState.get_effective_char_limit()) and not CommandParser.is_end_turn(_input_buf, RunState.end_turn_keyword)
 	var input_col := "red" if over else "lime"
 	var left_part := _escape_bbcode(_input_buf.substr(0, _cursor_pos))
 	var right_part := _escape_bbcode(_input_buf.substr(_cursor_pos))
@@ -629,6 +1089,12 @@ func _set_bios_open(open_state: bool) -> void:
 	_bios_open = open_state
 	if screen_bg:
 		screen_bg.color = BIOS_BG_COLOR if _bios_open else TERM_BG_COLOR
+	if _bios_open:
+		_show_intro_logo(false)
+	elif _startup_phase == StartupPhase.STARTUP_MENU:
+		_show_corner_logo(true)
+	elif _startup_phase == StartupPhase.DVD_SCREENSAVER and _intro_logo_rect != null:
+		_intro_logo_rect.visible = true
 	_redraw()
 
 
@@ -925,18 +1391,19 @@ func _set_tablet_fullscreen(up: bool, instant: bool = false, lower_duration: flo
 			cont.anchor_right = 1.0
 			cont.anchor_bottom = 1.0
 		var tab := get_tree().root.find_child("Tablet3D", true, false)
+		var lower_dur := maxf(lower_duration, 1.6)
 		if tab and tab.has_method("play_lower_from_fullscreen"):
-			tab.play_lower_from_fullscreen(lower_duration)
+			tab.play_lower_from_fullscreen(lower_dur)
 		overlay.visible = true
 		overlay.modulate.a = 1.0
-		var fade_dur := minf(0.45, lower_duration * 0.25)
+		var fade_dur := minf(0.65, lower_dur * 0.25)
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 		_fullscreen_tween = tw
 		if cont:
-			tw.tween_property(cont, "anchor_left", tgt_l, lower_duration)
-			tw.tween_property(cont, "anchor_top", tgt_t, lower_duration)
-			tw.tween_property(cont, "anchor_right", tgt_r, lower_duration)
-			tw.tween_property(cont, "anchor_bottom", tgt_b, lower_duration)
+			tw.tween_property(cont, "anchor_left", tgt_l, lower_dur)
+			tw.tween_property(cont, "anchor_top", tgt_t, lower_dur)
+			tw.tween_property(cont, "anchor_right", tgt_r, lower_dur)
+			tw.tween_property(cont, "anchor_bottom", tgt_b, lower_dur)
 		tw.tween_property(overlay, "modulate:a", 0.0, fade_dur)
 		if smat:
 			tw.tween_method(func(v: float) -> void: smat.set_shader_parameter("crt_strength", v), 1.0, 0.0, fade_dur)
@@ -1077,7 +1544,9 @@ func _enter_dvd_screensaver() -> void:
 	_sel_pulse_time = 0.0
 	_lines.clear()
 	_reset_tablet_if_present()
+	_show_corner_logo(false)
 	_prepare_menu_backdrop()
+	_set_room3d_camera_locked(true)
 	_play_black_reveal(2.2)
 	_set_tablet_fullscreen(false, false, 2.6)
 	AudioManager.play_music("main_menu", 0.75, true)
@@ -1129,12 +1598,13 @@ func _tick_dvd(delta: float) -> void:
 		_set_logo_tint(DVD_COLORS[_dvd_color_idx])
 
 
-func _format_list_row(index: int, label_text: String, is_selected: bool) -> String:
+func _format_list_row(index: int, label_text: String, is_selected: bool, base_size: int = -1) -> String:
+	var sz := base_size if base_size > 0 else _font_size
 	if is_selected:
 		var pulse := 0.5 - 0.5 * cos(_sel_pulse_time * 2.2)
 		var col_hex := Color(0.25, 0.95, 0.35).lerp(Color(1.0, 1.0, 1.0), pulse).to_html(false)
-		return "[font_size=%d][color=#%s]> %d) %s[/color][/font_size]" % [_font_size + 1, col_hex, index + 1, label_text]
-	return "  %d) %s" % [index + 1, label_text]
+		return "[font_size=%d][color=#%s]> %d) %s[/color][/font_size]" % [sz + 2, col_hex, index + 1, label_text]
+	return "[font_size=%d]  %d) %s[/font_size]" % [sz, index + 1, label_text]
 
 
 func _enter_os_select() -> void:
@@ -1147,7 +1617,9 @@ func _enter_os_select() -> void:
 		stage2d.visible = false
 	_prepare_menu_backdrop()
 	_show_intro_logo(false)
+	_show_corner_logo(false)
 	_show_press_any_label(false)
+	_set_room3d_camera_locked(true)
 	_set_tablet_fullscreen(true, true)
 	AudioManager.play_music("pc_boot", 0.15, true)
 	_redraw()
@@ -1166,22 +1638,30 @@ func _start_intro_sequence(is_rare: bool) -> void:
 	_intro_is_rare = is_rare
 	_intro_beat_idx = 0
 	_intro_elapsed = 0.0
+	_intro_speed = 1.0
+	_intro_sync_hud = false
 	_intro_logo_shown = false
 	_intro_skip_used = false
 	_lines.clear()
 	_show_intro_logo(false)
+	_show_corner_logo(false)
 	_set_tablet_fullscreen(true, false)
 	var track := IntroSequenceData.RARE_TRACK if is_rare else IntroSequenceData.NORMAL_TRACK
 	_intro_beats = IntroSequenceData.RARE_BEATS if is_rare else IntroSequenceData.NORMAL_BEATS
 	AudioManager.play_music(track, 0.25, false)
+	AudioManager.set_music_pitch_scale(1.0)
 	_redraw()
 	_tick_intro(0.0)
 
 
+func _get_intro_time() -> float:
+	var music_pos := AudioManager.get_music_position()
+	return music_pos if music_pos > 0.05 else _intro_elapsed
+
+
 func _tick_intro(delta: float) -> void:
 	_intro_elapsed += delta
-	var music_pos := AudioManager.get_music_position()
-	var t := music_pos if music_pos > 0.05 else _intro_elapsed
+	var t := _get_intro_time()
 	var changed := false
 	while _intro_beat_idx < _intro_beats.size():
 		var beat: Dictionary = _intro_beats[_intro_beat_idx]
@@ -1208,7 +1688,84 @@ func _tick_intro(delta: float) -> void:
 
 
 func _finish_intro_sequence() -> void:
+	_intro_speed = 1.0
+	_intro_sync_hud = false
+	AudioManager.set_music_pitch_scale(1.0)
 	_enter_dvd_screensaver()
+
+
+func _ensure_main_menu_logo() -> TextureRect:
+	if _main_menu_logo_rect != null and is_instance_valid(_main_menu_logo_rect):
+		return _main_menu_logo_rect
+	var game_cont := get_tree().root.find_child("GameContainer", true, false)
+	if game_cont == null:
+		return null
+	var lr := TextureRect.new()
+	lr.name = "MainMenuCornerLogo"
+	lr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	lr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	lr.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	lr.offset_left = 24.0
+	lr.offset_top = 18.0
+	lr.offset_right = 484.0
+	lr.offset_bottom = 80.0
+	lr.pivot_offset = Vector2(230.0, 31.0)
+	var sh := load("res://assets/shaders/logo_glitch_tint.gdshader") as Shader
+	if sh == null:
+		sh = load("res://assets/shaders/logo_mask_tint.gdshader") as Shader
+	if sh != null:
+		var smat := ShaderMaterial.new()
+		smat.shader = sh
+		smat.set_shader_parameter("tint_color", Color(1.0, 1.0, 1.0, 1.0))
+		smat.set_shader_parameter("time_sec", 0.0)
+		smat.set_shader_parameter("glitch_strength", 0.65)
+		lr.material = smat
+	var tex: Texture2D = null
+	if ResourceLoader.exists(IntroSequenceData.LOGO_PATH):
+		tex = load(IntroSequenceData.LOGO_PATH) as Texture2D
+	if tex == null:
+		var abs_logo := ProjectSettings.globalize_path(IntroSequenceData.LOGO_PATH)
+		if FileAccess.file_exists(abs_logo):
+			var img := Image.load_from_file(abs_logo)
+			if img != null:
+				tex = ImageTexture.create_from_image(img)
+	if tex != null:
+		lr.texture = tex
+	lr.visible = false
+	game_cont.add_child(lr)
+	_main_menu_logo_rect = lr
+	return _main_menu_logo_rect
+
+
+func _show_corner_logo(show_logo: bool) -> void:
+	if show_logo:
+		var lr := _ensure_main_menu_logo()
+		if lr != null:
+			lr.rotation_degrees = 0.0
+			lr.visible = true
+	elif _main_menu_logo_rect != null and is_instance_valid(_main_menu_logo_rect):
+		_main_menu_logo_rect.visible = false
+
+
+func _tick_main_menu_logo(_delta: float) -> void:
+	if _main_menu_logo_rect == null or not is_instance_valid(_main_menu_logo_rect) or not _main_menu_logo_rect.visible:
+		return
+	var t := _sel_pulse_time
+	var smat := _main_menu_logo_rect.material as ShaderMaterial
+	if smat != null:
+		smat.set_shader_parameter("time_sec", t)
+	# Smooth gentle turning/sway (±2.2 deg), no harsh jitter
+	_main_menu_logo_rect.rotation_degrees = sin(t * 1.4) * 2.2
+
+
+func _set_room3d_camera_locked(locked: bool) -> void:
+	if not is_inside_tree():
+		return
+	var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
+	if stage3d and stage3d.has_method("set_camera_locked"):
+		stage3d.set_camera_locked(locked)
 
 
 func _enter_startup_menu() -> void:
@@ -1217,7 +1774,9 @@ func _enter_startup_menu() -> void:
 	_sel_pulse_time = 0.0
 	_show_intro_logo(false)
 	_show_press_any_label(false)
+	_show_corner_logo(true)
 	_prepare_menu_backdrop()
+	_set_room3d_camera_locked(true)
 	if _is_tablet_fullscreen:
 		_play_black_reveal(2.2)
 		_set_tablet_fullscreen(false, false, 2.6)
@@ -1248,7 +1807,7 @@ func _redraw_startup_menu() -> void:
 	var out: Array[String] = []
 	for i in range(IntroSequenceData.STARTUP_MENU_ITEMS.size()):
 		var item: Dictionary = IntroSequenceData.STARTUP_MENU_ITEMS[i]
-		out.append(_format_list_row(i, str(item["label"]), i == _menu_row))
+		out.append(_format_list_row(i, str(item["label"]), i == _menu_row, 26))
 	log_output.text = "[left]" + "\n".join(out) + "[/left]"
 
 
@@ -1256,9 +1815,10 @@ func _begin_gameplay() -> void:
 	_startup_phase = StartupPhase.NONE
 	_reset_tablet_if_present()
 	_show_intro_logo(false)
+	_show_corner_logo(false)
 	_show_press_any_label(false)
+	_set_room3d_camera_locked(false)
 	_lines.clear()
-	_lines.append("[b]PARABOLAN DUST[/b]")
 	_set_tablet_fullscreen(false, false)
 	_redraw()
 	call_deferred("_enter_3d_room", "")
@@ -1321,7 +1881,7 @@ func _handle_startup_input(k: InputEventKey) -> void:
 				AudioManager.play_sfx("menu_select", 0.03, 0.12)
 				_activate_os_option(2)
 	elif _startup_phase == StartupPhase.INTRO_PLAYING:
-		if not _intro_skip_used and not k.echo and k.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+		if not _intro_skip_used and not k.echo and k.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 			_intro_skip_used = true
 			_finish_intro_sequence()
 	elif _startup_phase == StartupPhase.DVD_SCREENSAVER:

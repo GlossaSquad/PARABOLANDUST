@@ -30,7 +30,6 @@ const WALL_DECAL_PNG_MAP: Dictionary = {
 	"claw_scratch": "pngfind.com-claw-scratch-png-6694.png",
 	"floral_vine": "pngfind.com-floral-art-png-5840202.png",
 	"grunge_stain": "pngfind.com-grunge-overlay-png-31764.png",
-	"wood_patch": "pngfind.com-wood-grain-png-2420602.png",
 }
 
 @onready var cam: Camera3D = %RoomCamera
@@ -45,6 +44,8 @@ const WALL_DECAL_PNG_MAP: Dictionary = {
 
 var _current_yaw: float = 0.0
 var _current_pitch: float = -8.0
+var camera_locked: bool = false
+var _tablet_cont_cache: Control = null
 var _oscillate_light: bool = false
 var _light_time: float = 0.0
 var _base_key_light_pos: Vector3 = Vector3.ZERO
@@ -266,23 +267,41 @@ func _ground_instance_to_y(inst: Node3D, target_y: float) -> void:
 func get_last_validation() -> Dictionary:
 	return _last_validation
 
+func set_camera_locked(locked: bool) -> void:
+	camera_locked = locked
+	if camera_locked:
+		_current_yaw = 0.0
+		_current_pitch = BASE_PITCH_DEG
+		if cam:
+			cam.rotation_degrees = Vector3(_current_pitch, 0.0, 0.0)
+
+func _is_mouse_over_tablet() -> bool:
+	if _tablet_cont_cache == null or not is_instance_valid(_tablet_cont_cache):
+		_tablet_cont_cache = get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	if _tablet_cont_cache == null or not _tablet_cont_cache.visible:
+		return false
+	var r_vp := _tablet_cont_cache.get_viewport()
+	if r_vp == null:
+		return false
+	return _tablet_cont_cache.get_global_rect().has_point(r_vp.get_mouse_position())
+
 func _process(delta: float) -> void:
 	if not visible or cam == null:
 		return
-	var vp := get_viewport()
-	if vp == null:
-		return
-	var vp_size := vp.get_visible_rect().size
-	var mpos := vp.get_mouse_position()
-	var nx := clampf(mpos.x / maxf(vp_size.x, 1.0), 0.0, 1.0) * 2.0 - 1.0
-	var ny := clampf(mpos.y / maxf(vp_size.y, 1.0), 0.0, 1.0) * 2.0 - 1.0
+	if not camera_locked and not _is_mouse_over_tablet():
+		var vp := get_viewport()
+		if vp != null:
+			var vp_size := vp.get_visible_rect().size
+			var mpos := vp.get_mouse_position()
+			var nx := clampf(mpos.x / maxf(vp_size.x, 1.0), 0.0, 1.0) * 2.0 - 1.0
+			var ny := clampf(mpos.y / maxf(vp_size.y, 1.0), 0.0, 1.0) * 2.0 - 1.0
 
-	# Slow natural head turning (camera stays rooted in place)
-	var target_yaw := -nx * MAX_YAW_DEG
-	var target_pitch := BASE_PITCH_DEG - ny * MAX_PITCH_OFFSET
-	_current_yaw = lerpf(_current_yaw, target_yaw, clampf(delta * HEAD_TURN_DAMPING, 0.0, 1.0))
-	_current_pitch = lerpf(_current_pitch, target_pitch, clampf(delta * HEAD_TURN_DAMPING, 0.0, 1.0))
-	cam.rotation_degrees = Vector3(_current_pitch, _current_yaw, 0.0)
+			# Slow natural head turning (camera stays rooted in place)
+			var target_yaw := -nx * MAX_YAW_DEG
+			var target_pitch := BASE_PITCH_DEG - ny * MAX_PITCH_OFFSET
+			_current_yaw = lerpf(_current_yaw, target_yaw, clampf(delta * HEAD_TURN_DAMPING, 0.0, 1.0))
+			_current_pitch = lerpf(_current_pitch, target_pitch, clampf(delta * HEAD_TURN_DAMPING, 0.0, 1.0))
+			cam.rotation_degrees = Vector3(_current_pitch, _current_yaw, 0.0)
 
 	if _oscillate_light and key_light and _light_captured:
 		_light_time += delta
@@ -522,13 +541,15 @@ func _spawn_door(door: Dictionary) -> void:
 
 func _spawn_wall_decal(wd: Dictionary) -> void:
 	var decal_id := str(wd.get("decal_id", ""))
-	if decal_id.is_empty():
+	if decal_id.is_empty() or decal_id.to_lower().find("door") >= 0:
 		return
 	var tex_path := WALL_DECALS_DIR + decal_id + ".png"
 	if not ResourceLoader.exists(tex_path) and WALL_DECAL_PNG_MAP.has(decal_id):
 		var base_png := str(WALL_DECAL_PNG_MAP[decal_id])
 		var chafa_png := PNGS_CHAFA_DIR + base_png.get_basename() + "_chafa.png"
 		tex_path = chafa_png if ResourceLoader.exists(chafa_png) else (PNGS_DIR + base_png)
+	if tex_path.to_lower().find("door") >= 0 or DOOR_PNG_MAP.values().has(tex_path.get_file()):
+		return
 	if not ResourceLoader.exists(tex_path):
 		return
 	var tex := load(tex_path) as Texture2D

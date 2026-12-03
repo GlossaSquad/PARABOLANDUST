@@ -35,6 +35,30 @@ var aliases: Dictionary = {
 func _ready() -> void:
 	_load_settings()
 	_apply_audio_and_controls()
+	_apply_retro_cursor()
+
+func _load_cursor_tex(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var t := load(res_path) as Texture2D
+		if t != null:
+			return t
+	var abs_p := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_p):
+		var img := Image.load_from_file(abs_p)
+		if img != null:
+			return ImageTexture.create_from_image(img)
+	return null
+
+func _apply_retro_cursor() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var arrow := _load_cursor_tex("res://assets/ui/cursors/arrow.png")
+	if arrow != null:
+		Input.set_custom_mouse_cursor(arrow, Input.CURSOR_ARROW, Vector2(2, 2))
+		Input.set_custom_mouse_cursor(arrow, Input.CURSOR_POINTING_HAND, Vector2(2, 2))
+	var ibeam := _load_cursor_tex("res://assets/ui/cursors/ibeam.png")
+	if ibeam != null:
+		Input.set_custom_mouse_cursor(ibeam, Input.CURSOR_IBEAM, Vector2(8, 12))
 
 func set_aspect_mode(mode: String) -> void:
 	var canonical: String = ASPECT_ALIASES.get(mode, mode)

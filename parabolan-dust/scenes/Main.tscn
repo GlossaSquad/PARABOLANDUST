@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://bparabolanmain1"]
+[gd_scene load_steps=12 format=3 uid="uid://bparabolanmain1"]
 
 [ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage2D.tscn" id="1_room"]
 [ext_resource type="PackedScene" path="res://scenes/ui/Tablet3D.tscn" id="2_tab3d"]
@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" path="res://scenes/rooms/RoomStage3D.tscn" id="5_room3d"]
 [ext_resource type="Shader" path="res://assets/shaders/memory_pixelate.gdshader" id="6_pix"]
 [ext_resource type="Script" path="res://scripts/ui/BeatAsciiBorder.gd" id="7_beat"]
+[ext_resource type="Script" path="res://scripts/ui/HitFxOverlay.gd" id="8_hitfx"]
+[ext_resource type="Script" path="res://scripts/ui/VhsPauseOverlay.gd" id="9_vhspause"]
 
 [sub_resource type="World3D" id="World3D_tablet"]
 
@@ -84,6 +86,16 @@ render_target_update_mode = 4
 
 [node name="RoomStage3D" parent="ViewportFrame/GameContainer/Room3DContainer/Room3DViewport" instance=ExtResource("5_room3d")]
 
+[node name="HitFxOverlay" type="Control" parent="ViewportFrame/GameContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("8_hitfx")
+
 [node name="Tablet3DContainer" type="SubViewportContainer" parent="ViewportFrame/GameContainer"]
 layout_mode = 1
 anchors_preset = -1
@@ -105,3 +117,14 @@ size = Vector2i(760, 360)
 render_target_update_mode = 4
 
 [node name="Tablet3D" parent="ViewportFrame/GameContainer/Tablet3DContainer/Tablet3DViewport" instance=ExtResource("2_tab3d")]
+
+[node name="VhsPauseOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("9_vhspause")
