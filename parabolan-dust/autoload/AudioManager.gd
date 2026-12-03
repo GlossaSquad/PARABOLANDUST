@@ -59,6 +59,11 @@ const TRACK_BPM: Dictionary = {
 
 const TRACK_LOOP_END: Dictionary = {
 	"explore": 39.0, # walktrhouht.ogg loops cleanly at 39s so 40th sec wraps to 0.0
+	"main_menu_plain": 51.0, # plays 0-51s once, then chains into main_menu loop
+}
+
+const TRACK_CHAIN_NEXT: Dictionary = {
+	"main_menu_plain": "main_menu",
 }
 
 signal beat_hit(beat_index: int, bpm: float)
@@ -144,11 +149,15 @@ func _process(_delta: float) -> void:
 	_update_verge_of_death_audio()
 	if _music_a == null or not _music_a.playing:
 		return
-	if _current_track_loop and TRACK_LOOP_END.has(_current_track):
+	if TRACK_LOOP_END.has(_current_track):
 		var loop_end := float(TRACK_LOOP_END[_current_track])
 		if _music_a.get_playback_position() >= loop_end:
-			_last_beat_idx = -1
-			_music_a.seek(0.0)
+			if TRACK_CHAIN_NEXT.has(_current_track):
+				play_music(str(TRACK_CHAIN_NEXT[_current_track]), 0.15, true)
+				return
+			elif _current_track_loop:
+				_last_beat_idx = -1
+				_music_a.seek(0.0)
 	var bpm := get_current_bpm()
 	if bpm <= 0.0:
 		return
@@ -266,7 +275,11 @@ func stop_music() -> void:
 	if _music_b: _music_b.stop()
 
 func _on_music_player_finished(player: AudioStreamPlayer) -> void:
-	if player == _music_a and _current_track_loop and not _current_track.is_empty() and not player.stream_paused:
+	if player != _music_a or _current_track.is_empty() or player.stream_paused:
+		return
+	if TRACK_CHAIN_NEXT.has(_current_track):
+		play_music(str(TRACK_CHAIN_NEXT[_current_track]), 0.15, true)
+	elif _current_track_loop:
 		player.play(0.0)
 
 func get_music_position() -> float:

@@ -1549,7 +1549,7 @@ func _enter_dvd_screensaver() -> void:
 	_set_room3d_camera_locked(true)
 	_play_black_reveal(2.2)
 	_set_tablet_fullscreen(false, false, 2.6)
-	AudioManager.play_music("main_menu", 0.75, true)
+	AudioManager.play_music("main_menu_plain", 0.75, false) if (AudioManager.get_current_track() != "main_menu_plain" and AudioManager.get_current_track() != "main_menu") else false
 	var lr := _ensure_intro_logo()
 	lr.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	lr.size = Vector2(360.0, 45.0)
@@ -1780,7 +1780,7 @@ func _enter_startup_menu() -> void:
 	if _is_tablet_fullscreen:
 		_play_black_reveal(2.2)
 		_set_tablet_fullscreen(false, false, 2.6)
-	AudioManager.play_music("main_menu", 0.75, true)
+	AudioManager.play_music("main_menu_plain", 0.75, false) if (AudioManager.get_current_track() != "main_menu_plain" and AudioManager.get_current_track() != "main_menu") else false
 	_redraw()
 
 

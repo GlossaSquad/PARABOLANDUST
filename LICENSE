@@ -1,0 +1,26 @@
+# Parabolan Dust — Split License
+
+Copyright (c) 2026 GlossaSquad / Roman Bratchykov. All rights reserved.
+
+---
+
+## 1. Source Code (`*.gd`, `*.gdshader`, `*.tscn`, `*.py`, `*.ps1`, `*.bat`)
+
+The source code in this repository is licensed under the **PolyForm Noncommercial License 1.0.0**
+(<https://polyformproject.org/licenses/noncommercial/1.0.0/>):
+
+- **Permitted:** You may read, study, fork, modify, and use the source code for **noncommercial purposes only** (personal learning, research, hobby projects, non-monetized mods), provided you keep this copyright notice and credit **GlossaSquad / Parabolan Dust**.
+- **Prohibited:** You may **not** use the source code in any commercial product, paid service, monetized game, or re-upload/redistribute it on storefronts (Steam, itch.io, App Store, Google Play, etc.) without prior written permission from the copyright holder.
+- **No Warranty:** The software is provided "as is", without warranty of any kind.
+
+---
+
+## 2. Game Assets, Music, 3D Models & Story — ALL RIGHTS RESERVED
+
+All non-code creative works in this repository — including but not limited to:
+- Audio & music (`parabolan-dust/assets/audio/**`, `gamemusic/**`)
+- Visual art, logos, sprites, decals, UI kits, textures (`parabolan-dust/assets/logos/**`, `parabolan-dust/assets/ui/**`, `parabolan-dust/assets/decals/**`, `parabolan-dust/assets/pngs/**`, `textures/**`, `kits/**`)
+- 3D models (`3d-models/**`, `parabolan-dust/assets/models/**`)
+- Story, characters, dialogue, and design specifications (`docs/**`)
+
+are **All Rights Reserved** (except third-party CC0/MIT assets that retain their respective original licenses). You may **not** copy, redistribute, sell, re-upload, or use these assets in other projects without explicit written permission from the copyright holder.
