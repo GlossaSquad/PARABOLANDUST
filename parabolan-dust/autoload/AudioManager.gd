@@ -57,6 +57,10 @@ const TRACK_BPM: Dictionary = {
 	"rhythm_part2": 148.0,
 }
 
+const TRACK_LOOP_END: Dictionary = {
+	"explore": 39.0, # walktrhouht.ogg loops cleanly at 39s so 40th sec wraps to 0.0
+}
+
 signal beat_hit(beat_index: int, bpm: float)
 
 ## All gameplay sound-insert points.
@@ -140,6 +144,11 @@ func _process(_delta: float) -> void:
 	_update_verge_of_death_audio()
 	if _music_a == null or not _music_a.playing:
 		return
+	if _current_track_loop and TRACK_LOOP_END.has(_current_track):
+		var loop_end := float(TRACK_LOOP_END[_current_track])
+		if _music_a.get_playback_position() >= loop_end:
+			_last_beat_idx = -1
+			_music_a.seek(0.0)
 	var bpm := get_current_bpm()
 	if bpm <= 0.0:
 		return
