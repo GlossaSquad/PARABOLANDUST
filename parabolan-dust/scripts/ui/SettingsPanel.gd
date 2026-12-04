@@ -233,7 +233,8 @@ func _build_display_audio_tab() -> void:
 
 
 func _build_credits_tab() -> void:
-	_body_box.add_child(_make_label("PARABOLAN DUST", 16, Color(1.0, 0.92, 0.40), HORIZONTAL_ALIGNMENT_LEFT))
+	var ver := str(ProjectSettings.get_setting("application/config/version", "0.1.1-demo"))
+	_body_box.add_child(_make_label("PARABOLAN DUST v%s" % ver, 16, Color(1.0, 0.92, 0.40), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Author : Roman Bratchykov", 14, Color(0.45, 0.95, 1.0), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Engine : Made with Godot", 14, Color(0.35, 1.0, 0.55), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Team   : GlossaSquad", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))

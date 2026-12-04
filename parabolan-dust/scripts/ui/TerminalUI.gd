@@ -1228,7 +1228,8 @@ func _redraw_bios() -> void:
 		for k in Settings.aliases.keys():
 			out.append("  [color=aqua]%s[/color] -> [color=#c0d6ff]%s[/color]" % [str(k), str(Settings.aliases[k])])
 	else:
-		out.append("[color=yellow][b]PARABOLAN DUST[/b][/color]")
+		var ver := str(ProjectSettings.get_setting("application/config/version", "0.1.1-demo"))
+		out.append("[color=yellow][b]PARABOLAN DUST v%s[/b][/color]" % ver)
 		out.append("")
 		out.append("[color=#c0d6ff]Author        :[/color] [color=aqua][b]Roman Bratchykov[/b][/color]")
 		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
