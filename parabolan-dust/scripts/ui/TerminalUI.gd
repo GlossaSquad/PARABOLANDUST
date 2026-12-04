@@ -28,7 +28,7 @@ const MODE_PROMPTS := {
 
 enum StartupPhase { NONE, OS_SELECT, INTRO_PLAYING, DVD_SCREENSAVER, STARTUP_MENU }
 
-const BIOS_TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES"]
+const BIOS_TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES", "CREDITS"]
 const TERM_BG_COLOR := Color(0.08, 0.08, 0.08, 1.0)
 const BIOS_BG_COLOR := Color(0.02, 0.05, 0.16, 1.0)
 
@@ -1134,6 +1134,11 @@ func _handle_bios_input(k: InputEventKey) -> void:
 			_bios_row = 0
 			AudioManager.play_sfx("menu_move", 0.05, 0.10)
 			_redraw()
+		KEY_4:
+			_bios_tab = 3
+			_bios_row = 0
+			AudioManager.play_sfx("menu_move", 0.05, 0.10)
+			_redraw()
 		KEY_BRACKETRIGHT, KEY_PAGEDOWN:
 			_bios_tab = (_bios_tab + 1) % BIOS_TABS.size()
 			_bios_row = 0
@@ -1218,13 +1223,19 @@ func _redraw_bios() -> void:
 		out.append("")
 		out.append("[color=#9ab4e8]Copy/Paste : Ctrl+C/Ins | Ctrl+V/Shift+Ins[/color]")
 		out.append("[color=#9ab4e8]Zoom Text  : Ctrl+Shift +/-  | Flip: @flip[/color]")
-	else:
+	elif _bios_tab == 2:
 		out.append("[color=#9ab4e8]Command Aliases (user://settings.cfg):[/color]")
 		for k in Settings.aliases.keys():
 			out.append("  [color=aqua]%s[/color] -> [color=#c0d6ff]%s[/color]" % [str(k), str(Settings.aliases[k])])
+	else:
+		out.append("[color=yellow][b]PARABOLAN DUST[/b][/color]")
+		out.append("")
+		out.append("[color=#c0d6ff]Author        :[/color] [color=aqua][b]Roman Bratchykov[/b][/color]")
+		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
+		out.append("[color=#c0d6ff]Team          :[/color] GlossaSquad")
 
 	out.append("[color=#3b5998]------------------------------------------------[/color]")
-	out.append("[color=#7aa2f7]Tab/1-3:Page  Up/Dn:Row  Lt/Rt:Adjust  Esc:Exit[/color][/left]")
+	out.append("[color=#7aa2f7]Tab/1-4:Page  Up/Dn:Row  Lt/Rt:Adjust  Esc:Exit[/color][/left]")
 	log_output.text = "\n".join(out)
 
 func adjust_font_size(delta: int) -> void:

@@ -5,7 +5,7 @@ extends Control
 ## Music Volume, SFX Volume, Controls (End-Turn Key), and Aliases.
 
 const FONT_PATH := "res://assets/fonts/consolab.ttf"
-const TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES"]
+const TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES", "CREDITS"]
 
 var _font: Font
 var _tab_idx: int = 0
@@ -182,6 +182,8 @@ func _rebuild_tab() -> void:
 			_build_controls_tab()
 		2:
 			_build_aliases_tab()
+		3:
+			_build_credits_tab()
 
 	_highlight_rows()
 
@@ -229,6 +231,12 @@ func _build_display_audio_tab() -> void:
 	_sfx_bar_lbl = _make_label(_ascii_bar(Settings.sfx_volume), 14, Color(0.45, 0.95, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
 	r2.add_child(_sfx_bar_lbl)
 
+
+func _build_credits_tab() -> void:
+	_body_box.add_child(_make_label("PARABOLAN DUST", 16, Color(1.0, 0.92, 0.40), HORIZONTAL_ALIGNMENT_LEFT))
+	_body_box.add_child(_make_label("Author : Roman Bratchykov", 14, Color(0.45, 0.95, 1.0), HORIZONTAL_ALIGNMENT_LEFT))
+	_body_box.add_child(_make_label("Engine : Made with Godot", 14, Color(0.35, 1.0, 0.55), HORIZONTAL_ALIGNMENT_LEFT))
+	_body_box.add_child(_make_label("Team   : GlossaSquad", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))
 
 func _build_controls_tab() -> void:
 	var r0 := _make_row("End-Turn Keyword")
