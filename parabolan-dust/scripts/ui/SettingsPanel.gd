@@ -237,6 +237,7 @@ func _build_credits_tab() -> void:
 	_body_box.add_child(_make_label("Author : Roman Bratchykov", 14, Color(0.45, 0.95, 1.0), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Engine : Made with Godot", 14, Color(0.35, 1.0, 0.55), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Team   : GlossaSquad", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))
+	_body_box.add_child(_make_label("With great help from Antigravity", 13, Color(0.75, 0.85, 1.0), HORIZONTAL_ALIGNMENT_LEFT))
 
 func _build_controls_tab() -> void:
 	var r0 := _make_row("End-Turn Keyword")

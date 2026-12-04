@@ -1233,6 +1233,7 @@ func _redraw_bios() -> void:
 		out.append("[color=#c0d6ff]Author        :[/color] [color=aqua][b]Roman Bratchykov[/b][/color]")
 		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
 		out.append("[color=#c0d6ff]Team          :[/color] GlossaSquad")
+		out.append("[color=#9ab4e8]With great help from Antigravity[/color]")
 
 	out.append("[color=#3b5998]------------------------------------------------[/color]")
 	out.append("[color=#7aa2f7]Tab/1-4:Page  Up/Dn:Row  Lt/Rt:Adjust  Esc:Exit[/color][/left]")
