@@ -276,14 +276,10 @@ func set_camera_locked(locked: bool) -> void:
 			cam.rotation_degrees = Vector3(_current_pitch, 0.0, 0.0)
 
 func _is_mouse_over_tablet() -> bool:
-	if _tablet_cont_cache == null or not is_instance_valid(_tablet_cont_cache):
-		_tablet_cont_cache = get_tree().root.find_child("Tablet3DContainer", true, false) as Control
-	if _tablet_cont_cache == null or not _tablet_cont_cache.visible:
-		return false
-	var r_vp := _tablet_cont_cache.get_viewport()
-	if r_vp == null:
-		return false
-	return _tablet_cont_cache.get_global_rect().has_point(r_vp.get_mouse_position())
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("is_mouse_over_tablet"):
+		return bool(tab.is_mouse_over_tablet())
+	return false
 
 func _process(delta: float) -> void:
 	if not visible or cam == null:

@@ -1,34 +1,73 @@
 extends Control
 
-## Post-Loop 3D Free-Roam Small Flat (Apartment Hub).
-## First-person WASD + mouse look + E/Click to interact with optional buff tasks,
-## read reactive Ouroboros messages, and exit via the Front Door to start the next loop.
+## Post-Loop 3D Free-Roam Small Flat (Realistic Liminal Apartment Hub).
+## First-person Node3D + 2D-XZ sliding collision walking (WASD / Arrow keys, layout-independent)
+## + mouse look + E / Left-Click to interact with realistic PolyHaven apartment props,
+## read reactive Ouroboros messages, and exit via the Front Door (or Backspace fallback) to start the next loop.
 
 signal flat_exited()
 
 var _active: bool = false
+var _built: bool = false
 var _vp_cont: SubViewportContainer = null
 var _vp: SubViewport = null
 var _world_root: Node3D = null
+var _player: Node3D = null
 var _cam: Camera3D = null
 var _hud_lbl: Label = null
 var _msg_lbl: Label = null
+var _tasks_lbl: Label = null
+var _crosshair_lbl: Label = null
 
-var _player_pos: Vector3 = Vector3(0.0, 1.55, 1.4)
 var _yaw: float = 0.0
 var _pitch: float = -4.0
+var _bob_time: float = 0.0
+var _step_cooldown: float = 0.0
+var _flicker_t: float = 0.0
+var _last_prop_top_y: float = 0.0
 var _done_tasks: Dictionary = {}
-var _interactables: Array[Dictionary] = [] # { id, label, pos, color }
+var _interactables: Array[Dictionary] = [] # { id, label, pos, radius }
+var _colliders: Array[Rect2] = [] # XZ footprints (x, z, w, d)
+var _kitchen_spot: SpotLight3D = null
+var _tv_glow: OmniLight3D = null
+var _charger_glow: OmniLight3D = null
+var _prev_vis: Dictionary = {}
 
-const ROOM_HALF_W := 2.6
-const ROOM_HALF_D := 2.3
-const MOVE_SPEED := 2.8
+const ROOM_W := 7.6
+const ROOM_D := 6.6
+const ROOM_H := 2.95
+const EYE_HEIGHT := 1.54
+const MOVE_SPEED := 2.95
+const PLAYER_RADIUS := 0.30
+
+const FLAT_MODELS := "res://assets/models/props/flat/"
+const SHARED_MODELS := "res://assets/models/props/"
+const FLAT_TEX := "res://assets/textures/flat/"
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_apply_full_rect(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_mode = Control.FOCUS_ALL
 	visible = false
+	_ensure_built()
+
+func _ensure_built() -> void:
+	if _built:
+		return
+	_built = true
 	_build_flat_scene()
+
+func _apply_full_rect(ctrl: Control) -> void:
+	ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ctrl.anchor_left = 0.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_right = 1.0
+	ctrl.anchor_bottom = 1.0
+	ctrl.offset_left = 0.0
+	ctrl.offset_top = 0.0
+	ctrl.offset_right = 0.0
+	ctrl.offset_bottom = 0.0
+	ctrl.position = Vector2.ZERO
 
 func is_flat_active() -> bool:
 	return _active
@@ -41,119 +80,536 @@ func _get_rs() -> Node:
 
 func _build_flat_scene() -> void:
 	_vp_cont = SubViewportContainer.new()
-	_vp_cont.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_apply_full_rect(_vp_cont)
 	_vp_cont.stretch = true
+	_vp_cont.stretch_shrink = 2 # Half-res internal 3D render (~4x faster on weak PCs + subtle liminal softness)
 	_vp_cont.mouse_filter = Control.MOUSE_FILTER_STOP
+	_vp_cont.focus_mode = Control.FOCUS_ALL
 	add_child(_vp_cont)
 
 	_vp = SubViewport.new()
 	_vp.own_world_3d = true
+	_vp.world_3d = World3D.new()
+	_vp.handle_input_locally = false
 	_vp.size = Vector2i(640, 360)
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED # 0% GPU cost while preloaded & hidden
 	_vp_cont.add_child(_vp)
 
 	_world_root = Node3D.new()
 	_vp.add_child(_world_root)
 
-	# Warm apartment lighting
+	# Liminal late-night apartment atmosphere: ACES tonemap, low ambient, soft haze
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.08, 0.07, 0.09)
+	env.background_color = Color(0.015, 0.02, 0.032)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.50, 0.45)
-	env.ambient_light_energy = 0.75
+	env.ambient_light_color = Color(0.28, 0.30, 0.34)
+	env.ambient_light_energy = 0.32
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.11, 0.13, 0.17)
+	env.fog_light_energy = 0.55
+	env.fog_density = 0.028
 	env_node.environment = env
 	_world_root.add_child(env_node)
 
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0.0, 2.55, 0.0)
-	lamp.light_color = Color(1.0, 0.88, 0.72)
-	lamp.light_energy = 1.6
-	lamp.omni_range = 8.5
-	_world_root.add_child(lamp)
+	# 1. Warm aged tungsten living-room ceiling lamp (unshadowed to avoid 6-pass Omni cubemap cost on weak PCs)
+	var main_lamp := OmniLight3D.new()
+	main_lamp.position = Vector3(0.35, 2.52, 0.35)
+	main_lamp.light_color = Color(1.0, 0.80, 0.56)
+	main_lamp.light_energy = 1.55
+	main_lamp.omni_range = 9.5
+	main_lamp.omni_attenuation = 1.35
+	main_lamp.shadow_enabled = false
+	_world_root.add_child(main_lamp)
 
-	# Floor, ceiling, and 4 cozy walls
-	_add_box(Vector3(0, -0.05, 0), Vector3(6.0, 0.1, 5.4), Color(0.32, 0.24, 0.18)) # Wood floor
-	_add_box(Vector3(0, 2.85, 0), Vector3(6.0, 0.1, 5.4), Color(0.75, 0.73, 0.68))  # Ceiling
-	_add_box(Vector3(0, 1.4, -2.65), Vector3(6.0, 2.9, 0.12), Color(0.62, 0.59, 0.52)) # North wall
-	_add_box(Vector3(0, 1.4, 2.65), Vector3(6.0, 2.9, 0.12), Color(0.60, 0.57, 0.50))  # South wall
-	_add_box(Vector3(-2.95, 1.4, 0), Vector3(0.12, 2.9, 5.4), Color(0.58, 0.55, 0.49)) # West wall
-	_add_box(Vector3(2.95, 1.4, 0), Vector3(0.12, 2.9, 5.4), Color(0.58, 0.55, 0.49))  # East wall
+	# 2. Cool eerie kitchenette fluorescent overhead (unshadowed for high FPS)
+	_kitchen_spot = SpotLight3D.new()
+	_kitchen_spot.position = Vector3(-2.55, 2.82, -1.10)
+	_kitchen_spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_kitchen_spot.light_color = Color(0.76, 0.94, 0.88)
+	_kitchen_spot.light_energy = 2.4
+	_kitchen_spot.spot_range = 6.2
+	_kitchen_spot.spot_angle = 66.0
+	_kitchen_spot.spot_attenuation = 1.15
+	_kitchen_spot.shadow_enabled = false
+	_world_root.add_child(_kitchen_spot)
 
-	# Interactive apartment furniture & tasks
+	# 3. Single lightweight shadow-casting moonlight beam through the North-East window (1 shadow pass total)
+	var win_spot := SpotLight3D.new()
+	win_spot.position = Vector3(2.15, 2.05, -3.55)
+	win_spot.rotation_degrees = Vector3(-26.0, 180.0, 0.0)
+	win_spot.light_color = Color(0.42, 0.62, 0.98)
+	win_spot.light_energy = 3.1
+	win_spot.spot_range = 8.5
+	win_spot.spot_angle = 48.0
+	win_spot.shadow_enabled = true
+	win_spot.shadow_bias = 0.04
+	_world_root.add_child(win_spot)
+
+	# 4. Subtle pale CRT glow off the old TV (unshadowed)
+	_tv_glow = OmniLight3D.new()
+	_tv_glow.position = Vector3(-2.42, 1.12, 2.40)
+	_tv_glow.light_color = Color(0.46, 0.68, 0.82)
+	_tv_glow.light_energy = 0.45
+	_tv_glow.omni_range = 2.8
+	_world_root.add_child(_tv_glow)
+
+	_build_architecture()
+	_build_furniture_and_interactables()
+	_build_player_controller()
+	_build_hud()
+
+func _load_tex_safe(res_path: String) -> Texture2D:
+	if res_path.is_empty():
+		return null
+	if ResourceLoader.exists(res_path):
+		var t := load(res_path) as Texture2D
+		if t != null:
+			return t
+	var abs_p := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_p):
+		var img := Image.load_from_file(abs_p)
+		if img != null:
+			img.generate_mipmaps()
+			return ImageTexture.create_from_image(img)
+	return null
+
+func _make_pbr_mat(diff_path: String, rough_path: String, tint: Color, uv_scale: Vector3, rough_val: float = 0.86, metallic: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.roughness = rough_val
+	mat.metallic = metallic
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.uv1_scale = uv_scale
+	var diff_t := _load_tex_safe(diff_path)
+	if diff_t != null:
+		mat.albedo_texture = diff_t
+	var rough_t := _load_tex_safe(rough_path)
+	if rough_t != null:
+		mat.roughness_texture = rough_t
+		mat.roughness = 1.0
+	return mat
+
+func _build_architecture() -> void:
+	var hw := ROOM_W * 0.5
+	var hd := ROOM_D * 0.5
+
+	var floor_mat := _make_pbr_mat(FLAT_TEX + "wood_floor_worn_diff_1k.jpg", "", Color(0.86, 0.82, 0.78), Vector3(3.6, 3.2, 1.0), 0.78)
+	var kitchen_floor_mat := _make_pbr_mat(FLAT_TEX + "tiled_floor_001_diffuse_1k.jpg", FLAT_TEX + "tiled_floor_001_rough_1k.jpg", Color(0.82, 0.85, 0.86), Vector3(2.6, 4.4, 1.0), 0.65)
+	var wall_plaster_mat := _make_pbr_mat(FLAT_TEX + "worn_plaster_wall_diff_1k.jpg", "", Color(0.80, 0.78, 0.74), Vector3(3.2, 1.6, 1.0), 0.92)
+	var wallpaper_mat := _make_pbr_mat(FLAT_TEX + "decrepit_wallpaper_diff_1k.jpg", "", Color(0.76, 0.74, 0.68), Vector3(3.6, 1.6, 1.0), 0.94)
+	var ceil_mat := _make_pbr_mat(FLAT_TEX + "ceiling_interior_diff_1k.jpg", "", Color(0.74, 0.73, 0.70), Vector3(3.5, 3.5, 1.0), 0.95)
+	var rug_mat := _make_pbr_mat(FLAT_TEX + "dirty_carpet_diff_1k.jpg", "", Color(0.72, 0.66, 0.60), Vector3(2.2, 1.6, 1.0), 0.96)
+	var trim_col := Color(0.18, 0.13, 0.09)
+
+	# Worn hardwood floor, retro kitchenette tile inset, living room worn carpet rug, & plaster ceiling
+	_add_mat_box(Vector3(0, -0.08, 0), Vector3(ROOM_W + 0.3, 0.16, ROOM_D + 0.3), floor_mat)
+	_add_mat_box(Vector3(-2.60, 0.004, -1.15), Vector3(2.35, 0.008, 4.25), kitchen_floor_mat)
+	_add_mat_box(Vector3(-0.65, 0.007, 1.45), Vector3(2.55, 0.014, 1.85), rug_mat)
+	_add_mat_box(Vector3(0, ROOM_H + 0.08, 0), Vector3(ROOM_W + 0.3, 0.16, ROOM_D + 0.3), ceil_mat)
+
+	# Four perimeter walls (aged plaster + decrepit wallpaper accent on South/East walls)
+	_add_mat_box(Vector3(0, ROOM_H * 0.5, -hd - 0.08), Vector3(ROOM_W + 0.3, ROOM_H, 0.16), wall_plaster_mat)
+	_add_mat_box(Vector3(0, ROOM_H * 0.5, hd + 0.08), Vector3(ROOM_W + 0.3, ROOM_H, 0.16), wallpaper_mat)
+	_add_mat_box(Vector3(-hw - 0.08, ROOM_H * 0.5, 0), Vector3(0.16, ROOM_H, ROOM_D + 0.3), wall_plaster_mat)
+	_add_mat_box(Vector3(hw + 0.08, ROOM_H * 0.5, 0), Vector3(0.16, ROOM_H, ROOM_D + 0.3), wallpaper_mat)
+
+	# Baseboards & ceiling crown molding for realistic architectural framing
+	_add_visual_box(Vector3(0, 0.065, -hd + 0.02), Vector3(ROOM_W, 0.13, 0.04), trim_col, 0.72)
+	_add_visual_box(Vector3(0, 0.065, hd - 0.02), Vector3(ROOM_W, 0.13, 0.04), trim_col, 0.72)
+	_add_visual_box(Vector3(-hw + 0.02, 0.065, 0), Vector3(0.04, 0.13, ROOM_D), trim_col, 0.72)
+	_add_visual_box(Vector3(hw - 0.02, 0.065, 0), Vector3(0.04, 0.13, ROOM_D), trim_col, 0.72)
+
+	var crown_col := Color(0.56, 0.54, 0.50)
+	_add_visual_box(Vector3(0, ROOM_H - 0.045, -hd + 0.025), Vector3(ROOM_W, 0.09, 0.05), crown_col, 0.88)
+	_add_visual_box(Vector3(0, ROOM_H - 0.045, hd - 0.025), Vector3(ROOM_W, 0.09, 0.05), crown_col, 0.88)
+	_add_visual_box(Vector3(-hw + 0.025, ROOM_H - 0.045, 0), Vector3(0.05, 0.09, ROOM_D), crown_col, 0.88)
+	_add_visual_box(Vector3(hw - 0.025, ROOM_H - 0.045, 0), Vector3(0.05, 0.09, ROOM_D), crown_col, 0.88)
+
+	# Kitchenette partition wall + overhead archway lintel beam (liminal hallway threshold)
+	_add_mat_box(Vector3(-1.42, ROOM_H * 0.5, -2.08), Vector3(0.16, ROOM_H, 2.38), wall_plaster_mat)
+	_add_visual_box(Vector3(-1.42, 0.065, -2.08), Vector3(0.19, 0.13, 2.40), trim_col, 0.72)
+	_add_mat_box(Vector3(-1.42, 2.58, 0.05), Vector3(0.18, 0.74, 1.95), wall_plaster_mat) # Overhead doorway header
+	_add_xz_collider(Vector3(-1.42, 0.0, -2.08), Vector2(0.22, 2.42))
+
+	# Front Door assembly on North wall (uses downloaded flat/apartment_door.glb if present, else detailed paneled door)
+	if not _spawn_fitted_prop(FLAT_MODELS + "apartment_door.glb", Vector3(0.0, 0.0, -hd + 0.06), Vector3(0, 0, 0), 2.22, 1.3):
+		_build_detailed_front_door(Vector3(0.0, 0.0, -hd + 0.04))
+
+	# Recessed Night Window on North-East wall with wooden mullions + foggy outside void
+	_build_liminal_window(Vector3(2.15, 1.62, -hd + 0.04))
+
+func _build_detailed_front_door(pos: Vector3) -> void:
+	var frame_col := Color(0.16, 0.11, 0.08)
+	var door_col := Color(0.24, 0.16, 0.11)
+	var panel_col := Color(0.20, 0.13, 0.09)
+	var brass_col := Color(0.72, 0.58, 0.24)
+	# Outer frame jambs + header
+	_add_visual_box(pos + Vector3(-0.56, 1.12, 0.02), Vector3(0.10, 2.24, 0.10), frame_col, 0.72)
+	_add_visual_box(pos + Vector3(0.56, 1.12, 0.02), Vector3(0.10, 2.24, 0.10), frame_col, 0.72)
+	_add_visual_box(pos + Vector3(0.0, 2.21, 0.02), Vector3(1.22, 0.10, 0.10), frame_col, 0.72)
+	# Door slab + upper/lower recessed trim panels
+	_add_visual_box(pos + Vector3(0.0, 1.09, 0.02), Vector3(1.02, 2.16, 0.06), door_col, 0.68)
+	_add_visual_box(pos + Vector3(0.0, 1.56, 0.055), Vector3(0.68, 0.74, 0.02), panel_col, 0.74)
+	_add_visual_box(pos + Vector3(0.0, 0.62, 0.055), Vector3(0.68, 0.70, 0.02), panel_col, 0.74)
+	# Brass knob, deadbolt, peephole, metal threshold & worn doormat
+	_add_visual_box(pos + Vector3(0.39, 1.02, 0.08), Vector3(0.065, 0.055, 0.065), brass_col, 0.28, 0.85)
+	_add_visual_box(pos + Vector3(0.39, 1.16, 0.065), Vector3(0.045, 0.045, 0.03), brass_col, 0.30, 0.85)
+	_add_visual_box(pos + Vector3(0.0, 1.58, 0.068), Vector3(0.03, 0.03, 0.02), brass_col, 0.25, 0.90)
+	_add_visual_box(pos + Vector3(0.0, 0.012, 0.04), Vector3(1.12, 0.024, 0.12), Color(0.32, 0.30, 0.28), 0.4, 0.7)
+	_add_visual_box(pos + Vector3(0.0, 0.012, 0.56), Vector3(1.06, 0.022, 0.62), Color(0.22, 0.17, 0.13), 0.96)
+
+func _build_liminal_window(pos: Vector3) -> void:
+	var frame_col := Color(0.20, 0.16, 0.13)
+	var sill_col := Color(0.30, 0.25, 0.20)
+	# Outer frame surround + deep wooden window sill
+	_add_visual_box(pos + Vector3(0.0, 0.66, 0.03), Vector3(1.66, 0.10, 0.12), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(-0.78, 0.0, 0.03), Vector3(0.10, 1.32, 0.12), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.78, 0.0, 0.03), Vector3(0.10, 1.32, 0.12), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.0, -0.66, 0.14), Vector3(1.72, 0.08, 0.34), sill_col, 0.76)
+	_add_xz_collider(Vector3(pos.x, 0.0, pos.z + 0.14), Vector2(1.72, 0.38))
+	# Foggy midnight glass backing + mullions (crossbars) so it looks like a real apartment window
+	_add_emissive_box(pos + Vector3(0.0, 0.0, 0.01), Vector3(1.46, 1.22, 0.02), Color(0.06, 0.09, 0.16), Color(0.14, 0.23, 0.40), 0.65)
+	_add_visual_box(pos + Vector3(0.0, 0.0, 0.04), Vector3(0.055, 1.22, 0.05), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.0, 0.16, 0.04), Vector3(1.46, 0.045, 0.05), frame_col, 0.78)
+
+func _build_detailed_retro_fridge(pos: Vector3) -> void:
+	# Multi-part realistic aged enamel refrigerator (auto-replaced if flat/fridge.glb is added later)
+	var body_col := Color(0.74, 0.74, 0.69)
+	var door_col := Color(0.78, 0.77, 0.72)
+	var seam_col := Color(0.16, 0.16, 0.17)
+	var chrome_col := Color(0.76, 0.78, 0.80)
+	_add_visual_box(pos + Vector3(0.0, 0.94, 0.0), Vector3(0.74, 1.88, 0.76), body_col, 0.42, 0.15)
+	# Dark rubber gasket gap
+	_add_visual_box(pos + Vector3(0.36, 0.94, 0.0), Vector3(0.04, 1.84, 0.73), seam_col, 0.85)
+	# Upper freezer door + lower main door
+	_add_visual_box(pos + Vector3(0.40, 1.56, 0.0), Vector3(0.055, 0.56, 0.74), door_col, 0.36, 0.18)
+	_add_visual_box(pos + Vector3(0.40, 0.66, 0.0), Vector3(0.055, 1.18, 0.74), door_col, 0.36, 0.18)
+	# Chrome handles
+	_add_visual_box(pos + Vector3(0.45, 1.48, 0.27), Vector3(0.04, 0.24, 0.03), chrome_col, 0.22, 0.88)
+	_add_visual_box(pos + Vector3(0.45, 1.00, 0.27), Vector3(0.04, 0.42, 0.03), chrome_col, 0.22, 0.88)
+	# Bottom condenser vent grille
+	_add_visual_box(pos + Vector3(0.39, 0.05, 0.0), Vector3(0.04, 0.10, 0.68), Color(0.20, 0.20, 0.21), 0.7)
+
+func _build_furniture_and_interactables() -> void:
+	# --- Ceiling Light Fixtures ---
+	_spawn_fitted_prop(FLAT_MODELS + "modern_ceiling_lamp_01.glb", Vector3(0.35, 2.52, 0.35), Vector3(0, 0, 0), 0.44, 0.55)
+	_spawn_fitted_prop(SHARED_MODELS + "mounted_fluorescent_lights.glb", Vector3(-2.55, 2.86, -1.10), Vector3(0, 90, 0), 0.10, 1.35)
+
+	# --- Entryway Liminal Details ---
+	_spawn_fitted_prop(FLAT_MODELS + "power_box_01.glb", Vector3(-0.98, 1.52, -3.22), Vector3(0, 0, 0), 0.46, 0.42)
+	_spawn_fitted_prop(SHARED_MODELS + "wall_clock.glb", Vector3(0.0, 2.40, -3.22), Vector3(0, 0, 0), 0.36, 0.40)
+
+	# --- Kitchenette (West alcove, behind partition) ---
+	if not _spawn_fitted_prop(FLAT_MODELS + "fridge.glb", Vector3(-3.28, 0.0, -2.62), Vector3(0, 90, 0), 1.90, 0.90):
+		_build_detailed_retro_fridge(Vector3(-3.28, 0.0, -2.62))
+	_add_xz_collider(Vector3(-3.28, 0.0, -2.62), Vector2(0.92, 0.90))
+
+	_spawn_fitted_prop(FLAT_MODELS + "electric_stove.glb", Vector3(-3.30, 0.0, -1.45), Vector3(0, 90, 0), 0.92, 0.88)
+	var stove_top := _last_prop_top_y
+	_spawn_fitted_prop(FLAT_MODELS + "pot_enamel_01.glb", Vector3(-3.28, stove_top - 0.015, -1.42), Vector3(0, 35, 0), 0.24, 0.32, false)
+	_spawn_fitted_prop(FLAT_MODELS + "painted_wooden_cabinet.glb", Vector3(-3.30, 0.0, -0.25), Vector3(0, 90, 0), 0.92, 1.15)
+	var cab_top := _last_prop_top_y
+	_spawn_fitted_prop(SHARED_MODELS + "russian_food_cans_01.glb", Vector3(-3.24, cab_top - 0.01, -0.35), Vector3(0, 20, 0), 0.16, 0.35, false)
+	_spawn_fitted_prop(FLAT_MODELS + "metal_trash_can.glb", Vector3(-3.30, 0.0, 0.72), Vector3(0, 15, 0), 0.56, 0.46, false)
+	_spawn_fitted_prop(SHARED_MODELS + "trashbag.glb", Vector3(-2.65, 0.0, -2.90), Vector3(0, 40, 0), 0.52, 0.50, false)
+	_add_xz_collider(Vector3(-3.30, 0.0, -0.55), Vector2(0.92, 2.85))
+
+	# --- Living Room Area (South-West / Center) ---
+	_spawn_fitted_prop(FLAT_MODELS + "sofa_02.glb", Vector3(-0.65, 0.0, 2.62), Vector3(0, 180, 0), 0.88, 2.15)
+	_add_xz_collider(Vector3(-0.65, 0.0, 2.62), Vector2(2.15, 0.98))
+
+	_spawn_fitted_prop(FLAT_MODELS + "modern_coffee_table_01.glb", Vector3(-0.65, 0.0, 1.42), Vector3(0, 0, 0), 0.46, 1.18)
+	var ctable_top := _last_prop_top_y
+	_spawn_fitted_prop(SHARED_MODELS + "binder_notebook.glb", Vector3(-0.55, ctable_top - 0.01, 1.40), Vector3(0, -18, 0), 0.06, 0.32, false)
+	_add_xz_collider(Vector3(-0.65, 0.0, 1.42), Vector2(1.18, 0.68))
+
+	_spawn_fitted_prop(FLAT_MODELS + "drawer_cabinet.glb", Vector3(-3.08, 0.0, 2.40), Vector3(0, 90, 0), 0.86, 1.10)
+	var tv_stand_top := _last_prop_top_y
+	_spawn_fitted_prop(SHARED_MODELS + "Television_01.glb", Vector3(-3.05, tv_stand_top - 0.01, 2.40), Vector3(0, 108, 0), 0.54, 0.72)
+	_add_xz_collider(Vector3(-3.08, 0.0, 2.40), Vector2(0.95, 1.15))
+
+	_spawn_fitted_prop(FLAT_MODELS + "hanging_picture_frame_01.glb", Vector3(-0.65, 1.62, 3.22), Vector3(0, 180, 0), 0.68, 0.92, false)
+
+	# --- Work Table (South-East): ONLY the laptop rests flush on the tabletop ---
+	_spawn_fitted_prop(SHARED_MODELS + "WoodenTable_01.glb", Vector3(1.68, 0.0, 2.62), Vector3(0, 0, 0), 0.78, 1.45)
+	var desk_top := _last_prop_top_y
+	_add_xz_collider(Vector3(1.68, 0.0, 2.62), Vector2(1.48, 0.90))
+	_spawn_fitted_prop(SHARED_MODELS + "WoodenChair_01.glb", Vector3(1.56, 0.0, 1.85), Vector3(0, 16, 0), 0.88, 0.62)
+	_add_xz_collider(Vector3(1.56, 0.0, 1.85), Vector2(0.55, 0.55))
+	_spawn_fitted_prop(SHARED_MODELS + "classic_laptop.glb", Vector3(1.66, desk_top - 0.025, 2.58), Vector3(0, 176, 0), 0.30, 0.44, false)
+
+	# --- Sleeping Corner & Tablet Charger (East Wall) ---
+	_spawn_fitted_prop(FLAT_MODELS + "vintage_day_bed.glb", Vector3(2.85, 0.0, -0.45), Vector3(0, -90, 0), 0.86, 2.10)
+	_add_xz_collider(Vector3(2.85, 0.0, -0.45), Vector2(1.45, 2.15))
+
+	_spawn_fitted_prop(SHARED_MODELS + "wooden_bookshelf_worn.glb", Vector3(3.38, 0.0, -2.18), Vector3(0, -90, 0), 1.92, 1.10)
+	_add_xz_collider(Vector3(3.38, 0.0, -2.18), Vector2(0.68, 1.14))
+
+	# Nightstand + Alarm Clock + Glowing Tablet Charger Dock (East-South)
+	_spawn_fitted_prop(FLAT_MODELS + "ClassicNightstand_01.glb", Vector3(3.26, 0.0, 1.62), Vector3(0, -90, 0), 0.74, 0.72)
+	var ns_top := _last_prop_top_y
+	_add_xz_collider(Vector3(3.26, 0.0, 1.62), Vector2(0.76, 0.76))
+	_spawn_fitted_prop(FLAT_MODELS + "alarm_clock_01.glb", Vector3(3.32, ns_top - 0.01, 1.38), Vector3(0, -70, 0), 0.14, 0.18, false)
+	_add_emissive_box(Vector3(3.16, ns_top + 0.015, 1.72), Vector3(0.28, 0.045, 0.22), Color(0.12, 0.18, 0.20), Color(0.16, 0.85, 0.68), 1.45)
+	_charger_glow = OmniLight3D.new()
+	_charger_glow.position = Vector3(3.04, ns_top + 0.28, 1.72)
+	_charger_glow.light_color = Color(0.22, 0.92, 0.72)
+	_charger_glow.light_energy = 0.62
+	_charger_glow.omni_range = 2.4
+	_world_root.add_child(_charger_glow)
+
+	# Window Plant on the Window Sill (North-East)
+	_spawn_fitted_prop(SHARED_MODELS + "potted_plant_01.glb", Vector3(2.15, 1.00, -3.10), Vector3(0, 20, 0), 0.56, 0.52)
+
 	_interactables = [
-		{"id": "fridge", "label": "Fridge (Eat & Drink: 100% Needs, +10 Max HP)", "pos": Vector3(-2.3, 0.9, -1.8), "size": Vector3(0.8, 1.8, 0.75), "color": Color(0.88, 0.90, 0.92)},
-		{"id": "plant", "label": "Window Plant (Water: +2 ATK next loop)", "pos": Vector3(2.2, 0.55, -2.0), "size": Vector3(0.5, 1.1, 0.5), "color": Color(0.24, 0.58, 0.28)},
-		{"id": "phone", "label": "Desk Phone (Read Ouroboros Messages)", "pos": Vector3(-2.2, 0.75, 0.7), "size": Vector3(0.9, 0.75, 1.2), "color": Color(0.42, 0.30, 0.20)},
-		{"id": "charger", "label": "Tablet Charger (Charge: +4 Char Limit)", "pos": Vector3(2.3, 0.65, 0.8), "size": Vector3(0.7, 0.7, 0.7), "color": Color(0.25, 0.35, 0.55)},
-		{"id": "front_door", "label": "Front Door (Step Out -> Next Ouroboros Loop)", "pos": Vector3(0.0, 1.1, -2.55), "size": Vector3(1.15, 2.2, 0.16), "color": Color(0.36, 0.22, 0.14)},
+		{"id": "fridge", "label": "Fridge (Eat & Drink: 100% Needs, +10 Max HP)", "pos": Vector3(-2.70, 1.1, -2.62), "radius": 1.95},
+		{"id": "plant", "label": "Window Plant (Water: +2 ATK next loop)", "pos": Vector3(2.15, 1.1, -2.85), "radius": 1.95},
+		{"id": "phone", "label": "Table Laptop (Read Ouroboros Messages)", "pos": Vector3(1.66, 0.8, 2.35), "radius": 2.05},
+		{"id": "charger", "label": "Tablet Charger (Charge: +4 Char Limit)", "pos": Vector3(2.96, 0.9, 1.72), "radius": 1.95},
+		{"id": "front_door", "label": "Front Door (Step Out -> Next Ouroboros Loop)", "pos": Vector3(0.0, 1.1, -3.10), "radius": 1.95},
 	]
-	for item in _interactables:
-		_add_box(item["pos"], item["size"], item["color"])
+
+func _build_player_controller() -> void:
+	_player = Node3D.new()
+	_player.position = Vector3(0.0, 0.0, 0.15)
+	_world_root.add_child(_player)
 
 	_cam = Camera3D.new()
 	_cam.fov = 68.0
-	_cam.position = _player_pos
-	_world_root.add_child(_cam)
+	_cam.position = Vector3(0.0, EYE_HEIGHT, 0.0)
+	_player.add_child(_cam)
+	_cam.make_current()
 
+func _build_hud() -> void:
 	var font := load("res://assets/fonts/consolab.ttf") as Font
 	_hud_lbl = Label.new()
-	_hud_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_hud_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_hud_lbl.offset_left = 16.0
 	_hud_lbl.offset_top = 12.0
-	_hud_lbl.offset_right = -16.0
+	_hud_lbl.offset_right = -240.0
 	_hud_lbl.offset_bottom = 44.0
+	_hud_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if font: _hud_lbl.add_theme_font_override("font", font)
 	_hud_lbl.add_theme_font_size_override("font_size", 14)
 	_hud_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.90))
-	_hud_lbl.text = "SMALL FLAT (LOOP HUB) | WASD: Move | Mouse: Look | E/Click: Interact | ESC: Pause"
+	_hud_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_hud_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_hud_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	add_child(_hud_lbl)
 
+	_tasks_lbl = Label.new()
+	_tasks_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_tasks_lbl.offset_left = -235.0
+	_tasks_lbl.offset_top = 12.0
+	_tasks_lbl.offset_right = -14.0
+	_tasks_lbl.offset_bottom = 140.0
+	_tasks_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tasks_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if font: _tasks_lbl.add_theme_font_override("font", font)
+	_tasks_lbl.add_theme_font_size_override("font_size", 12)
+	_tasks_lbl.add_theme_color_override("font_color", Color(0.78, 0.90, 0.86))
+	_tasks_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_tasks_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_tasks_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(_tasks_lbl)
+
+	_crosshair_lbl = Label.new()
+	_crosshair_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_crosshair_lbl.offset_left = -12.0
+	_crosshair_lbl.offset_top = -12.0
+	_crosshair_lbl.offset_right = 12.0
+	_crosshair_lbl.offset_bottom = 12.0
+	_crosshair_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_crosshair_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_crosshair_lbl.text = "+"
+	_crosshair_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if font: _crosshair_lbl.add_theme_font_override("font", font)
+	_crosshair_lbl.add_theme_font_size_override("font_size", 18)
+	add_child(_crosshair_lbl)
+
 	_msg_lbl = Label.new()
-	_msg_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_msg_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_msg_lbl.offset_left = 18.0
 	_msg_lbl.offset_top = -72.0
 	_msg_lbl.offset_right = -18.0
 	_msg_lbl.offset_bottom = -14.0
 	_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_msg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if font: _msg_lbl.add_theme_font_override("font", font)
 	_msg_lbl.add_theme_font_size_override("font_size", 15)
 	_msg_lbl.add_theme_color_override("font_color", Color(0.85, 1.0, 0.88))
+	_msg_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_msg_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_msg_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	add_child(_msg_lbl)
 
-func _add_box(pos: Vector3, sz: Vector3, col: Color) -> void:
+func _strip_embedded_physics(node: Node, cast_shadows: bool = true) -> void:
+	for ch in node.get_children():
+		if ch is CollisionObject3D or ch is CollisionShape3D:
+			ch.queue_free()
+			continue
+		if ch is MeshInstance3D:
+			(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_strip_embedded_physics(ch, cast_shadows)
+
+func _compute_local_aabb(root: Node3D) -> AABB:
+	var combined := AABB()
+	var has_any := false
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh:
+				var aabb := mi.mesh.get_aabb()
+				var cur := mi.get_parent()
+				var full_xf := mi.transform
+				while cur != null and cur != root and cur is Node3D:
+					full_xf = (cur as Node3D).transform * full_xf
+					cur = cur.get_parent()
+				var world_aabb := full_xf * aabb
+				if not has_any:
+					combined = world_aabb
+					has_any = true
+				else:
+					combined = combined.merge(world_aabb)
+		for ch in n.get_children():
+			stack.append(ch)
+	return combined
+
+func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target_h: float, max_horiz: float = 99.0, cast_shadows: bool = true) -> bool:
+	_last_prop_top_y = pos.y + target_h
+	if not ResourceLoader.exists(res_path):
+		return false
+	var packed := load(res_path) as PackedScene
+	if packed == null:
+		return false
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return false
+	_strip_embedded_physics(inst, cast_shadows)
+	inst.rotation_degrees = rot_deg
+	_world_root.add_child(inst)
+
+	var aabb := _compute_local_aabb(inst)
+	if aabb.size.y > 0.001:
+		var s := target_h / aabb.size.y
+		var horiz := maxf(aabb.size.x, aabb.size.z)
+		if max_horiz < 90.0 and horiz * s > max_horiz and horiz > 0.001:
+			s = minf(s, max_horiz / horiz)
+		inst.scale = Vector3(s, s, s)
+		inst.position = Vector3(pos.x, pos.y - aabb.position.y * s, pos.z)
+		_last_prop_top_y = inst.position.y + aabb.end.y * s
+	else:
+		inst.position = pos
+	return true
+
+func _add_mat_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.88
 	mi.material_override = mat
 	mi.position = pos
 	_world_root.add_child(mi)
 
-func _set_tablet_visible(v: bool) -> void:
+func _add_visual_box(pos: Vector3, sz: Vector3, col: Color, rough: float = 0.85, metallic: float = 0.0) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	mat.metallic = metallic
+	_add_mat_box(pos, sz, mat)
+
+func _add_emissive_box(pos: Vector3, sz: Vector3, col: Color, emit_col: Color, energy: float) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = emit_col
+	mat.emission_energy_multiplier = energy
+	_add_mat_box(pos, sz, mat)
+
+func _add_xz_collider(center: Vector3, xz_size: Vector2) -> void:
+	_colliders.append(Rect2(center.x - xz_size.x * 0.5, center.z - xz_size.y * 0.5, xz_size.x, xz_size.y))
+
+func _toggle_world_overlays(entering: bool) -> void:
 	if not is_inside_tree():
 		return
-	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
-	if tab_cont:
-		tab_cont.visible = v
+	var names := ["Room3DContainer", "RoomStage2D"]
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if entering:
+		_prev_vis.clear()
+		for n in names:
+			var ctrl := get_tree().root.find_child(n, true, false) as Control
+			if ctrl:
+				_prev_vis[n] = ctrl.visible
+				ctrl.visible = false
+		if tab and tab.has_method("play_put_away"):
+			tab.play_put_away(0.32)
+		else:
+			var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+			if tab_cont:
+				_prev_vis["Tablet3DContainer"] = tab_cont.visible
+				tab_cont.visible = false
+	else:
+		for n in names:
+			var ctrl := get_tree().root.find_child(n, true, false) as Control
+			if ctrl and _prev_vis.has(n):
+				ctrl.visible = bool(_prev_vis[n])
+		if tab and tab.has_method("play_bring_back"):
+			tab.play_bring_back(0.34)
+		elif _prev_vis.has("Tablet3DContainer"):
+			var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+			if tab_cont:
+				tab_cont.visible = bool(_prev_vis["Tablet3DContainer"])
+		_prev_vis.clear()
+
+func _refresh_tasks_hud() -> void:
+	if _tasks_lbl == null:
+		return
+	var f_mark := "[x]" if _done_tasks.has("fridge") else "[ ]"
+	var p_mark := "[x]" if _done_tasks.has("plant") else "[ ]"
+	var c_mark := "[x]" if _done_tasks.has("charger") else "[ ]"
+	_tasks_lbl.text = "%s Fridge (+HP/Needs)\n%s Plant (+2 ATK)\n%s Charger (+4 Limit)\n[?] Table Laptop\n[>] Front Door\n[Bksp] Back to Terminal" % [f_mark, p_mark, c_mark]
 
 func enter_flat() -> void:
+	_ensure_built()
 	_active = true
+	if _vp != null:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_apply_full_rect(self)
+	if _vp_cont != null:
+		_apply_full_rect(_vp_cont)
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_player_pos = Vector3(0.0, 1.55, 1.4)
+	# Keep Tablet3DContainer on top during smooth put-away if it's a sibling, then FlatHub3D fills underneath
+	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control if is_inside_tree() else null
+	move_to_front()
+	if tab_cont != null and tab_cont.get_parent() == get_parent():
+		tab_cont.move_to_front()
+	if _player != null:
+		_player.position = Vector3(0.0, 0.0, 0.15)
+	if _cam != null:
+		_cam.make_current()
 	_yaw = 0.0
 	_pitch = -4.0
+	_bob_time = 0.0
 	_done_tasks.clear()
-	_set_tablet_visible(false)
+	_refresh_tasks_hud()
+	_toggle_world_overlays(true)
+	if _vp_cont != null:
+		if _vp_cont.is_inside_tree():
+			_vp_cont.grab_focus()
+	elif is_inside_tree():
+		grab_focus()
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	var rs := _get_rs()
 	var loop_n := int(rs.loop_count) if rs else 1
-	_msg_lbl.text = "Welcome back to your flat (Loop #%d). Walk up to objects & press E/Click, or use the Front Door to go out." % loop_n
+	if _msg_lbl != null:
+		_msg_lbl.text = "Welcome home (Loop #%d). WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Front Door: Next Loop." % loop_n
 	var am := _get_am()
 	if am and am.has_method("play_music"):
 		am.play_music("flat_ambient", 0.5, true)
@@ -163,21 +619,27 @@ func exit_flat() -> void:
 		return
 	_active = false
 	visible = false
+	if _vp != null:
+		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	_set_tablet_visible(true)
+	_toggle_world_overlays(false)
 	var rs := _get_rs()
 	if rs:
 		rs.loop_count = int(rs.loop_count) + 1
 	flat_exited.emit()
 
 func _nearest_interactable() -> Dictionary:
+	if _player == null:
+		return {}
 	var best: Dictionary = {}
-	var best_d := 2.15
+	var best_d := 999.0
+	var pp := _player.position
 	for it in _interactables:
 		var p: Vector3 = it["pos"]
-		var d := Vector2(_player_pos.x - p.x, _player_pos.z - p.z).length()
-		if d < best_d:
+		var max_r := float(it.get("radius", 1.95))
+		var d := Vector2(pp.x - p.x, pp.z - p.z).length()
+		if d < max_r and d < best_d:
 			best_d = d
 			best = it
 	return best
@@ -201,13 +663,14 @@ func _interact_with(it: Dictionary) -> void:
 		elif outcome == "victory":
 			_msg_lbl.text = "[PHONE - MEOWBERT]: 'Nice clear on Loop #%d! The halls remember you.'" % loop_n
 		else:
-			_msg_lbl.text = "[PHONE - ARP]: 'Check the fridge & charger before going out. The door is always unlocked.'"
+			_msg_lbl.text = "[PHONE - ARP]: 'Check the fridge, plant & charger before going out. The front door is unlocked.'"
 		return
 
 	if _done_tasks.has(id):
 		_msg_lbl.text = "Already completed '%s' before this loop." % id
 		return
 	_done_tasks[id] = true
+	_refresh_tasks_hud()
 	if am: am.play_sfx("item_attained", 0.04)
 	match id:
 		"fridge":
@@ -225,45 +688,120 @@ func _interact_with(it: Dictionary) -> void:
 				rs.char_limit = int(rs.char_limit) + 4
 			_msg_lbl.text = "Charged the 3D tablet! (+4 Char Limit for next loop)."
 
+func _resolve_xz_collisions(pos: Vector2) -> Vector2:
+	var half_w := ROOM_W * 0.5 - PLAYER_RADIUS
+	var half_d := ROOM_D * 0.5 - PLAYER_RADIUS
+	var p := Vector2(clampf(pos.x, -half_w, half_w), clampf(pos.y, -half_d, half_d))
+	for rect in _colliders:
+		var cx := clampf(p.x, rect.position.x, rect.position.x + rect.size.x)
+		var cy := clampf(p.y, rect.position.y, rect.position.y + rect.size.y)
+		var dx := p.x - cx
+		var dy := p.y - cy
+		var dist_sq := dx * dx + dy * dy
+		if dist_sq < PLAYER_RADIUS * PLAYER_RADIUS:
+			if dist_sq > 0.00001:
+				var dist := sqrt(dist_sq)
+				var push := PLAYER_RADIUS - dist
+				p.x += (dx / dist) * push
+				p.y += (dy / dist) * push
+			else:
+				var left_d := absf(p.x - rect.position.x)
+				var right_d := absf((rect.position.x + rect.size.x) - p.x)
+				var top_d := absf(p.y - rect.position.y)
+				var bot_d := absf((rect.position.y + rect.size.y) - p.y)
+				var m := minf(minf(left_d, right_d), minf(top_d, bot_d))
+				if m == left_d: p.x = rect.position.x - PLAYER_RADIUS
+				elif m == right_d: p.x = rect.position.x + rect.size.x + PLAYER_RADIUS
+				elif m == top_d: p.y = rect.position.y - PLAYER_RADIUS
+				else: p.y = rect.position.y + rect.size.y + PLAYER_RADIUS
+	p.x = clampf(p.x, -half_w, half_w)
+	p.y = clampf(p.y, -half_d, half_d)
+	return p
+
+func step_movement(move_input: Vector2, delta: float) -> bool:
+	if _player == null:
+		return false
+	if move_input.length_squared() <= 0.0001:
+		return false
+	var inp := move_input.normalized()
+	var fwd := Vector3(-sin(deg_to_rad(_yaw)), 0.0, -cos(deg_to_rad(_yaw)))
+	var right := Vector3(cos(deg_to_rad(_yaw)), 0.0, -sin(deg_to_rad(_yaw)))
+	var world_move := fwd * inp.y + right * inp.x
+	var cur := Vector2(_player.position.x, _player.position.z)
+	var step_xz := Vector2(world_move.x, world_move.z) * MOVE_SPEED * delta
+	var next_x := _resolve_xz_collisions(Vector2(cur.x + step_xz.x, cur.y))
+	var next_xz := _resolve_xz_collisions(Vector2(next_x.x, next_x.y + step_xz.y))
+	_player.position = Vector3(next_xz.x, 0.0, next_xz.y)
+	return true
+
 func _input(event: InputEvent) -> void:
 	if not _active:
 		return
-	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		_yaw -= mm.relative.x * 0.22
-		_pitch = clampf(_pitch - mm.relative.y * 0.20, -65.0, 65.0)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		else:
-			_interact_with(_nearest_interactable())
-		get_viewport().set_input_as_handled()
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_yaw -= mm.relative.x * 0.22
+			_pitch = clampf(_pitch - mm.relative.y * 0.20, -68.0, 68.0)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
+				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			else:
+				_interact_with(_nearest_interactable())
+			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var k := event as InputEventKey
-		if k.keycode == KEY_E:
+		if k.physical_keycode == KEY_E or k.keycode == KEY_E:
 			_interact_with(_nearest_interactable())
+			get_viewport().set_input_as_handled()
+		elif k.keycode == KEY_BACKSPACE:
+			exit_flat()
 			get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
-	if not _active or _cam == null:
+	if not _active or _player == null or _cam == null:
 		return
-	var fwd := Vector3(-sin(deg_to_rad(_yaw)), 0.0, -cos(deg_to_rad(_yaw)))
-	var right := Vector3(cos(deg_to_rad(_yaw)), 0.0, -sin(deg_to_rad(_yaw)))
-	var move := Vector3.ZERO
-	if Input.is_key_pressed(KEY_W): move += fwd
-	if Input.is_key_pressed(KEY_S): move -= fwd
-	if Input.is_key_pressed(KEY_D): move += right
-	if Input.is_key_pressed(KEY_A): move -= right
-	if move.length_squared() > 0.001:
-		_player_pos += move.normalized() * MOVE_SPEED * delta
-		_player_pos.x = clampf(_player_pos.x, -ROOM_HALF_W, ROOM_HALF_W)
-		_player_pos.z = clampf(_player_pos.z, -ROOM_HALF_D, ROOM_HALF_D)
-	_cam.position = _player_pos
+
+	# Subtle liminal fluorescent hum flicker & CRT shimmer
+	_flicker_t += delta
+	if _kitchen_spot != null:
+		var dip := 0.72 if fmod(_flicker_t, 7.3) > 7.18 else 1.0
+		_kitchen_spot.light_energy = 2.4 * dip * (0.97 + 0.03 * sin(_flicker_t * 28.0))
+	if _tv_glow != null:
+		_tv_glow.light_energy = 0.42 + 0.07 * sin(_flicker_t * 11.5)
+
+	var move_in := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		move_in.y += 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		move_in.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		move_in.x += 1.0
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		move_in.x -= 1.0
+
+	var moved := step_movement(move_in, delta)
+	if moved:
+		_bob_time += delta * 9.5
+		_step_cooldown -= delta
+		if _step_cooldown <= 0.0:
+			_step_cooldown = 0.46
+			var am := _get_am()
+			if am and am.has_method("play_sfx"):
+				am.play_sfx("cursor_move", 0.03)
+
+	var bob_y := sin(_bob_time) * 0.032 if moved else 0.0
+	_cam.position = Vector3(0.0, EYE_HEIGHT + bob_y, 0.0)
 	_cam.rotation_degrees = Vector3(_pitch, _yaw, 0.0)
 
 	var near := _nearest_interactable()
 	if not near.is_empty():
 		_hud_lbl.text = "[E / Click] %s" % str(near["label"])
+		if _crosshair_lbl:
+			_crosshair_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.65))
 	else:
-		_hud_lbl.text = "SMALL FLAT (LOOP HUB) | WASD: Move | Mouse: Look | E/Click: Interact | Front Door: Leave"
+		_hud_lbl.text = "SMALL FLAT (HOME HUB) | WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Bksp: Exit"
+		if _crosshair_lbl:
+			_crosshair_lbl.add_theme_color_override("font_color", Color(0.85, 0.90, 0.88, 0.65))

@@ -98,13 +98,11 @@ script = ExtResource("8_hitfx")
 
 [node name="Tablet3DContainer" type="SubViewportContainer" parent="ViewportFrame/GameContainer"]
 layout_mode = 1
-anchors_preset = -1
-anchor_left = 0.14
-anchor_top = 0.52
-anchor_right = 0.86
-anchor_bottom = 1.02
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 grow_horizontal = 2
-grow_vertical = 0
+grow_vertical = 2
 mouse_filter = 2
 stretch = true
 

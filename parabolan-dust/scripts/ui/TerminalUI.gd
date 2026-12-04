@@ -96,6 +96,10 @@ func _ready() -> void:
 	_cmd_history = Settings.cmd_history.duplicate()
 	Settings.aspect_changed.connect(_on_aspect_changed)
 	call_deferred("_enter_os_select")
+	call_deferred("_preload_flat_hub")
+
+func _preload_flat_hub() -> void:
+	_ensure_flat_hub_overlay()
 
 func _process(delta: float) -> void:
 	_cursor_timer += delta
@@ -1017,36 +1021,18 @@ func _play_room_transition_tablet(dest_label: String, on_midpoint: Callable) -> 
 		if on_midpoint.is_valid():
 			on_midpoint.call()
 		return
-	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
 	var tab := get_tree().root.find_child("Tablet3D", true, false)
-	var tgt_l := 0.22 if Settings.aspect_mode == "16:9" else 0.14
-	var tgt_t := 0.50 if Settings.aspect_mode == "16:9" else 0.52
-	var tgt_r := 0.78 if Settings.aspect_mode == "16:9" else 0.86
-	var tgt_b := 1.02
-
 	_append_log("[color=yellow]>> MOVING TO %s...[/color]" % dest_label)
 	if tab and tab.has_method("play_fnaf_raise"):
-		tab.play_fnaf_raise(0.22)
+		tab.play_fnaf_raise(0.28)
 	var tw := create_tween()
-	if cont:
-		tw.set_parallel(true)
-		tw.tween_property(cont, "anchor_left", 0.04, 0.22)
-		tw.tween_property(cont, "anchor_top", 0.06, 0.22)
-		tw.tween_property(cont, "anchor_right", 0.96, 0.22)
-		tw.tween_property(cont, "anchor_bottom", 0.96, 0.22)
-	tw.chain().tween_interval(0.42)
-	tw.chain().tween_callback(func() -> void:
+	tw.tween_interval(0.46)
+	tw.tween_callback(func() -> void:
 		if on_midpoint.is_valid():
 			on_midpoint.call()
 		if tab and tab.has_method("play_fnaf_lower"):
-			tab.play_fnaf_lower(0.24)
+			tab.play_fnaf_lower(0.30)
 	)
-	if cont:
-		tw.set_parallel(true)
-		tw.tween_property(cont, "anchor_left", tgt_l, 0.24)
-		tw.tween_property(cont, "anchor_top", tgt_t, 0.24)
-		tw.tween_property(cont, "anchor_right", tgt_r, 0.24)
-		tw.tween_property(cont, "anchor_bottom", tgt_b, 0.24)
 
 
 func _append_log(bbcode: String) -> void:
@@ -1303,16 +1289,14 @@ func _get_fullscreen_vp_size() -> Vector2i:
 func _apply_tablet_container_anchors(cont: Control) -> void:
 	if cont == null:
 		return
-	if Settings.aspect_mode == "16:9":
-		cont.anchor_left = 0.22
-		cont.anchor_top = 0.50
-		cont.anchor_right = 0.78
-		cont.anchor_bottom = 1.02
-	else:
-		cont.anchor_left = 0.14
-		cont.anchor_top = 0.52
-		cont.anchor_right = 0.86
-		cont.anchor_bottom = 1.02
+	cont.anchor_left = 0.0
+	cont.anchor_top = 0.0
+	cont.anchor_right = 1.0
+	cont.anchor_bottom = 1.0
+	cont.offset_left = 0.0
+	cont.offset_top = 0.0
+	cont.offset_right = 0.0
+	cont.offset_bottom = 0.0
 
 
 func _get_overlay_docked_anchors() -> Array[float]:
@@ -1391,32 +1375,18 @@ func _set_tablet_fullscreen(up: bool, instant: bool = false, lower_duration: flo
 			_apply_tablet_container_anchors(cont)
 			overlay.visible = false
 			return
-		# Seamless black-screen -> 3D tablet transition:
-		# Start Tablet3DContainer full-rect so the 3D tablet lowers from center without clipping,
-		# while crossfading the flat overlay out into the live 3D tablet.
-		var tgt_l := 0.22 if Settings.aspect_mode == "16:9" else 0.14
-		var tgt_t := 0.50 if Settings.aspect_mode == "16:9" else 0.52
-		var tgt_r := 0.78 if Settings.aspect_mode == "16:9" else 0.86
-		var tgt_b := 1.02
-		if cont:
-			cont.anchor_left = 0.0
-			cont.anchor_top = 0.0
-			cont.anchor_right = 1.0
-			cont.anchor_bottom = 1.0
+		# Pure-3D fullscreen -> docked lowering: Tablet3DContainer stays full-rect with zero stretching,
+		# while the flat intro overlay crossfades cleanly into the 3D tablet.
+		_apply_tablet_container_anchors(cont)
 		var tab := get_tree().root.find_child("Tablet3D", true, false)
-		var lower_dur := maxf(lower_duration, 1.6)
+		var lower_dur := clampf(lower_duration, 0.9, 1.8)
 		if tab and tab.has_method("play_lower_from_fullscreen"):
 			tab.play_lower_from_fullscreen(lower_dur)
 		overlay.visible = true
 		overlay.modulate.a = 1.0
-		var fade_dur := minf(0.65, lower_dur * 0.25)
+		var fade_dur := minf(0.45, lower_dur * 0.30)
 		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 		_fullscreen_tween = tw
-		if cont:
-			tw.tween_property(cont, "anchor_left", tgt_l, lower_dur)
-			tw.tween_property(cont, "anchor_top", tgt_t, lower_dur)
-			tw.tween_property(cont, "anchor_right", tgt_r, lower_dur)
-			tw.tween_property(cont, "anchor_bottom", tgt_b, lower_dur)
 		tw.tween_property(overlay, "modulate:a", 0.0, fade_dur)
 		if smat:
 			tw.tween_method(func(v: float) -> void: smat.set_shader_parameter("crt_strength", v), 1.0, 0.0, fade_dur)

@@ -19,7 +19,7 @@ var _status_line: String = "Tablet stolen! Draw a letter on the pad, click ADD C
 var _btn_rects: Dictionary = {}
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_font = load("res://assets/fonts/consolab.ttf") as Font
@@ -36,6 +36,14 @@ func _get_rs() -> Node:
 func _set_tablet_visible(v: bool) -> void:
 	if not is_inside_tree():
 		return
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null:
+		if v and tab.has_method("play_bring_back"):
+			tab.play_bring_back(0.32)
+			return
+		elif not v and tab.has_method("play_put_away"):
+			tab.play_put_away(0.30)
+			return
 	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
 	if tab_cont:
 		tab_cont.visible = v

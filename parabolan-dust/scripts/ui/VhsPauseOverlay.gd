@@ -4,6 +4,7 @@ extends Control
 ## Freezes the SceneTree and AudioManager music while animating VHS static + blinking PAUSE OSD.
 
 var _is_paused: bool = false
+var _restore_captured_mouse: bool = false
 var _time_sec: float = 0.0
 var _static_rect: ColorRect = null
 var _static_mat: ShaderMaterial = null
@@ -123,6 +124,9 @@ func set_paused(paused_state: bool) -> void:
 	if AudioManager != null and AudioManager.has_method("set_music_paused"):
 		AudioManager.set_music_paused(_is_paused)
 	if _is_paused:
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			_restore_captured_mouse = true
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_time_sec = 0.0
 		if _pause_lbl:
 			_pause_lbl.visible = true
@@ -142,6 +146,9 @@ func set_paused(paused_state: bool) -> void:
 				_pause_hum_player.volume_db = linear_to_db(0.22)
 				_pause_hum_player.play()
 	else:
+		if _restore_captured_mouse:
+			_restore_captured_mouse = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		if _pause_sfx_player and _pause_sfx_player.playing:
 			_pause_sfx_player.stop()
 		if _pause_hum_player and _pause_hum_player.playing:

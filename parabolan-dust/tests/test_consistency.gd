@@ -9,12 +9,17 @@ const GameplayLoop = preload("res://scripts/systems/GameplayLoop.gd")
 const WorldFilesystem = preload("res://scripts/systems/WorldFilesystem.gd")
 const MiniCodeInterpreter = preload("res://scripts/systems/MiniCodeInterpreter.gd")
 const FnfRhythmBattleScript = preload("res://scripts/ui/FnfRhythmBattle.gd")
+const FlatHub3DScript = preload("res://scripts/rooms/FlatHub3D.gd")
 
-## Headless Consistency Check Suite (CHK-CODE-01..06) for Parabolan Dust.
+## Headless Consistency Check Suite (CHK-CODE-01..15) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
 
+var failures: Array[String] = []
+var _flat_host: Control = null
+var _flat: Control = null
+var _done: bool = false
+
 func _init() -> void:
-	var failures: Array[String] = []
 
 	# CHK-CODE-01: Non-space character counter & over-limit block
 	var c1 := CommandParser.count_non_space("attack r | heal")
@@ -225,10 +230,38 @@ func _init() -> void:
 	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/audio/sfx/onvergeofdeath.ogg")):
 		failures.append("CHK-CODE-14 failed: onvergeofdeath.ogg missing from assets/audio/sfx/")
 
+func _initialize() -> void:
+	_flat_host = Control.new()
+	_flat_host.size = Vector2(1024, 768)
+	root.add_child(_flat_host)
+	_flat = FlatHub3DScript.new()
+	_flat_host.add_child(_flat)
+	_flat.enter_flat()
+
+func _process(_delta: float) -> bool:
+	if _done:
+		return true
+	_done = true
+	# CHK-CODE-15: FlatHub3D full-rect sizing, 3D world/camera, and walking movement
+	if _flat.size.x <= 100.0 or _flat.size.y <= 100.0:
+		failures.append("CHK-CODE-15 failed: FlatHub3D size stayed collapsed (%s)" % str(_flat.size))
+	if _flat._vp_cont == null or _flat._vp_cont.size.x <= 100.0 or _flat._vp_cont.size.y <= 100.0:
+		failures.append("CHK-CODE-15 failed: FlatHub3D SubViewportContainer size stayed collapsed (%s)" % str(_flat._vp_cont.size if _flat._vp_cont else Vector2.ZERO))
+	if _flat._vp == null or _flat._vp.world_3d == null or _flat._cam == null or not _flat._cam.current:
+		failures.append("CHK-CODE-15 failed: FlatHub3D World3D or active Camera3D not initialized")
+	var start_z: float = _flat._player.position.z if _flat._player else 0.0
+	var moved_ok: bool = _flat.step_movement(Vector2(0.0, 1.0), 0.5)
+	var end_z: float = _flat._player.position.z if _flat._player else 0.0
+	if not moved_ok or (start_z - end_z) < 0.5:
+		failures.append("CHK-CODE-15 failed: FlatHub3D walking did not move forward in -Z (start_z=%.3f end_z=%.3f)" % [start_z, end_z])
+	_flat.exit_flat()
+	_flat_host.free()
+
 	if failures.is_empty():
-		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..14)")
+		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..15)")
 		quit(0)
 	else:
 		for f in failures:
 			push_error(f)
 		quit(1)
+	return true

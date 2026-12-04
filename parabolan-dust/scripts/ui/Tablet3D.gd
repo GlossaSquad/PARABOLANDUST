@@ -20,23 +20,24 @@ var _is_flipped: bool = false
 var _alt_down: bool = false
 var _alt_chord_used: bool = false
 var _base_z: float = 0.0
-var _base_rot_x: float = 0.0
+var _base_y: float = -0.44
+var _base_rot_x: float = -14.0
 var _zoom_offset: float = 0.0
-var _lower_progress: float = 0.0
-var _lower_tween: Tween = null
+var _pose_t: float = 0.0 # -1.0 = stowed off bottom, 0.0 = docked, +1.0 = raised fullscreen
+var _pose_tween: Tween = null
 var _back_canvas: Control = null
 var _scratching_back: bool = false
 
 const ZOOM_MIN: float = -0.24
 const ZOOM_MAX: float = 0.18
 const ZOOM_STEP: float = 0.06
-const FNAF_STEPS: float = 7.0 # Discrete flip frames for snappy FNAF-style raise/lower
 
 func _ready() -> void:
 	set_process_input(true)
 	if tablet_pivot:
-		_base_z = tablet_pivot.position.z
-		_base_rot_x = tablet_pivot.rotation_degrees.x
+		_base_y = -0.44
+		_base_z = 0.0
+		_base_rot_x = -14.0
 	if casing_mesh:
 		var c_mat := casing_mesh.get_surface_override_material(0) as StandardMaterial3D
 		if c_mat:
@@ -137,6 +138,31 @@ func toggle_flip() -> void:
 		am.play_sfx("tablet_flip")
 	_refresh_tablet_back()
 
+func is_stowed() -> bool:
+	return _pose_t < -0.5
+
+func is_mouse_over_tablet() -> bool:
+	if is_stowed() or tablet_cam == null or tablet_pivot == null:
+		return false
+	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control if is_inside_tree() else null
+	if cont == null or not cont.visible:
+		return false
+	var local_mouse := _get_tablet_vp_mouse_pos()
+	if local_mouse.x < 0.0:
+		return false
+	var ray_orig := tablet_cam.project_ray_origin(local_mouse)
+	var ray_dir := tablet_cam.project_ray_normal(local_mouse)
+	var inv := tablet_pivot.global_transform.affine_inverse()
+	var lo := inv * ray_orig
+	var ld := (inv.basis * ray_dir).normalized()
+	if absf(ld.z) < 0.0001:
+		return false
+	var t := -lo.z / ld.z
+	if t <= 0.0:
+		return false
+	var hit := lo + ld * t
+	return absf(hit.x) <= 0.88 and absf(hit.y) <= 0.50
+
 func _process(delta: float) -> void:
 	_time += delta
 	if not tablet_pivot:
@@ -144,40 +170,66 @@ func _process(delta: float) -> void:
 	var vp_size := get_viewport().get_visible_rect().size
 	var norm_x := clampf(get_viewport().get_mouse_position().x / maxf(vp_size.x, 1.0), 0.0, 1.0)
 	var base_yaw := 180.0 if _is_flipped else 0.0
-	var p := _lower_progress
-	var tilt := lerpf(4.0, -4.0, norm_x) * (1.0 - p)
+	var p := _pose_t
+	var sway_scale := clampf(1.0 - absf(p), 0.0, 1.0)
+	var tilt := lerpf(3.5, -3.5, norm_x) * sway_scale
 	tablet_pivot.rotation_degrees.y = base_yaw + tilt
-	# Smooth 60fps hinged lowering arc (no choppy quantization)
-	var swing_kick := sin(p * PI) * 10.0
-	tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, -4.0, p) + swing_kick
-	var rest_y := sin(_time * 1.8) * 0.008 + _zoom_offset * 0.04
-	tablet_pivot.position.y = lerpf(rest_y, 0.22, p) - sin(p * PI) * 0.03
-	tablet_pivot.position.z = lerpf(_base_z + _zoom_offset, _base_z + 0.34, p)
+	var idle_bob := sin(_time * 1.7) * 0.007 * sway_scale
+	var docked_y := _base_y + idle_bob + _zoom_offset * 0.05
+	var docked_z := _base_z + _zoom_offset
+	if p >= 0.0:
+		# Docked (0.0) -> Raised fullscreen (+1.0), pure 3D smooth arc (no container stretch)
+		tablet_pivot.position.y = lerpf(docked_y, 0.0, p)
+		tablet_pivot.position.z = lerpf(docked_z, 1.02, p)
+		tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, 0.0, p)
+	else:
+		# Docked (0.0) -> Stowed cleanly below screen (-1.0)
+		var s := -p
+		tablet_pivot.position.y = lerpf(docked_y, -1.68, s)
+		tablet_pivot.position.z = lerpf(docked_z, -0.18, s)
+		tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, -62.0, s)
 
-func play_fnaf_raise(duration: float = 0.24) -> void:
-	if _lower_tween and _lower_tween.is_valid():
-		_lower_tween.kill()
-	_lower_tween = create_tween().set_trans(Tween.TRANS_LINEAR)
-	_lower_tween.tween_property(self, "_lower_progress", 1.0, duration)
+func _tween_pose(target_t: float, duration: float, trans: Tween.TransitionType, ease_t: Tween.EaseType, on_done: Callable = Callable()) -> void:
+	if _pose_tween and _pose_tween.is_valid():
+		_pose_tween.kill()
+	if duration <= 0.001 or not is_inside_tree():
+		_pose_t = target_t
+		if on_done.is_valid():
+			on_done.call()
+		return
+	_pose_tween = create_tween().set_trans(trans).set_ease(ease_t)
+	_pose_tween.tween_property(self, "_pose_t", target_t, duration)
+	if on_done.is_valid():
+		_pose_tween.tween_callback(on_done)
+
+func play_fnaf_raise(duration: float = 0.28) -> void:
+	_tween_pose(0.72, duration, Tween.TRANS_CUBIC, Tween.EASE_OUT)
 	var am := get_node_or_null("/root/AudioManager")
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 
-func play_fnaf_lower(duration: float = 0.26) -> void:
-	if _lower_tween and _lower_tween.is_valid():
-		_lower_tween.kill()
-	_lower_tween = create_tween().set_trans(Tween.TRANS_LINEAR)
-	_lower_tween.tween_property(self, "_lower_progress", 0.0, duration)
+func play_fnaf_lower(duration: float = 0.30) -> void:
+	_tween_pose(0.0, duration, Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
 	var am := get_node_or_null("/root/AudioManager")
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 
-func play_lower_from_fullscreen(duration: float = 2.6) -> void:
-	if _lower_tween and _lower_tween.is_valid():
-		_lower_tween.kill()
-	_lower_progress = 1.0
-	_lower_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	_lower_tween.tween_property(self, "_lower_progress", 0.0, maxf(duration, 0.4))
+func play_lower_from_fullscreen(duration: float = 1.45) -> void:
+	_pose_t = 1.0
+	_tween_pose(0.0, maxf(duration, 0.35), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
+
+func play_put_away(duration: float = 0.32, on_done: Callable = Callable()) -> void:
+	_is_flipped = false
+	_tween_pose(-1.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_IN, on_done)
+	var am := get_node_or_null("/root/AudioManager")
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("tablet_flip")
+
+func play_bring_back(duration: float = 0.34, on_done: Callable = Callable()) -> void:
+	_tween_pose(0.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_OUT, on_done)
+	var am := get_node_or_null("/root/AudioManager")
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("tablet_flip")
 
 func adjust_zoom(delta: float) -> void:
 	_zoom_offset = clampf(_zoom_offset + delta, ZOOM_MIN, ZOOM_MAX)
@@ -202,6 +254,8 @@ func _is_startup_active() -> bool:
 	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
 
 func _input(event: InputEvent) -> void:
+	if is_stowed():
+		return
 	var in_startup := _is_startup_active()
 	if event is InputEventKey:
 		var k := event as InputEventKey
