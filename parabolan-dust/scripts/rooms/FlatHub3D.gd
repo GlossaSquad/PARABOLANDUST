@@ -115,15 +115,27 @@ func _build_flat_scene() -> void:
 	env_node.environment = env
 	_world_root.add_child(env_node)
 
-	# 1. Warm aged tungsten living-room ceiling lamp (unshadowed to avoid 6-pass Omni cubemap cost on weak PCs)
-	var main_lamp := OmniLight3D.new()
-	main_lamp.position = Vector3(0.35, 2.52, 0.35)
-	main_lamp.light_color = Color(1.0, 0.80, 0.56)
-	main_lamp.light_energy = 1.55
-	main_lamp.omni_range = 9.5
-	main_lamp.omni_attenuation = 1.35
-	main_lamp.shadow_enabled = false
-	_world_root.add_child(main_lamp)
+	# 1. Warm aged tungsten living-room ceiling lamp: shadow-casting downward SpotLight3D (1 pass) + soft bounce fill
+	var main_spot := SpotLight3D.new()
+	main_spot.position = Vector3(0.35, 2.52, 0.35)
+	main_spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	main_spot.light_color = Color(1.0, 0.82, 0.58)
+	main_spot.light_energy = 3.2
+	main_spot.spot_range = 7.5
+	main_spot.spot_angle = 82.0
+	main_spot.spot_attenuation = 1.15
+	main_spot.shadow_enabled = true
+	main_spot.shadow_bias = 0.04
+	_world_root.add_child(main_spot)
+
+	var main_bounce := OmniLight3D.new()
+	main_bounce.position = Vector3(0.35, 2.20, 0.35)
+	main_bounce.light_color = Color(1.0, 0.80, 0.56)
+	main_bounce.light_energy = 0.48
+	main_bounce.omni_range = 8.5
+	main_bounce.omni_attenuation = 1.45
+	main_bounce.shadow_enabled = false
+	_world_root.add_child(main_bounce)
 
 	# 2. Cool eerie kitchenette fluorescent overhead (unshadowed for high FPS)
 	_kitchen_spot = SpotLight3D.new()
@@ -265,16 +277,28 @@ func _build_detailed_front_door(pos: Vector3) -> void:
 func _build_liminal_window(pos: Vector3) -> void:
 	var frame_col := Color(0.20, 0.16, 0.13)
 	var sill_col := Color(0.30, 0.25, 0.20)
+	var drape_col := Color(0.22, 0.24, 0.28)
+	var rod_col := Color(0.14, 0.13, 0.12)
 	# Outer frame surround + deep wooden window sill
-	_add_visual_box(pos + Vector3(0.0, 0.66, 0.03), Vector3(1.66, 0.10, 0.12), frame_col, 0.78)
-	_add_visual_box(pos + Vector3(-0.78, 0.0, 0.03), Vector3(0.10, 1.32, 0.12), frame_col, 0.78)
-	_add_visual_box(pos + Vector3(0.78, 0.0, 0.03), Vector3(0.10, 1.32, 0.12), frame_col, 0.78)
-	_add_visual_box(pos + Vector3(0.0, -0.66, 0.14), Vector3(1.72, 0.08, 0.34), sill_col, 0.76)
-	_add_xz_collider(Vector3(pos.x, 0.0, pos.z + 0.14), Vector2(1.72, 0.38))
-	# Foggy midnight glass backing + mullions (crossbars) so it looks like a real apartment window
-	_add_emissive_box(pos + Vector3(0.0, 0.0, 0.01), Vector3(1.46, 1.22, 0.02), Color(0.06, 0.09, 0.16), Color(0.14, 0.23, 0.40), 0.65)
-	_add_visual_box(pos + Vector3(0.0, 0.0, 0.04), Vector3(0.055, 1.22, 0.05), frame_col, 0.78)
-	_add_visual_box(pos + Vector3(0.0, 0.16, 0.04), Vector3(1.46, 0.045, 0.05), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.0, 0.66, 0.04), Vector3(1.68, 0.10, 0.14), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(-0.79, 0.0, 0.04), Vector3(0.10, 1.32, 0.14), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.79, 0.0, 0.04), Vector3(0.10, 1.32, 0.14), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.0, -0.66, 0.14), Vector3(1.74, 0.08, 0.34), sill_col, 0.76)
+	_add_xz_collider(Vector3(pos.x, 0.0, pos.z + 0.14), Vector2(1.74, 0.38))
+	# Deep night sky backdrop + distant apartment block silhouettes & warm lit windows (no flat glowing blue slab)
+	_add_emissive_box(pos + Vector3(0.0, 0.0, -0.02), Vector3(1.48, 1.24, 0.02), Color(0.02, 0.03, 0.06), Color(0.05, 0.08, 0.15), 0.55)
+	_add_visual_box(pos + Vector3(-0.42, -0.22, -0.005), Vector3(0.46, 0.78, 0.015), Color(0.03, 0.035, 0.05), 0.95)
+	_add_visual_box(pos + Vector3(0.34, -0.14, -0.005), Vector3(0.56, 0.94, 0.015), Color(0.025, 0.03, 0.045), 0.95)
+	_add_emissive_box(pos + Vector3(-0.48, -0.06, 0.005), Vector3(0.08, 0.10, 0.01), Color(0.9, 0.75, 0.4), Color(1.0, 0.82, 0.45), 1.4)
+	_add_emissive_box(pos + Vector3(0.28, 0.08, 0.005), Vector3(0.09, 0.11, 0.01), Color(0.75, 0.85, 0.95), Color(0.65, 0.82, 1.0), 1.1)
+	_add_emissive_box(pos + Vector3(0.46, -0.24, 0.005), Vector3(0.08, 0.10, 0.01), Color(0.9, 0.70, 0.35), Color(1.0, 0.76, 0.38), 1.3)
+	# Wooden cross-mullions
+	_add_visual_box(pos + Vector3(0.0, 0.0, 0.045), Vector3(0.055, 1.22, 0.05), frame_col, 0.78)
+	_add_visual_box(pos + Vector3(0.0, 0.16, 0.045), Vector3(1.48, 0.045, 0.05), frame_col, 0.78)
+	# Curtain rod + side drapes
+	_add_visual_box(pos + Vector3(0.0, 0.80, 0.13), Vector3(2.04, 0.035, 0.035), rod_col, 0.45, 0.70)
+	_add_visual_box(pos + Vector3(-0.88, -0.04, 0.13), Vector3(0.24, 1.64, 0.07), drape_col, 0.95)
+	_add_visual_box(pos + Vector3(0.88, -0.04, 0.13), Vector3(0.24, 1.64, 0.07), drape_col, 0.95)
 
 func _build_detailed_retro_fridge(pos: Vector3) -> void:
 	# Multi-part realistic aged enamel refrigerator (auto-replaced if flat/fridge.glb is added later)
@@ -453,7 +477,16 @@ func _strip_embedded_physics(node: Node, cast_shadows: bool = true) -> void:
 			ch.queue_free()
 			continue
 		if ch is MeshInstance3D:
-			(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var mi := ch as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mi.mesh:
+				for s_idx in range(mi.mesh.get_surface_count()):
+					var src_mat := mi.get_active_material(s_idx)
+					if src_mat is BaseMaterial3D:
+						var dup := src_mat.duplicate() as BaseMaterial3D
+						dup.roughness = clampf(dup.roughness, 0.52, 0.94)
+						dup.albedo_color = dup.albedo_color.lerp(Color(0.84, 0.80, 0.74), 0.14)
+						mi.set_surface_override_material(s_idx, dup)
 		_strip_embedded_physics(ch, cast_shadows)
 
 func _compute_local_aabb(root: Node3D) -> AABB:
@@ -608,8 +641,14 @@ func enter_flat() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	var rs := _get_rs()
 	var loop_n := int(rs.loop_count) if rs else 1
+	var outcome := str(rs.last_loop_outcome) if rs else "first_boot"
 	if _msg_lbl != null:
-		_msg_lbl.text = "Welcome home (Loop #%d). WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Front Door: Next Loop." % loop_n
+		if outcome == "final_boss_victory":
+			_msg_lbl.text = "DEMO COMPLETE! You cleared the Final Boss (Loop #%d). Check the laptop or step out the Front Door for Loop #%d!" % [loop_n, loop_n + 1]
+		elif loop_n >= 2:
+			_msg_lbl.text = "Welcome back home (Loop #%d — the apartment remembers you). Check the Table Laptop for a new memory log." % loop_n
+		else:
+			_msg_lbl.text = "Welcome home (Loop #%d). WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Front Door: Next Loop." % loop_n
 	var am := _get_am()
 	if am and am.has_method("play_music"):
 		am.play_music("flat_ambient", 0.5, true)
@@ -658,12 +697,16 @@ func _interact_with(it: Dictionary) -> void:
 		if am: am.play_sfx("info_attained", 0.04)
 		var outcome := str(rs.last_loop_outcome) if rs else "first_boot"
 		var loop_n := int(rs.loop_count) if rs else 1
-		if outcome == "defeat":
-			_msg_lbl.text = "[PHONE - EMMA]: 'You collapsed again in Loop #%d... please stay home.'  |  [ARP]: 'Don't listen. We're close to the dust.'" % loop_n
+		if outcome == "final_boss_victory":
+			_msg_lbl.text = "[LAPTOP - DEMO COMPLETE | LOOP #%d]: 'Signal stabilized. Thanks for playing Parabolan Dust! Step out the Front Door for Loop #%d.' " % [loop_n, loop_n + 1]
+		elif outcome == "defeat":
+			_msg_lbl.text = "[LAPTOP - EMMA | LOOP #%d]: 'You collapsed in the halls... please stay home.'  |  [ARP]: 'Your tablet still holds the dust. Try again.'" % loop_n
+		elif loop_n >= 2:
+			_msg_lbl.text = "[LAPTOP - MEMORY LOG #%d]: 'Deja vu detected. The Door Boss & Win95 kernel remember your keystrokes. Prep at Fridge/Plant/Charger.'" % loop_n
 		elif outcome == "victory":
-			_msg_lbl.text = "[PHONE - MEOWBERT]: 'Nice clear on Loop #%d! The halls remember you.'" % loop_n
+			_msg_lbl.text = "[LAPTOP - MEOWBERT]: 'Nice clear on Loop #%d! The halls remember you.'" % loop_n
 		else:
-			_msg_lbl.text = "[PHONE - ARP]: 'Check the fridge, plant & charger before going out. The front door is unlocked.'"
+			_msg_lbl.text = "[LAPTOP - ARP]: 'Check the fridge, plant & charger before going out. The front door is unlocked.'"
 		return
 
 	if _done_tasks.has(id):

@@ -7,6 +7,8 @@ extends Node3D
 ## - Drives low-memory pixelation shader intensity based on room memory_load
 
 const PROPS_DIR := "res://assets/models/props/"
+const ENEMIES_DIR := "res://assets/models/enemies/"
+const ENEMY_TEX_DIR := "res://assets/textures/enemies/"
 const WALL_DECALS_DIR := "res://assets/decals/walls/"
 const DOORS_DIR := "res://assets/doors/"
 const PNGS_DIR := "res://assets/pngs/"
@@ -17,6 +19,7 @@ const ItemPool = preload("res://scripts/rooms/slot_system/ItemPool.gd")
 const RoomSlotFiller = preload("res://scripts/rooms/slot_system/RoomSlotFiller.gd")
 const EnemySlotSolver = preload("res://scripts/rooms/slot_system/EnemySlotSolver.gd")
 const RoomValidator = preload("res://scripts/rooms/slot_system/RoomValidator.gd")
+const RoomBillboard2D = preload("res://scripts/rooms/RoomBillboard2D.gd")
 
 const DOOR_PNG_MAP: Dictionary = {
 	"office_wood": "pngfind.com-wooden-door-png-5930671.png",
@@ -52,8 +55,23 @@ var _base_key_light_pos: Vector3 = Vector3.ZERO
 var _base_key_light_rot: Vector3 = Vector3.ZERO
 var _base_key_light_energy: float = 1.0
 var _light_captured: bool = false
-var _room_fog_density: float = 0.0
+var _room_fog_density: float = 0.04
 var _room_blur: float = 0.0
+var _arch_root: Node3D = null
+var _hanging_lamp: Node3D = null
+var _sconce_lights: Array[OmniLight3D] = []
+var _room_grade_tint: Color = Color(0.85, 0.84, 0.80)
+var _enemy_root: Node3D = null
+var _enemy_mesh_pivot: Node3D = null
+var _enemy_base_y: float = 0.0
+var _enemy_hover: bool = false
+var _enemy_time: float = 0.0
+var _enemy_hit_flash: float = 0.0
+var _enemy_mat: StandardMaterial3D = null
+var _enemy_base_emit: float = 2.0
+var _meow_obj: RoomBillboard2D = null
+var _meow_paw_obj: RoomBillboard2D = null
+var _world_2d_root: Node3D = null
 var debug_draw_slots: bool = false
 @export_range(0.1, 1.0, 0.05) var wall_density: float = 0.75
 @export_range(0.1, 1.0, 0.05) var floor_density: float = 0.65
@@ -73,6 +91,152 @@ const HEAD_TURN_DAMPING: float = 2.2
 
 func _ready() -> void:
 	_ensure_slot_viz()
+	_ensure_arch_root()
+	_build_room_architecture({})
+
+func _ensure_arch_root() -> void:
+	if _arch_root == null:
+		_arch_root = Node3D.new()
+		_arch_root.name = "ArchRoot"
+		add_child(_arch_root)
+
+func _add_arch_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, cast_shadow: bool = true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+func _build_room_architecture(spec: Dictionary) -> void:
+	_ensure_arch_root()
+	for ch in _arch_root.get_children():
+		ch.queue_free()
+	_hanging_lamp = null
+	_sconce_lights.clear()
+
+	var theme_id := str(spec.get("theme", spec.get("theme_id", "office"))).to_lower()
+	var wall_col: Color = spec.get("wall_color", Color(0.55, 0.54, 0.50))
+	var light_col: Color = spec.get("light_color", Color(1.0, 0.92, 0.78))
+	var trim_col := wall_col.darkened(0.45)
+	var beam_col := wall_col.darkened(0.55)
+	var ceil_col := wall_col.darkened(0.32)
+
+	var ceil_mat := _make_surface_mat(str(spec.get("wall_tex", "")), ceil_col, Vector3(4.0, 3.0, 1.0))
+	ceil_mat.roughness = 0.94
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = trim_col
+	trim_mat.roughness = 0.84
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = beam_col
+	beam_mat.roughness = 0.88
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.albedo_color = Color(0.22, 0.23, 0.25)
+	metal_mat.roughness = 0.45
+	metal_mat.metallic = 0.65
+
+	# 1. Enclosed Ceiling slab (eliminates open-top box look)
+	_add_arch_box(_arch_root, Vector3(0.0, 4.54, 0.0), Vector3(11.2, 0.12, 7.2), ceil_mat, false)
+
+	# 2. Baseboards & Crown Molding along back, left, right walls
+	_add_arch_box(_arch_root, Vector3(0.0, 0.08, -2.46), Vector3(11.0, 0.16, 0.08), trim_mat, false)
+	_add_arch_box(_arch_root, Vector3(-5.46, 0.08, 0.0), Vector3(0.08, 0.16, 7.0), trim_mat, false)
+	_add_arch_box(_arch_root, Vector3(5.46, 0.08, 0.0), Vector3(0.08, 0.16, 7.0), trim_mat, false)
+
+	_add_arch_box(_arch_root, Vector3(0.0, 4.42, -2.45), Vector3(11.0, 0.14, 0.10), trim_mat, false)
+	_add_arch_box(_arch_root, Vector3(-5.45, 4.42, 0.0), Vector3(0.10, 0.14, 7.0), trim_mat, false)
+	_add_arch_box(_arch_root, Vector3(5.45, 4.42, 0.0), Vector3(0.10, 0.14, 7.0), trim_mat, false)
+
+	# 3. Corner Pillars & Theme-Driven Silhouette Architecture
+	var pillar_w := 0.46 if (theme_id.find("bunker") >= 0 or theme_id.find("boss") >= 0) else 0.32
+	for px in [-5.36, 5.36]:
+		_add_arch_box(_arch_root, Vector3(px, 2.25, -2.36), Vector3(pillar_w, 4.5, pillar_w), beam_mat, true)
+		_add_arch_box(_arch_root, Vector3(px, 2.25, 2.8), Vector3(pillar_w, 4.5, pillar_w), beam_mat, false)
+
+	# Overhead ceiling crossbeams
+	for bz in [-1.8, 0.2, 2.2]:
+		_add_arch_box(_arch_root, Vector3(0.0, 4.34, bz), Vector3(11.0, 0.24, 0.28), beam_mat, false)
+
+	if theme_id.find("bunker") >= 0 or theme_id.find("boss") >= 0:
+		# Thick side buttresses + industrial ceiling conduit pipes
+		for rz in [-1.2, 1.0]:
+			_add_arch_box(_arch_root, Vector3(-5.32, 2.25, rz), Vector3(0.36, 4.5, 0.42), beam_mat, true)
+			_add_arch_box(_arch_root, Vector3(5.32, 2.25, rz), Vector3(0.36, 4.5, 0.42), beam_mat, true)
+		_add_arch_box(_arch_root, Vector3(-2.6, 4.18, 0.0), Vector3(0.10, 0.10, 7.0), metal_mat, false)
+		_add_arch_box(_arch_root, Vector3(2.6, 4.18, 0.0), Vector3(0.10, 0.10, 7.0), metal_mat, false)
+	elif theme_id.find("corridor") >= 0:
+		# Rhythmic archway ribs framing the depth perspective
+		for rz in [-1.4, 0.4, 2.0]:
+			_add_arch_box(_arch_root, Vector3(-5.34, 2.25, rz), Vector3(0.30, 4.5, 0.26), trim_mat, true)
+			_add_arch_box(_arch_root, Vector3(5.34, 2.25, rz), Vector3(0.30, 4.5, 0.26), trim_mat, true)
+			_add_arch_box(_arch_root, Vector3(0.0, 4.24, rz), Vector3(10.8, 0.34, 0.26), trim_mat, false)
+	else:
+		# Office / Shop wainscoting chair rail & subtle vertical wall pilasters
+		_add_arch_box(_arch_root, Vector3(0.0, 1.05, -2.47), Vector3(11.0, 0.07, 0.05), trim_mat, false)
+		_add_arch_box(_arch_root, Vector3(-5.47, 1.05, 0.0), Vector3(0.05, 0.07, 7.0), trim_mat, false)
+		_add_arch_box(_arch_root, Vector3(5.47, 1.05, 0.0), Vector3(0.05, 0.07, 7.0), trim_mat, false)
+		for wx in [-2.75, 2.75]:
+			_add_arch_box(_arch_root, Vector3(wx, 2.25, -2.44), Vector3(0.22, 4.5, 0.12), trim_mat, false)
+
+	# 4. Motivated Hanging Overhead Lamp Fixture (visual source for KeyLight)
+	_hanging_lamp = Node3D.new()
+	_hanging_lamp.name = "HangingLampFixture"
+	var lpos := _base_key_light_pos if _light_captured else (key_light.position if key_light else Vector3(0.0, 3.6, 1.2))
+	_hanging_lamp.position = Vector3(lpos.x, 4.48, lpos.z)
+	_arch_root.add_child(_hanging_lamp)
+
+	var cord_len := maxf(0.3, 4.48 - lpos.y)
+	_add_arch_box(_hanging_lamp, Vector3(0.0, -cord_len * 0.5, 0.0), Vector3(0.03, cord_len, 0.03), metal_mat, false)
+	var shade_mi := MeshInstance3D.new()
+	var shade_cyl := CylinderMesh.new()
+	shade_cyl.top_radius = 0.12
+	shade_cyl.bottom_radius = 0.36
+	shade_cyl.height = 0.22
+	shade_cyl.radial_segments = 12
+	shade_mi.mesh = shade_cyl
+	shade_mi.material_override = metal_mat
+	shade_mi.position = Vector3(0.0, -cord_len, 0.0)
+	shade_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hanging_lamp.add_child(shade_mi)
+
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = light_col
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = light_col
+	bulb_mat.emission_energy_multiplier = 2.4
+	var bulb_mi := MeshInstance3D.new()
+	var bulb_sph := SphereMesh.new()
+	bulb_sph.radius = 0.09
+	bulb_sph.height = 0.18
+	bulb_mi.mesh = bulb_sph
+	bulb_mi.material_override = bulb_mat
+	bulb_mi.position = Vector3(0.0, -cord_len - 0.09, 0.0)
+	bulb_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hanging_lamp.add_child(bulb_mi)
+
+	# 5. Two Localized Wall Sconce Fixtures (left & right walls) for motivated depth lighting
+	var sconce_col := light_col.lerp(Color(1.0, 0.78, 0.48), 0.35)
+	var sconce_bulb_mat := StandardMaterial3D.new()
+	sconce_bulb_mat.albedo_color = sconce_col
+	sconce_bulb_mat.emission_enabled = true
+	sconce_bulb_mat.emission = sconce_col
+	sconce_bulb_mat.emission_energy_multiplier = 1.9
+	for side_x in [-5.38, 5.38]:
+		var inward := 0.16 if side_x < 0.0 else -0.16
+		_add_arch_box(_arch_root, Vector3(side_x, 2.35, -0.75), Vector3(0.10, 0.30, 0.16), metal_mat, false)
+		_add_arch_box(_arch_root, Vector3(side_x + inward * 0.6, 2.40, -0.75), Vector3(0.10, 0.14, 0.10), sconce_bulb_mat, false)
+		var sl := OmniLight3D.new()
+		sl.position = Vector3(side_x + inward * 2.2, 2.35, -0.75)
+		sl.light_color = sconce_col
+		sl.light_energy = 1.15
+		sl.omni_range = 5.2
+		sl.omni_attenuation = 1.4
+		sl.shadow_enabled = false
+		_arch_root.add_child(sl)
+		_sconce_lights.append(sl)
 
 func _ensure_slot_viz() -> void:
 	if _slot_viz == null:
@@ -159,6 +323,7 @@ func generate_slot_room(seed_val: int = -1, theme_spec: Dictionary = {}) -> Dict
 	_last_all_slots = all_slots
 
 	# Spawn doors, decals, and placed 3D models into props_root
+	clear_2d_objects()
 	if props_root != null:
 		for ch in props_root.get_children():
 			ch.queue_free()
@@ -221,6 +386,7 @@ func _apply_room_atmosphere(spec: Dictionary) -> void:
 			w.material_override = wall_mat
 	var light_col: Color = spec.get("light_color", Color.WHITE)
 	var amb_col: Color = spec.get("ambient_color", Color(0.08, 0.08, 0.08))
+	_room_grade_tint = spec.get("wall_color", Color(0.85, 0.84, 0.80)).lerp(light_col, 0.35)
 	_oscillate_light = bool(spec.get("oscillate_light", false))
 	_light_time = 0.0
 	if key_light:
@@ -237,9 +403,10 @@ func _apply_room_atmosphere(spec: Dictionary) -> void:
 		fill_light.light_color = light_col.lerp(Color.WHITE, 0.35)
 	if world_env and world_env.environment:
 		world_env.environment.ambient_light_color = amb_col
-		_room_fog_density = float(spec.get("fog_density", 0.0))
+		_room_fog_density = maxf(float(spec.get("fog_density", 0.0)), 0.038)
 		world_env.environment.fog_light_color = amb_col.lerp(light_col, 0.25)
 	_room_blur = float(spec.get("random_blur", 0.0))
+	_build_room_architecture(spec)
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as CanvasItem
 	if r3d_cont and r3d_cont.material is ShaderMaterial:
 		(r3d_cont.material as ShaderMaterial).set_shader_parameter("memory_load", float(spec.get("memory_load", 0.4)))
@@ -275,6 +442,22 @@ func set_camera_locked(locked: bool) -> void:
 		if cam:
 			cam.rotation_degrees = Vector3(_current_pitch, 0.0, 0.0)
 
+func play_wakeup_from_floor(duration: float = 2.2) -> void:
+	if cam == null:
+		return
+	camera_locked = true
+	cam.position = Vector3(0.0, 0.25, 4.1)
+	cam.rotation_degrees = Vector3(22.0, 0.0, 12.0)
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(cam, "position:y", 1.52, maxf(duration, 0.4))
+	tw.tween_property(cam, "rotation_degrees:x", BASE_PITCH_DEG, maxf(duration, 0.4))
+	tw.tween_property(cam, "rotation_degrees:z", 0.0, maxf(duration, 0.4))
+	tw.chain().tween_callback(func() -> void:
+		_current_yaw = 0.0
+		_current_pitch = BASE_PITCH_DEG
+		camera_locked = false
+	)
+
 func _is_mouse_over_tablet() -> bool:
 	var tab := get_tree().root.find_child("Tablet3D", true, false)
 	if tab != null and tab.has_method("is_mouse_over_tablet"):
@@ -305,6 +488,23 @@ func _process(delta: float) -> void:
 		key_light.position.x = _base_key_light_pos.x + sway * 1.15
 		key_light.rotation_degrees.z = _base_key_light_rot.z + sway * 12.0
 		key_light.light_energy = _base_key_light_energy * (0.88 + 0.12 * sin(_light_time * 7.3))
+		if _hanging_lamp != null:
+			_hanging_lamp.rotation_degrees.z = sway * 10.0
+
+	if _enemy_mesh_pivot != null and is_instance_valid(_enemy_mesh_pivot):
+		_enemy_time += delta
+		var bob := sin(_enemy_time * (2.6 if _enemy_hover else 2.0)) * (0.10 if _enemy_hover else 0.025)
+		_enemy_mesh_pivot.position.y = _enemy_base_y + bob
+		_enemy_mesh_pivot.rotation_degrees.y = sin(_enemy_time * 0.9) * 10.0
+		if _enemy_hit_flash > 0.0:
+			_enemy_hit_flash = maxf(0.0, _enemy_hit_flash - delta * 4.5)
+			_enemy_mesh_pivot.position.z = -0.35 - _enemy_hit_flash * 0.22
+			if _enemy_mat != null:
+				_enemy_mat.emission_energy_multiplier = _enemy_base_emit + _enemy_hit_flash * 5.0
+		else:
+			_enemy_mesh_pivot.position.z = -0.35
+			if _enemy_mat != null:
+				_enemy_mat.emission_energy_multiplier = _enemy_base_emit + sin(_enemy_time * 3.5) * 0.35
 
 	_update_low_hp_render_effects()
 
@@ -326,6 +526,7 @@ func apply_room_spec(spec: Dictionary) -> void:
 
 	var light_col: Color = spec.get("light_color", Color.WHITE)
 	var amb_col: Color = spec.get("ambient_color", Color(0.08, 0.08, 0.08))
+	_room_grade_tint = spec.get("wall_color", Color(0.85, 0.84, 0.80)).lerp(light_col, 0.35)
 	_oscillate_light = bool(spec.get("oscillate_light", false))
 	_light_time = 0.0
 	if key_light:
@@ -342,10 +543,11 @@ func apply_room_spec(spec: Dictionary) -> void:
 		fill_light.light_color = light_col.lerp(Color.WHITE, 0.35)
 	if world_env and world_env.environment:
 		world_env.environment.ambient_light_color = amb_col
-		_room_fog_density = float(spec.get("fog_density", 0.0))
+		_room_fog_density = maxf(float(spec.get("fog_density", 0.0)), 0.038)
 		world_env.environment.fog_light_color = amb_col.lerp(light_col, 0.25)
 
 	_room_blur = float(spec.get("random_blur", 0.0))
+	_build_room_architecture(spec)
 
 	# Update low-memory pixelation shader on Room3DContainer if present
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as CanvasItem
@@ -359,6 +561,7 @@ func apply_room_spec(spec: Dictionary) -> void:
 	else:
 		_slot_viz.clear()
 
+	clear_2d_objects()
 	if props_root == null:
 		return
 	for ch in props_root.get_children():
@@ -432,105 +635,77 @@ func _spawn_door(door: Dictionary) -> void:
 
 	var style := str(door.get("style", "office_wood"))
 	var is_locked := bool(door.get("locked", false))
-	var door_png := DOORS_DIR + style + ".png"
-	if not ResourceLoader.exists(door_png) and DOOR_PNG_MAP.has(style):
-		door_png = PNGS_DIR + str(DOOR_PNG_MAP[style])
+	var door_col: Color = door.get("color", Color(0.36, 0.25, 0.16))
+	var frame_col: Color = door.get("frame_color", Color(0.16, 0.13, 0.11))
+	var is_metal := (style == "steel_bulkhead" or style == "locked_vault" or style == "shop_shutter")
+	if style == "steel_bulkhead":
+		door_col = Color(0.28, 0.31, 0.33)
+		frame_col = Color(0.14, 0.16, 0.18)
+	elif style == "locked_vault":
+		door_col = Color(0.24, 0.22, 0.25)
+		frame_col = Color(0.12, 0.11, 0.14)
+	elif style == "glitch_door":
+		door_col = Color(0.20, 0.16, 0.28)
+		frame_col = Color(0.10, 0.08, 0.16)
 
-	if ResourceLoader.exists(door_png):
-		var dtex := load(door_png) as Texture2D
-		if dtex:
-			var qm := MeshInstance3D.new()
-			var q := QuadMesh.new()
-			q.size = Vector2(1.22, 2.25)
-			qm.mesh = q
-			var qmat := StandardMaterial3D.new()
-			qmat.albedo_texture = dtex
-			qmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			qmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			qmat.roughness = 0.85
-			qm.material_override = qmat
-			qm.position = Vector3(0.0, 1.125, 0.03)
-			root.add_child(qm)
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = frame_col
+	frame_mat.roughness = 0.78
+	frame_mat.metallic = 0.35 if is_metal else 0.05
+
+	var recess_mat := StandardMaterial3D.new()
+	recess_mat.albedo_color = Color(0.03, 0.03, 0.035)
+	recess_mat.roughness = 0.98
+
+	var leaf_mat := StandardMaterial3D.new()
+	leaf_mat.albedo_color = door_col
+	leaf_mat.roughness = 0.48 if is_metal else 0.80
+	leaf_mat.metallic = 0.55 if is_metal else 0.05
+
+	var panel_mat := StandardMaterial3D.new()
+	panel_mat.albedo_color = door_col.darkened(0.22)
+	panel_mat.roughness = 0.55 if is_metal else 0.86
+	panel_mat.metallic = 0.45 if is_metal else 0.05
+
+	# Recessed 3D architectural doorframe (jambs, header lintel, threshold, dark shadow cavity)
+	_add_arch_box(root, Vector3(-0.62, 1.15, 0.06), Vector3(0.12, 2.30, 0.20), frame_mat, true)
+	_add_arch_box(root, Vector3(0.62, 1.15, 0.06), Vector3(0.12, 2.30, 0.20), frame_mat, true)
+	_add_arch_box(root, Vector3(0.0, 2.26, 0.07), Vector3(1.38, 0.14, 0.22), frame_mat, true)
+	_add_arch_box(root, Vector3(0.0, 0.015, 0.07), Vector3(1.34, 0.03, 0.22), frame_mat, false)
+	_add_arch_box(root, Vector3(0.0, 1.10, -0.02), Vector3(1.12, 2.18, 0.04), recess_mat, false)
+
+	# Recessed 3D door leaf + paneled relief
+	_add_arch_box(root, Vector3(0.0, 1.09, 0.03), Vector3(1.06, 2.12, 0.08), leaf_mat, true)
+	_add_arch_box(root, Vector3(0.0, 1.56, 0.075), Vector3(0.72, 0.72, 0.025), panel_mat, false)
+	_add_arch_box(root, Vector3(0.0, 0.62, 0.075), Vector3(0.72, 0.68, 0.025), panel_mat, false)
+
+	# Hardware: handle / shutter bar
+	var detail_mat := StandardMaterial3D.new()
+	detail_mat.albedo_color = Color(0.78, 0.68, 0.30) if not is_locked else Color(0.78, 0.20, 0.20)
+	detail_mat.metallic = 0.82
+	detail_mat.roughness = 0.30
+	if style == "shop_shutter":
+		_add_arch_box(root, Vector3(0.0, 0.28, 0.10), Vector3(0.96, 0.06, 0.05), detail_mat, false)
 	else:
-		var door_col: Color = door.get("color", Color(0.4, 0.28, 0.18))
-		var frame_col: Color = door.get("frame_color", Color(0.18, 0.16, 0.14))
+		_add_arch_box(root, Vector3(0.38, 1.02, 0.10), Vector3(0.14, 0.05, 0.06), detail_mat, false)
 
-		# Outer doorframe
-		var frame_mat := StandardMaterial3D.new()
-		frame_mat.albedo_color = frame_col
-		frame_mat.roughness = 0.85
-		var frame_mesh := BoxMesh.new()
-		frame_mesh.size = Vector3(1.18, 2.22, 0.12)
-		var frame := MeshInstance3D.new()
-		frame.mesh = frame_mesh
-		frame.material_override = frame_mat
-		frame.position = Vector3(0.0, 1.11, 0.0)
-		root.add_child(frame)
+	# Status indicator light mounted above doorframe lintel
+	var bulb_col := Color(0.95, 0.22, 0.20) if is_locked else Color(0.28, 0.92, 0.56)
+	var ind_mat := StandardMaterial3D.new()
+	ind_mat.albedo_color = bulb_col
+	ind_mat.emission_enabled = true
+	ind_mat.emission = bulb_col
+	ind_mat.emission_energy_multiplier = 2.0
+	_add_arch_box(root, Vector3(0.0, 2.40, 0.10), Vector3(0.18, 0.06, 0.06), ind_mat, false)
 
-		# Door leaf
-		var leaf_mat := StandardMaterial3D.new()
-		leaf_mat.albedo_color = door_col
-		leaf_mat.roughness = 0.45 if style == "steel_bulkhead" or style == "locked_vault" else 0.82
-		leaf_mat.metallic = 0.55 if style == "steel_bulkhead" or style == "locked_vault" else 0.05
-		var leaf_mesh := BoxMesh.new()
-		leaf_mesh.size = Vector3(1.02, 2.08, 0.08)
-		var leaf := MeshInstance3D.new()
-		leaf.mesh = leaf_mesh
-		leaf.material_override = leaf_mat
-		leaf.position = Vector3(0.0, 1.04, 0.04)
-		root.add_child(leaf)
-
-		# Style detail: handle or shutter bar
-		var detail_mat := StandardMaterial3D.new()
-		detail_mat.albedo_color = Color(0.78, 0.72, 0.32) if not is_locked else Color(0.75, 0.18, 0.18)
-		detail_mat.metallic = 0.8
-		detail_mat.roughness = 0.35
-		var detail := MeshInstance3D.new()
-		var detail_mesh := BoxMesh.new()
-		if style == "shop_shutter":
-			detail_mesh.size = Vector3(0.96, 0.06, 0.05)
-			detail.position = Vector3(0.0, 0.25, 0.10)
-		else:
-			detail_mesh.size = Vector3(0.14, 0.05, 0.06)
-			detail.position = Vector3(0.36, 1.0, 0.10)
-		detail.mesh = detail_mesh
-		detail.material_override = detail_mat
-		root.add_child(detail)
-
-	# Locked overlay: PNG chains/planks if provided, else crossed 3D planks
+	# Locked overlay: physical 3D crossed barricade planks (no flat PNG sticker)
 	if is_locked:
-		var lock_png := DOORS_DIR + "lock_chains.png"
-		if not ResourceLoader.exists(lock_png):
-			lock_png = DOORS_DIR + "lock_planks.png"
-		if not ResourceLoader.exists(lock_png):
-			lock_png = PNGS_DIR + "pngfind.com-chain-png-592475.png"
-		if ResourceLoader.exists(lock_png):
-			var ltex := load(lock_png) as Texture2D
-			if ltex:
-				var lm := MeshInstance3D.new()
-				var lq := QuadMesh.new()
-				lq.size = Vector2(1.22, 2.25)
-				lm.mesh = lq
-				var lmat := StandardMaterial3D.new()
-				lmat.albedo_texture = ltex
-				lmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-				lmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-				lm.material_override = lmat
-				lm.position = Vector3(0.0, 1.125, 0.07)
-				root.add_child(lm)
-		else:
-			var plank_mat := StandardMaterial3D.new()
-			plank_mat.albedo_color = Color(0.28, 0.20, 0.13)
-			plank_mat.roughness = 0.92
-			for rot_z in [0.35, -0.35]:
-				var plank := MeshInstance3D.new()
-				var pm := BoxMesh.new()
-				pm.size = Vector3(1.16, 0.13, 0.04)
-				plank.mesh = pm
-				plank.material_override = plank_mat
-				plank.position = Vector3(0.0, 0.98, 0.09)
-				plank.rotation.z = rot_z
-				root.add_child(plank)
+		var plank_mat := StandardMaterial3D.new()
+		plank_mat.albedo_color = Color(0.28, 0.20, 0.13)
+		plank_mat.roughness = 0.92
+		for rot_z in [0.35, -0.35]:
+			var plank := _add_arch_box(root, Vector3(0.0, 1.02, 0.14), Vector3(1.26, 0.13, 0.045), plank_mat, true)
+			plank.rotation.z = rot_z
 
 	props_root.add_child(root)
 
@@ -575,6 +750,9 @@ func _force_pixelated_materials(node: Node) -> void:
 				if src_mat is BaseMaterial3D:
 					var dup := src_mat.duplicate() as BaseMaterial3D
 					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+					# Harmonize mixed KayKit & PolyHaven assets into one cohesive retro-liminal grade
+					dup.roughness = clampf(dup.roughness, 0.58, 0.94)
+					dup.albedo_color = dup.albedo_color.lerp(_room_grade_tint, 0.22)
 					mi.set_surface_override_material(s_idx, dup)
 	for ch in node.get_children():
 		_force_pixelated_materials(ch)
@@ -606,3 +784,256 @@ func _update_low_hp_render_effects() -> void:
 		var sm := r3d_cont.material as ShaderMaterial
 		sm.set_shader_parameter("blur_amount", clampf(_room_blur + low_hp * 0.65, 0.0, 1.0))
 		sm.set_shader_parameter("red_tint", low_hp)
+
+func _ensure_enemy_root() -> void:
+	if _enemy_root == null:
+		_enemy_root = Node3D.new()
+		_enemy_root.name = "EnemyRoot"
+		add_child(_enemy_root)
+
+func clear_enemy() -> void:
+	if _enemy_root != null:
+		for ch in _enemy_root.get_children():
+			ch.queue_free()
+	_enemy_mesh_pivot = null
+	_enemy_mat = null
+	_enemy_hit_flash = 0.0
+
+func play_enemy_hit_flash() -> void:
+	_enemy_hit_flash = 1.0
+
+func _load_enemy_tex_safe(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var t := load(res_path) as Texture2D
+		if t != null:
+			return t
+	var abs_p := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_p):
+		var img := Image.load_from_file(abs_p)
+		if img != null:
+			return ImageTexture.create_from_image(img)
+	return null
+
+func _make_enemy_pbr_mat(enemy_id: String) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = false
+	mat.uv1_triplanar_sharpness = 3.5
+	mat.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	mat.albedo_color = Color.WHITE
+	var alb := _load_enemy_tex_safe(ENEMY_TEX_DIR + enemy_id + "_albedo.png")
+	if alb != null:
+		mat.albedo_texture = alb
+	var emi := _load_enemy_tex_safe(ENEMY_TEX_DIR + enemy_id + "_emission.png")
+	if emi != null:
+		mat.emission_enabled = true
+		mat.emission = Color.WHITE
+		mat.emission_texture = emi
+		mat.emission_energy_multiplier = 2.2
+	match enemy_id:
+		"fluffy_rabbit":
+			mat.roughness = 0.92
+			mat.metallic = 0.0
+			_enemy_base_emit = 1.8
+		"static_hound":
+			mat.roughness = 0.56
+			mat.metallic = 0.36
+			_enemy_base_emit = 2.4
+		"syntax_leech":
+			mat.roughness = 0.24
+			mat.metallic = 0.18
+			_enemy_base_emit = 2.6
+		"flag_jammer":
+			mat.roughness = 0.36
+			mat.metallic = 0.72
+			_enemy_base_emit = 2.5
+		"rust_warden":
+			mat.roughness = 0.70
+			mat.metallic = 0.62
+			_enemy_base_emit = 2.6
+		"null_auditor":
+			mat.roughness = 0.34
+			mat.metallic = 0.24
+			_enemy_base_emit = 2.8
+		_:
+			mat.roughness = 0.65
+			mat.metallic = 0.20
+			_enemy_base_emit = 2.0
+	mat.emission_energy_multiplier = _enemy_base_emit
+	return mat
+
+func _enemy_rim_color(enemy_id: String) -> Color:
+	match enemy_id:
+		"fluffy_rabbit": return Color(1.0, 0.22, 0.48)
+		"static_hound": return Color(0.28, 0.88, 1.0)
+		"syntax_leech": return Color(0.38, 1.0, 0.28)
+		"flag_jammer": return Color(1.0, 0.32, 0.18)
+		"rust_warden": return Color(1.0, 0.48, 0.12)
+		"null_auditor": return Color(0.32, 0.54, 1.0)
+		_: return Color(0.95, 0.35, 0.35)
+
+func _apply_enemy_mat_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.material_override = mat
+		if mi.mesh != null:
+			for s_idx in range(mi.mesh.get_surface_count()):
+				mi.set_surface_override_material(s_idx, mat)
+	for ch in node.get_children():
+		_apply_enemy_mat_recursive(ch, mat)
+
+func _clear_furniture_near_enemy(enemy_xz: Vector2, min_radius: float = 2.15) -> void:
+	clear_2d_objects()
+	if props_root == null:
+		return
+	for ch in props_root.get_children():
+		if not (ch is Node3D):
+			continue
+		var n := str(ch.name)
+		if n.begins_with("Door_") or n.begins_with("WallDecal_") or n == "WaterPuddle" or n == "OilPuddle":
+			continue
+		var pos := (ch as Node3D).position
+		if Vector2(pos.x, pos.z).distance_to(enemy_xz) < min_radius:
+			ch.queue_free()
+
+func _compute_enemy_aabb(root: Node3D) -> AABB:
+	var combined := AABB()
+	var has_any := false
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh != null:
+				var aabb := mi.mesh.get_aabb()
+				var cur := mi.get_parent()
+				var full_xf := mi.transform
+				while cur != null and cur != root and cur is Node3D:
+					full_xf = (cur as Node3D).transform * full_xf
+					cur = cur.get_parent()
+				var wa := full_xf * aabb
+				if not has_any:
+					combined = wa
+					has_any = true
+				else:
+					combined = combined.merge(wa)
+		for ch in n.get_children():
+			stack.append(ch)
+	return combined
+
+func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
+	clear_enemy()
+	if enemy_id.is_empty():
+		return false
+	var model_path := ENEMIES_DIR + enemy_id + ".glb"
+	if not ResourceLoader.exists(model_path):
+		return false
+	var packed := load(model_path) as PackedScene
+	if packed == null:
+		return false
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return false
+	_ensure_enemy_root()
+
+	_enemy_mat = _make_enemy_pbr_mat(enemy_id)
+	_apply_enemy_mat_recursive(inst, _enemy_mat)
+
+	var pivot := Node3D.new()
+	pivot.name = "EnemyPivot_" + enemy_id
+	_enemy_hover = enemy_id in ["flag_jammer", "null_auditor"]
+	_enemy_base_y = 1.25 if _enemy_hover else 0.0
+	pivot.position = Vector3(0.0, _enemy_base_y, -0.35)
+	_enemy_root.add_child(pivot)
+	pivot.add_child(inst)
+
+	var target_h := 2.10 if is_boss else (1.15 if enemy_id in ["fluffy_rabbit", "syntax_leech"] else 1.48)
+	var aabb := _compute_enemy_aabb(inst)
+	if aabb.size.y > 0.001:
+		var s := target_h / aabb.size.y
+		var max_w := 2.4 if is_boss else 1.85
+		var horiz := maxf(aabb.size.x, aabb.size.z)
+		if horiz * s > max_w and horiz > 0.001:
+			s = minf(s, max_w / horiz)
+		inst.scale = Vector3(s, s, s)
+		var center_x := (aabb.position.x + aabb.end.x) * 0.5 * s
+		var center_z := (aabb.position.z + aabb.end.z) * 0.5 * s
+		inst.position = Vector3(-center_x, -aabb.position.y * s, -center_z)
+
+	# Dedicated rim OmniLight3D so the thick textured silhouette pops in dark rooms
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(0.0, target_h * 0.72, 0.95)
+	rim.light_color = _enemy_rim_color(enemy_id)
+	rim.light_energy = 2.6 if is_boss else 1.85
+	rim.omni_range = 4.2
+	rim.shadow_enabled = false
+	pivot.add_child(rim)
+
+	_enemy_mesh_pivot = pivot
+	_enemy_time = 0.0
+	_enemy_hit_flash = 0.0
+	_clear_furniture_near_enemy(Vector2(0.0, -0.35), 2.35 if is_boss else 2.10)
+	return true
+
+func _ensure_world_2d_root() -> void:
+	if _world_2d_root == null:
+		_world_2d_root = Node3D.new()
+		_world_2d_root.name = "World2DObjectsRoot"
+		add_child(_world_2d_root)
+
+func clear_2d_objects() -> void:
+	if _world_2d_root != null:
+		for ch in _world_2d_root.get_children():
+			ch.queue_free()
+
+## Spawns any 2D PNG texture as a real DOOM-style 3D room object (lit, fogged, grounded, shadow-casting).
+func spawn_2d_object(obj_id: String, tex_path: String, world_pos: Vector3, world_height: float = 1.65, pixel_h: int = 56, billboard: bool = true, contact_radius: float = 0.45) -> RoomBillboard2D:
+	_ensure_world_2d_root()
+	var obj := RoomBillboard2D.new()
+	obj.name = "Obj2D_" + obj_id
+	obj.position = world_pos
+	_world_2d_root.add_child(obj)
+	obj.setup(tex_path, world_height, pixel_h, billboard, contact_radius)
+	return obj
+
+func _ensure_meowbert_billboard() -> void:
+	if _meow_obj == null:
+		_meow_obj = RoomBillboard2D.new()
+		_meow_obj.name = "MeowbertDoomObj"
+		_meow_obj.position = Vector3(0.0, 0.0, 1.35)
+		_meow_obj.visible = false
+		add_child(_meow_obj)
+		_meow_obj.setup("res://assets/pngs/nyanbert/close.png", 1.85, 144, true, 0.55)
+	if _meow_paw_obj == null:
+		_meow_paw_obj = RoomBillboard2D.new()
+		_meow_paw_obj.name = "MeowbertPawObj"
+		_meow_paw_obj.position = Vector3(0.0, 0.36, 2.05)
+		_meow_paw_obj.visible = false
+		add_child(_meow_paw_obj)
+		_meow_paw_obj.setup("res://assets/pngs/nyanbert/paw.png", 1.05, 112, true, 0.0)
+
+func show_meowbert_in_room(state: String = "close") -> void:
+	_ensure_meowbert_billboard()
+	_clear_furniture_near_enemy(Vector2(0.0, 1.35), 2.1)
+	_meow_obj.visible = true
+	set_meowbert_state(state)
+
+func set_meowbert_state(state: String) -> void:
+	_ensure_meowbert_billboard()
+	if state == "open":
+		_meow_obj.set_texture_from_path("res://assets/pngs/nyanbert/open.png", 144)
+	else:
+		_meow_obj.set_texture_from_path("res://assets/pngs/nyanbert/close.png", 144)
+	if state == "paw":
+		_meow_paw_obj.set_texture_from_path("res://assets/pngs/nyanbert/paw.png", 112)
+		_meow_paw_obj.visible = true
+	else:
+		_meow_paw_obj.visible = false
+
+func hide_meowbert_in_room() -> void:
+	if _meow_obj != null:
+		_meow_obj.visible = false
+	if _meow_paw_obj != null:
+		_meow_paw_obj.visible = false

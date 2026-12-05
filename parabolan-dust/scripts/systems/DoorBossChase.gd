@@ -72,11 +72,12 @@ static func format_room(state: Dictionary) -> Array[String]:
 	var tot := int(state.get("total_rooms", TOTAL_ROOMS))
 	var lines: Array[String] = [
 		"[color=red]== DOOR BOSS CHASE: ROOM %d/%d ==[/color]" % [r, tot],
-		"[color=yellow]Three doors stand ahead: LEFT | CENTER | RIGHT[/color]"
+		"[color=yellow]Three doors stand ahead: LEFT | CENTER | RIGHT[/color]",
+		"[color=aqua]HOW TO READ CLUES:[/color] [color=lime]Breeze/Light/Calm hum = SAFE[/color] | [color=orange]Rust/Oil/Rattle = TRAP (-12 HP)[/color] | [color=red]Knocking/Fingers/Breathing = BOSS (-22 HP)[/color]"
 	]
 	for c in state.get("clues", []):
 		lines.append("  - %s" % str(c))
-	lines.append("[color=gray]Type: left / center / right (or 'seal <dir>' to bar a door first; 'back' to flee).[/color]")
+	lines.append("[color=gray]Type: left / center / right (or 'seal <dir>' to bar the BOSS door & halve hit DMG; 'back' to flee).[/color]")
 	return lines
 
 static func process_input(run_state: Node, state: Dictionary, raw: String) -> Dictionary:

@@ -192,6 +192,7 @@ static func _process_depressed(run_state: Node, state: Dictionary, raw: String) 
 		state["unlocked"] = true
 		lines.append("[color=red]Door whispers: '...nobody needs a door anyway.'[/color]")
 		lines.append("[color=orange][SYSTEM] rm -f /room/exit_door — The door deleted itself from existence. Only an empty frame remains.[/color]")
+		lines.append("[color=lime][EXIT OPEN] You can walk straight through the empty frame (no softlock).[/color]")
 		return {"ok": false, "unlocked": true, "deleted": true, "cancelled": false, "lines": lines}
 
 	return {"ok": delta > 0, "unlocked": false, "deleted": false, "cancelled": false, "lines": lines}

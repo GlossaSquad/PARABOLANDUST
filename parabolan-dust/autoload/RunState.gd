@@ -5,6 +5,9 @@ signal tablet_back_changed()
 const ItemData = preload("res://scripts/data/ItemData.gd")
 const RoomData = preload("res://scripts/data/RoomData.gd")
 const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
+const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
+
+const SAVE_PATH := "user://save_profile.json"
 
 ## Terminal & Run State (persists across rooms within a run; resets on loop end).
 ## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
@@ -30,12 +33,18 @@ var turn_action_used: bool = false
 var clickbait_used_in_room: bool = false
 var current_floor: int = 1
 var current_room_idx: int = 0
-var floor_rooms: Array[RoomData] = [] # Pre-spawned at floor start
+var floor_rooms: Array[RoomData] = [] # Active floor's rooms (slice from all_floors)
+var all_floors: Dictionary = {} # floor_idx (1, 2, 3) -> Array[RoomData] pre-generated up front
+var run_seed: int = 0
 var active_test_room: RoomData = null
+var fast_tablet_mode: bool = false
+var tutorial_completed: bool = false
 
 # Active combat / room encounter state
 var enemy_hp: int = 0
 var enemy_atk_override: int = -1
+var support_enemy_id: String = ""
+var support_enemy_hp: int = 0
 var player_block: int = 0
 var shield_active: bool = false
 var last_combat_verb: String = ""
@@ -47,6 +56,11 @@ var boss_banned_char: String = ""
 var shop_stock: Array[Dictionary] = []
 var active_door_minigame: Dictionary = {}
 var active_door_boss: Dictionary = {}
+
+# Persistent story clues, phone answers & read dialogue (profile-scoped across loops)
+var story_clues: Dictionary = {} # clue_id -> true
+var phone_answers: Dictionary = {} # question_id -> answer_key
+var read_dialogue_ids: Array[String] = []
 
 # Free-time zone inspection & persistent cross-floor NPC state
 var inspected_rooms: Dictionary = {} # "F1-R0" -> Array[String] of inspected targets
@@ -131,7 +145,7 @@ func feed_and_hydrate(food_amt: int, water_amt: int) -> void:
 
 func _ready() -> void:
 	_ensure_npc_states()
-	generate_floor(1)
+	pregenerate_whole_run(hash("initial_boot_run"))
 
 func _ensure_npc_states() -> void:
 	if not npc_states.is_empty():
@@ -258,6 +272,8 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	shop_stock.clear()
 	inspected_rooms.clear()
 	enemy_atk_override = -1
+	support_enemy_id = ""
+	support_enemy_hp = 0
 	fs_edits_in_room = 0
 	active_door_minigame.clear()
 	active_door_boss.clear()
@@ -267,58 +283,349 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	if clear_npc_memory:
 		npc_states.clear()
 		taught_battle_codes.clear()
+		story_clues.clear()
+		phone_answers.clear()
+		read_dialogue_ids.clear()
+		loop_count = 1
+		last_loop_outcome = "first_boot"
 	_ensure_npc_states()
-	generate_floor(1)
+	pregenerate_whole_run(-1)
 	tablet_back_changed.emit()
 
-## Pre-spawns all 6 rooms of a floor upfront:
-## Spawn(0) -> Action1(1) -> Action2(2) -> Shop(3) -> Action3(4) -> Boss(5)
-func generate_floor(floor_idx: int) -> void:
-	current_floor = floor_idx
-	current_room_idx = 0
-	floor_rooms.clear()
+func record_story_clue(clue_id: String) -> void:
+	if not clue_id.is_empty():
+		story_clues[clue_id] = true
 
-	var flow := [
-		RoomData.RoomType.SPAWN,
-		RoomData.RoomType.ACTION_FIGHT, # TODO: mix fight/dialog/chest per Rooms Grill-Me
-		RoomData.RoomType.ACTION_DIALOG,
-		RoomData.RoomType.SHOP,
-		RoomData.RoomType.ACTION_CHEST,
-		RoomData.RoomType.BOSS,
-	]
+func has_story_clue(clue_id: String) -> bool:
+	return bool(story_clues.get(clue_id, false))
 
+func record_phone_answer(question_id: String, answer_key: String) -> void:
+	if not question_id.is_empty():
+		phone_answers[question_id] = answer_key
+
+func can_unlock_final_boss() -> bool:
+	# Requires at least 2 persistent clues from NPC meetups/mystery objects OR phone answers
+	return story_clues.size() >= 2 or (story_clues.size() >= 1 and phone_answers.size() >= 1)
+
+func mark_dialogue_read(dlg_id: String) -> bool:
+	if dlg_id.is_empty():
+		return false
+	if read_dialogue_ids.has(dlg_id):
+		return false
+	read_dialogue_ids.append(dlg_id)
+	return true
+
+func has_save_profile() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+func delete_save_profile() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+
+func save_profile() -> bool:
+	var data := {
+		"version": 1,
+		"run_seed": run_seed,
+		"loop_count": loop_count,
+		"last_loop_outcome": last_loop_outcome,
+		"current_floor": current_floor,
+		"current_room_idx": current_room_idx,
+		"hp": hp,
+		"max_hp": max_hp,
+		"base_atk": base_atk,
+		"char_limit": char_limit,
+		"end_turn_keyword": end_turn_keyword,
+		"money": money,
+		"inventory_codes": inventory_codes,
+		"pickup_counts": pickup_counts,
+		"npc_states": npc_states,
+		"taught_battle_codes": taught_battle_codes,
+		"story_clues": story_clues,
+		"phone_answers": phone_answers,
+		"read_dialogue_ids": read_dialogue_ids,
+		"discovered_commands": discovered_commands,
+		"tablet_back_notes": tablet_back_notes,
+		"tablet_back_strokes": _serialize_tablet_strokes(),
+		"fast_tablet_mode": fast_tablet_mode,
+		"tutorial_completed": tutorial_completed,
+		"completed_rooms": _serialize_completed_rooms(),
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	return true
+
+func load_profile() -> bool:
+	if not has_save_profile():
+		return false
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return false
+	var raw := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var d: Dictionary = parsed
+	run_seed = int(d.get("run_seed", hash("loaded_run")))
+	loop_count = maxi(1, int(d.get("loop_count", 1)))
+	last_loop_outcome = str(d.get("last_loop_outcome", "continue"))
+	hp = clampi(int(d.get("hp", max_hp)), 1, maxi(1, int(d.get("max_hp", max_hp))))
+	max_hp = maxi(1, int(d.get("max_hp", 100)))
+	base_atk = maxi(1, int(d.get("base_atk", 10)))
+	char_limit = maxi(10, int(d.get("char_limit", 30)))
+	end_turn_keyword = str(d.get("end_turn_keyword", ";"))
+	money = maxi(0, int(d.get("money", 0)))
+	inventory_codes.clear()
+	for c in d.get("inventory_codes", []):
+		inventory_codes.append(str(c))
+	pickup_counts = d.get("pickup_counts", {}).duplicate(true)
+	if d.has("npc_states") and typeof(d["npc_states"]) == TYPE_DICTIONARY and not d["npc_states"].is_empty():
+		npc_states = d["npc_states"].duplicate(true)
+	_ensure_npc_states()
+	taught_battle_codes.clear()
+	for tc in d.get("taught_battle_codes", []):
+		taught_battle_codes.append(str(tc))
+	story_clues = d.get("story_clues", {}).duplicate(true)
+	phone_answers = d.get("phone_answers", {}).duplicate(true)
+	read_dialogue_ids.clear()
+	for rid in d.get("read_dialogue_ids", []):
+		read_dialogue_ids.append(str(rid))
+	discovered_commands.clear()
+	for dc in d.get("discovered_commands", []):
+		var sdc := str(dc).strip_edges()
+		if not sdc.is_empty() and not discovered_commands.has(sdc):
+			discovered_commands.append(sdc)
+	var loaded_notes: Array = d.get("tablet_back_notes", [])
+	if not loaded_notes.is_empty():
+		tablet_back_notes.clear()
+		for ln in loaded_notes:
+			tablet_back_notes.append(str(ln))
+	else:
+		tablet_back_notes = [""]
+	tablet_back_strokes = _deserialize_tablet_strokes(d.get("tablet_back_strokes", []))
+	fast_tablet_mode = bool(d.get("fast_tablet_mode", false))
+	tutorial_completed = bool(d.get("tutorial_completed", false))
+	tablet_back_changed.emit()
+
+	pregenerate_whole_run(run_seed)
+	var comp_map: Dictionary = d.get("completed_rooms", {})
+	for fk in all_floors.keys():
+		var rooms: Array = all_floors[fk]
+		for r in rooms:
+			var rkey := "F%d-R%d" % [r.floor_index, r.room_index]
+			if bool(comp_map.get(rkey, false)):
+				r.completed = true
+				r.event_resolved = true
+
+	var target_floor := clampi(int(d.get("current_floor", 1)), 1, 3)
+	generate_floor(target_floor)
+	var target_room := clampi(int(d.get("current_room_idx", 0)), 0, maxi(0, floor_rooms.size() - 1))
+	enter_room(target_room)
+	return true
+
+func _serialize_completed_rooms() -> Dictionary:
+	var out: Dictionary = {}
+	for fk in all_floors.keys():
+		for r in all_floors[fk]:
+			if r.completed:
+				out["F%d-R%d" % [r.floor_index, r.room_index]] = true
+	return out
+
+func _serialize_tablet_strokes() -> Array:
+	var out: Array = []
+	for st in tablet_back_strokes:
+		if st is Array:
+			var pts: Array = []
+			for p in st:
+				if p is Vector2:
+					pts.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
+			if not pts.is_empty():
+				out.append(pts)
+	return out
+
+func _deserialize_tablet_strokes(raw: Variant) -> Array:
+	var out: Array = []
+	if typeof(raw) != TYPE_ARRAY:
+		return out
+	for st in raw:
+		if typeof(st) == TYPE_ARRAY:
+			var pts: Array = []
+			for pair in st:
+				if typeof(pair) == TYPE_ARRAY and pair.size() >= 2:
+					pts.append(Vector2(float(pair[0]), float(pair[1])))
+			if not pts.is_empty():
+				out.append(pts)
+	return out
+
+## Pre-generates ALL rooms for the entire run up front (F1: 6 rooms, F2: 7 rooms, F3: Answer + Final Boss)
+## so room transitions never stall on generation.
+func pregenerate_whole_run(seed_override: int = -1) -> void:
+	all_floors.clear()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("floor_%d" % floor_idx)
+	if seed_override >= 0:
+		run_seed = seed_override
+		rng.seed = run_seed
+	else:
+		rng.randomize()
+		run_seed = int(rng.randi())
+		rng.seed = run_seed
+
+	all_floors[1] = _build_floor_rooms(1, 6, rng)
+	all_floors[2] = _build_floor_rooms(2, 7, rng)
+	all_floors[3] = _build_endgame_rooms(rng)
+	generate_floor(1)
+
+func _theme_hint_for_room(rtype: int) -> String:
+	match rtype:
+		RoomData.RoomType.SHOP:
+			return "shop"
+		RoomData.RoomType.BOSS, RoomData.RoomType.FINAL_BOSS:
+			return "boss"
+		RoomData.RoomType.ACTION_FIGHT:
+			return "bunker"
+		RoomData.RoomType.EVENT_GLITCH, RoomData.RoomType.EVENT_MYSTERY, RoomData.RoomType.ANSWER_ROOM:
+			return "corridor"
+		_:
+			return "office"
+
+func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenerator) -> Array[RoomData]:
+	# F1 (6 rooms): 0=SPAWN, 1=FIGHT#1, 2..3=(FIGHT#2 + 1 Non-Fight), 4=SHOP, 5=BOSS
+	# F2 (7 rooms): 0=SPAWN, 1=FIGHT#1, 2..4=(FIGHT#2 + 2 Non-Fights), 5=SHOP, 6=BOSS
+	var flow: Array[int] = []
+	flow.resize(room_count)
+	flow[0] = RoomData.RoomType.SPAWN
+	flow[1] = RoomData.RoomType.ACTION_FIGHT
+	flow[room_count - 2] = RoomData.RoomType.SHOP
+	flow[room_count - 1] = RoomData.RoomType.BOSS
+
+	var mid_start := 2
+	var mid_end := room_count - 3 # 3 on F1, 4 on F2
+	var second_fight_idx := rng.randi_range(mid_start, mid_end)
+	var non_fight_pool := [
+		RoomData.RoomType.ACTION_CHEST,
+		RoomData.RoomType.ACTION_DIALOG,
+		RoomData.RoomType.EVENT_GLITCH,
+		RoomData.RoomType.EVENT_MYSTERY,
+	]
+	var used_non_fights: Array[int] = []
+	var guaranteed_dialog_placed := false
+
+	for idx in range(mid_start, mid_end + 1):
+		if idx == second_fight_idx:
+			flow[idx] = RoomData.RoomType.ACTION_FIGHT
+		else:
+			var pick: int
+			if floor_idx == 1 and not guaranteed_dialog_placed:
+				pick = RoomData.RoomType.ACTION_DIALOG
+				guaranteed_dialog_placed = true
+			else:
+				var candidates: Array[int] = []
+				for cand in non_fight_pool:
+					if not used_non_fights.has(cand):
+						candidates.append(cand)
+				if candidates.is_empty():
+					candidates = non_fight_pool.duplicate()
+				pick = candidates[rng.randi_range(0, candidates.size() - 1)]
+			used_non_fights.append(pick)
+			flow[idx] = pick
 
 	var reg_enemies := ["fluffy_rabbit", "static_hound", "syntax_leech", "flag_jammer"]
 	var item_codes := GameDB.items_by_code.keys()
+	var npc_rotation := ["arp", "emma", "gio"]
+	var rooms: Array[RoomData] = []
 
-	for i in range(flow.size()):
+	for i in range(room_count):
 		var r := RoomData.new()
 		r.floor_index = floor_idx
 		r.room_index = i
 		r.room_type = flow[i]
 		r.prop_placements = PropPlacementGenerator.generate_for_room(r.room_type, rng)
+		r.room_spec = RoomConnectivityGraph.generate_connected_room(rng, _theme_hint_for_room(r.room_type))
+
 		if r.room_type == RoomData.RoomType.ACTION_FIGHT:
-			r.enemy_id = reg_enemies[rng.randi_range(0, reg_enemies.size() - 1)]
+			var primary_e: String = reg_enemies[rng.randi_range(0, reg_enemies.size() - 1)]
+			r.enemy_id = primary_e
+			r.enemy_ids = [primary_e]
+			# Second fight on each floor can roll a multi-enemy mixup (Bodyguard+Hacker or Rule Stack)
+			if i > 1:
+				if floor_idx == 1:
+					r.mixup_tag = "bodyguard_hacker"
+					r.enemy_ids = ["static_hound", "flag_jammer"]
+					r.enemy_id = "static_hound"
+				else:
+					r.mixup_tag = "rule_stack"
+					r.enemy_ids = [primary_e, "syntax_leech"]
 		elif r.room_type == RoomData.RoomType.BOSS:
 			r.enemy_id = "rust_warden" if floor_idx == 1 else "null_auditor"
+			r.enemy_ids = [r.enemy_id]
 		elif r.room_type == RoomData.RoomType.ACTION_CHEST:
+			var draft: Array[String] = []
 			if not item_codes.is_empty():
-				r.reward_item_ids.append(str(item_codes[rng.randi_range(0, item_codes.size() - 1)]))
+				var pool := item_codes.duplicate()
+				for _d in range(mini(3, pool.size())):
+					var pick_i := rng.randi_range(0, pool.size() - 1)
+					draft.append(str(pool[pick_i]))
+					pool.remove_at(pick_i)
+			r.draft_item_ids = draft
+			if not draft.is_empty():
+				r.reward_item_ids.append(draft[0])
 			r.reward_pickup_ids.append("med")
+			r.door_minigame_kind = "simon_says" if floor_idx % 2 == 1 else "depressed_door"
 		elif r.room_type == RoomData.RoomType.ACTION_DIALOG:
-			var npc_rotation := ["arp", "emma", "gio"]
-			r.character_ids.append(npc_rotation[(floor_idx - 1) % npc_rotation.size()])
+			r.character_ids.append(npc_rotation[(floor_idx + i) % npc_rotation.size()])
+			r.door_minigame_kind = "depressed_door" if floor_idx % 2 == 1 else "simon_says"
+		elif r.room_type == RoomData.RoomType.EVENT_GLITCH or r.room_type == RoomData.RoomType.EVENT_MYSTERY:
+			r.door_minigame_kind = "simon_says" if (i % 2 == 0) else "depressed_door"
 		elif r.room_type == RoomData.RoomType.SHOP:
 			r.character_ids.append("meowbert")
-		if i < flow.size() - 1:
+
+		if i < room_count - 1:
 			r.open_exits = [i + 1] # Always at least 1 open exit (no softlock)
-		if i == 1:
-			r.door_minigame_kind = "simon_says" if floor_idx % 2 == 1 else "depressed_door"
-		elif i == 3:
-			r.door_minigame_kind = "depressed_door" if floor_idx % 2 == 1 else "simon_says"
-		floor_rooms.append(r)
+		rooms.append(r)
+
+	return rooms
+
+func _build_endgame_rooms(rng: RandomNumberGenerator) -> Array[RoomData]:
+	var rooms: Array[RoomData] = []
+	var ans := RoomData.new()
+	ans.floor_index = 3
+	ans.room_index = 0
+	ans.room_type = RoomData.RoomType.ANSWER_ROOM
+	ans.prop_placements = PropPlacementGenerator.generate_for_room(RoomData.RoomType.ACTION_DIALOG, rng)
+	ans.room_spec = RoomConnectivityGraph.generate_connected_room(rng, "corridor")
+	ans.open_exits = [1]
+	rooms.append(ans)
+
+	var fb := RoomData.new()
+	fb.floor_index = 3
+	fb.room_index = 1
+	fb.room_type = RoomData.RoomType.FINAL_BOSS
+	fb.enemy_id = "null_auditor"
+	fb.enemy_ids = ["null_auditor"]
+	fb.prop_placements = PropPlacementGenerator.generate_for_room(RoomData.RoomType.BOSS, rng)
+	fb.room_spec = RoomConnectivityGraph.generate_connected_room(rng, "boss")
+	rooms.append(fb)
+	return rooms
+
+## Switches active floor to the pre-generated floor array (generates whole run if empty).
+func generate_floor(floor_idx: int) -> void:
+	if not all_floors.has(floor_idx):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("floor_%d_%d" % [floor_idx, run_seed])
+		if floor_idx == 1:
+			all_floors[1] = _build_floor_rooms(1, 6, rng)
+		elif floor_idx == 2:
+			all_floors[2] = _build_floor_rooms(2, 7, rng)
+		else:
+			all_floors[floor_idx] = _build_endgame_rooms(rng)
+
+	current_floor = floor_idx
+	current_room_idx = 0
+	floor_rooms = all_floors[floor_idx]
+	shop_stock.clear()
 
 	if not floor_rooms.is_empty():
 		_init_room_state(floor_rooms[0])
@@ -369,14 +676,7 @@ func enter_room(room_idx: int) -> void:
 	current_room_idx = room_idx
 	turn_action_used = false
 	clickbait_used_in_room = false
-	if room_idx > 0:
-		hunger = maxi(0, hunger - 8)
-		thirst = maxi(0, thirst - 10)
-		if hunger == 0 or thirst == 0:
-			hp = maxi(1, hp - 3)
-		var am := get_node_or_null("/root/AudioManager")
-		if am and am.has_method("sync_needs_music"):
-			am.sync_needs_music(is_hungry_or_thirsty())
+	# Hunger/Thirst survival drain frozen for demo (see docs/specs/cut_for_demo_ideas.md)
 	var room := get_current_room()
 	if room != null:
 		_init_room_state(room)
@@ -384,6 +684,8 @@ func enter_room(room_idx: int) -> void:
 func _init_room_state(room: RoomData) -> void:
 	enemy_hp = 0
 	enemy_atk_override = -1
+	support_enemy_id = ""
+	support_enemy_hp = 0
 	player_block = 0
 	shield_active = false
 	last_combat_verb = ""
@@ -393,12 +695,18 @@ func _init_room_state(room: RoomData) -> void:
 	active_door_minigame.clear()
 	boss_wire_order.clear()
 	boss_banned_char = ""
-	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS:
+	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS:
 		var e = GameDB.enemies.get(room.enemy_id, null)
 		if e != null:
-			enemy_hp = e.max_hp
-			enemy_atk_override = e.base_atk
+			enemy_hp = e.max_hp + (35 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
+			enemy_atk_override = e.base_atk + (4 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
 			roll_boss_twist(e)
+		if room.enemy_ids.size() > 1:
+			support_enemy_id = room.enemy_ids[1]
+			var se = GameDB.enemies.get(support_enemy_id, null)
+			support_enemy_hp = se.max_hp if se != null else 20
+			if room.mixup_tag == "rule_stack":
+				char_limit_override = maxi(16, char_limit - 5)
 	elif room.room_type == RoomData.RoomType.SHOP and shop_stock.is_empty():
 		_generate_shop_stock(room.floor_index)
 

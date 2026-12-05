@@ -4,10 +4,16 @@
 
 [sub_resource type="Environment" id="Environment_room"]
 background_mode = 1
-background_color = Color(0.02, 0.02, 0.02, 1)
+background_color = Color(0.02, 0.02, 0.025, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.08, 0.07, 0.06, 1)
-ambient_light_energy = 0.7
+ambient_light_color = Color(0.09, 0.085, 0.08, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_exposure = 1.05
+fog_enabled = true
+fog_light_color = Color(0.08, 0.08, 0.1, 1)
+fog_light_energy = 0.65
+fog_density = 0.04
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_floor"]
 size = Vector2(11, 7)
@@ -33,16 +39,17 @@ fov = 52.0
 [node name="KeyLight" type="SpotLight3D" parent="."]
 unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 0.422618, 0.906308, 0, -0.906308, 0.422618, 0, 3.6, 1.2)
-light_energy = 9.0
+light_energy = 5.8
 shadow_enabled = true
-spot_range = 12.0
-spot_angle = 65.0
+shadow_bias = 0.05
+spot_range = 12.5
+spot_angle = 72.0
 
 [node name="FillLight" type="OmniLight3D" parent="."]
 unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 2.2)
-light_energy = 2.2
-omni_range = 10.0
+light_energy = 0.85
+omni_range = 9.5
 
 [node name="FloorMesh" type="MeshInstance3D" parent="."]
 unique_name_in_owner = true

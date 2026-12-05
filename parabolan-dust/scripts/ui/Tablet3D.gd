@@ -19,14 +19,17 @@ var _time: float = 0.0
 var _is_flipped: bool = false
 var _alt_down: bool = false
 var _alt_chord_used: bool = false
-var _base_z: float = 0.0
-var _base_y: float = -0.44
-var _base_rot_x: float = -14.0
+var _base_z: float = -0.26
+var _base_y: float = -0.38
+var _base_rot_x: float = -10.0
 var _zoom_offset: float = 0.0
 var _pose_t: float = 0.0 # -1.0 = stowed off bottom, 0.0 = docked, +1.0 = raised fullscreen
 var _pose_tween: Tween = null
 var _back_canvas: Control = null
 var _scratching_back: bool = false
+var _prev_lmb_down: bool = false
+var _prev_rmb_down: bool = false
+var _paw_handoff_t: float = 0.0 # 1.0 = sitting on Meowbert's paw, 0.0 = normal pose
 
 const ZOOM_MIN: float = -0.24
 const ZOOM_MAX: float = 0.18
@@ -35,9 +38,9 @@ const ZOOM_STEP: float = 0.06
 func _ready() -> void:
 	set_process_input(true)
 	if tablet_pivot:
-		_base_y = -0.44
-		_base_z = 0.0
-		_base_rot_x = -14.0
+		_base_y = -0.38
+		_base_z = -0.26
+		_base_rot_x = -10.0
 	if casing_mesh:
 		var c_mat := casing_mesh.get_surface_override_material(0) as StandardMaterial3D
 		if c_mat:
@@ -58,6 +61,9 @@ func _ready() -> void:
 		rs.tablet_back_changed.connect(_refresh_tablet_back)
 	_refresh_tablet_back()
 
+func _get_am() -> Node:
+	return get_node_or_null("/root/AudioManager") if is_inside_tree() else null
+
 func is_flipped() -> bool:
 	return _is_flipped
 
@@ -67,21 +73,14 @@ func _refresh_tablet_back() -> void:
 	if carved_commands == null:
 		return
 	var rs := get_node_or_null("/root/RunState")
-	var out: Array[String] = []
+	var note_text := ""
 	if rs != null:
-		var cmds: Array = rs.get("discovered_commands")
-		if not cmds.is_empty():
-			var colored: Array[String] = []
-			for c in cmds:
-				var cs := str(c)
-				var col: String = rs.get_command_color(cs, false)
-				colored.append("[color=%s][b]%s[/b][/color]" % [col, cs])
-			out.append("  ".join(colored))
 		var notes: Array = rs.get("tablet_back_notes")
-		var note_text := "\n".join(notes).strip_edges()
-		if not note_text.is_empty():
-			out.append("[color=#16181d]%s[/color]" % note_text)
-	carved_commands.text = "\n".join(out)
+		note_text = "\n".join(notes)
+	if note_text.strip_edges().is_empty():
+		carved_commands.text = ""
+	else:
+		carved_commands.text = "[color=#16181d]%s[/color]" % note_text
 
 func _get_tablet_vp_mouse_pos() -> Vector2:
 	var my_vp := get_viewport()
@@ -133,7 +132,7 @@ func toggle_flip() -> void:
 	_is_flipped = not _is_flipped
 	if tablet_pivot:
 		tablet_pivot.rotation_degrees.y = 180.0 if _is_flipped else 0.0
-	var am := get_node_or_null("/root/AudioManager")
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 	_refresh_tablet_back()
@@ -177,17 +176,64 @@ func _process(delta: float) -> void:
 	var idle_bob := sin(_time * 1.7) * 0.007 * sway_scale
 	var docked_y := _base_y + idle_bob + _zoom_offset * 0.05
 	var docked_z := _base_z + _zoom_offset
+	if _paw_handoff_t > 0.001:
+		var t := _paw_handoff_t
+		tablet_pivot.position = Vector3(0.0, lerpf(docked_y, -0.06, t), lerpf(docked_z, -0.55, t))
+		tablet_pivot.rotation_degrees = Vector3(lerpf(_base_rot_x, -36.0, t), base_yaw, lerpf(0.0, 4.0, t))
+		var sc := lerpf(1.0, 0.52, t)
+		tablet_pivot.scale = Vector3(sc, sc, sc)
+		return
+	tablet_pivot.scale = Vector3.ONE
 	if p >= 0.0:
-		# Docked (0.0) -> Raised fullscreen (+1.0), pure 3D smooth arc (no container stretch)
+		# Docked (0.0) -> Full-face cover (+1.0): z=1.38 hides all edges on 4:3 & 16:9 while centered loading sign stays fully visible
 		tablet_pivot.position.y = lerpf(docked_y, 0.0, p)
-		tablet_pivot.position.z = lerpf(docked_z, 1.02, p)
+		tablet_pivot.position.z = lerpf(docked_z, 1.38, p)
 		tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, 0.0, p)
+		if p >= 0.98:
+			tablet_pivot.position = Vector3(0.0, 0.0, 1.38)
+			tablet_pivot.rotation_degrees = Vector3(0.0, base_yaw, 0.0)
 	else:
 		# Docked (0.0) -> Stowed cleanly below screen (-1.0)
 		var s := -p
 		tablet_pivot.position.y = lerpf(docked_y, -1.68, s)
 		tablet_pivot.position.z = lerpf(docked_z, -0.18, s)
 		tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, -62.0, s)
+
+	_poll_back_mouse_drawing()
+
+func _poll_back_mouse_drawing() -> void:
+	if not _is_flipped or is_stowed() or _is_startup_active() or not _is_tablet_shown():
+		_scratching_back = false
+		_prev_lmb_down = false
+		_prev_rmb_down = false
+		return
+	var rs := get_node_or_null("/root/RunState")
+	if rs == null:
+		return
+	var lmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if rmb and not _prev_rmb_down:
+		rs.tablet_back_strokes.clear()
+		rs.tablet_back_notes = [""]
+		rs.tablet_back_changed.emit()
+	if lmb:
+		var pt := _raycast_quad_to_vp(back_mesh, back_viewport, Vector2.ZERO)
+		if pt.x >= 0.0:
+			if not _scratching_back or not _prev_lmb_down or rs.tablet_back_strokes.is_empty():
+				_scratching_back = true
+				rs.tablet_back_strokes.append([pt])
+				rs.tablet_back_changed.emit()
+			else:
+				var cur_stroke: Array = rs.tablet_back_strokes[rs.tablet_back_strokes.size() - 1]
+				if cur_stroke.is_empty() or (cur_stroke[cur_stroke.size() - 1] as Vector2).distance_to(pt) >= 1.2:
+					cur_stroke.append(pt)
+					rs.tablet_back_changed.emit()
+		else:
+			_scratching_back = false
+	else:
+		_scratching_back = false
+	_prev_lmb_down = lmb
+	_prev_rmb_down = rmb
 
 func _tween_pose(target_t: float, duration: float, trans: Tween.TransitionType, ease_t: Tween.EaseType, on_done: Callable = Callable()) -> void:
 	if _pose_tween and _pose_tween.is_valid():
@@ -203,14 +249,14 @@ func _tween_pose(target_t: float, duration: float, trans: Tween.TransitionType, 
 		_pose_tween.tween_callback(on_done)
 
 func play_fnaf_raise(duration: float = 0.28) -> void:
-	_tween_pose(0.72, duration, Tween.TRANS_CUBIC, Tween.EASE_OUT)
-	var am := get_node_or_null("/root/AudioManager")
+	_tween_pose(1.0, duration, Tween.TRANS_CUBIC, Tween.EASE_OUT)
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 
 func play_fnaf_lower(duration: float = 0.30) -> void:
 	_tween_pose(0.0, duration, Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
-	var am := get_node_or_null("/root/AudioManager")
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 
@@ -218,22 +264,44 @@ func play_lower_from_fullscreen(duration: float = 1.45) -> void:
 	_pose_t = 1.0
 	_tween_pose(0.0, maxf(duration, 0.35), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
 
-func play_put_away(duration: float = 0.32, on_done: Callable = Callable()) -> void:
+func put_down_tablet(duration: float = 0.32, on_done: Callable = Callable()) -> void:
 	_is_flipped = false
-	_tween_pose(-1.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_IN, on_done)
-	var am := get_node_or_null("/root/AudioManager")
+	_tween_pose(-1.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT, on_done)
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
 
-func play_bring_back(duration: float = 0.34, on_done: Callable = Callable()) -> void:
-	_tween_pose(0.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_OUT, on_done)
-	var am := get_node_or_null("/root/AudioManager")
+func pick_up_tablet(duration: float = 0.34, on_done: Callable = Callable()) -> void:
+	_tween_pose(0.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT, on_done)
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
+
+func play_put_away(duration: float = 0.32, on_done: Callable = Callable()) -> void:
+	put_down_tablet(duration, on_done)
+
+func play_bring_back(duration: float = 0.34, on_done: Callable = Callable()) -> void:
+	pick_up_tablet(duration, on_done)
+
+func play_receive_from_paw(duration: float = 1.15) -> void:
+	if _pose_tween and _pose_tween.is_valid():
+		_pose_tween.kill()
+	_is_flipped = false
+	_pose_t = 0.0
+	_paw_handoff_t = 1.0
+	if not is_inside_tree():
+		_paw_handoff_t = 0.0
+		return
+	var am := _get_am()
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("item_attained")
+	_pose_tween = create_tween()
+	_pose_tween.tween_interval(0.38)
+	_pose_tween.tween_property(self, "_paw_handoff_t", 0.0, maxf(duration - 0.38, 0.35)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func adjust_zoom(delta: float) -> void:
 	_zoom_offset = clampf(_zoom_offset + delta, ZOOM_MIN, ZOOM_MAX)
-	var am := get_node_or_null("/root/AudioManager")
+	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_zoom")
 
@@ -254,9 +322,19 @@ func _is_startup_active() -> bool:
 	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
 
 func _input(event: InputEvent) -> void:
+	var in_startup := _is_startup_active()
+	if event is InputEventKey:
+		var k_tilde := event as InputEventKey
+		if not in_startup and k_tilde.pressed and not k_tilde.echo and (k_tilde.keycode == KEY_QUOTELEFT or k_tilde.physical_keycode == KEY_QUOTELEFT):
+			if _is_tablet_shown():
+				if is_stowed():
+					pick_up_tablet(0.28)
+				else:
+					put_down_tablet(0.28)
+				get_viewport().set_input_as_handled()
+				return
 	if is_stowed():
 		return
-	var in_startup := _is_startup_active()
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.keycode == KEY_ALT:
@@ -288,6 +366,27 @@ func _input(event: InputEvent) -> void:
 		if tablet_pivot:
 			tablet_pivot.rotation_degrees.y = 0.0
 		_refresh_tablet_back()
+	if _is_flipped and event is InputEventKey:
+		var bk := event as InputEventKey
+		if bk.pressed:
+			var rs_k := get_node_or_null("/root/RunState")
+			if rs_k != null:
+				if bk.keycode == KEY_BACKSPACE:
+					if bk.ctrl_pressed:
+						rs_k.tablet_back_notes = [""]
+						rs_k.tablet_back_changed.emit()
+					else:
+						rs_k.backspace_tablet_back()
+					get_viewport().set_input_as_handled()
+					return
+				elif bk.keycode == KEY_ENTER or bk.keycode == KEY_KP_ENTER:
+					rs_k.append_tablet_back_text("\n")
+					get_viewport().set_input_as_handled()
+					return
+				elif bk.unicode >= 32 and not bk.ctrl_pressed and not bk.alt_pressed:
+					rs_k.append_tablet_back_text(char(bk.unicode))
+					get_viewport().set_input_as_handled()
+					return
 	if _is_flipped and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		var rs := get_node_or_null("/root/RunState")

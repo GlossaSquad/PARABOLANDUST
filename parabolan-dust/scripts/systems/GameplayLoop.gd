@@ -17,7 +17,7 @@ static func _get_game_db(run_state: Node) -> Node:
 static func is_free_time_zone(room: RoomData) -> bool:
 	if room == null or room.completed:
 		return true
-	return room.room_type != RoomData.RoomType.ACTION_FIGHT and room.room_type != RoomData.RoomType.BOSS
+	return room.room_type != RoomData.RoomType.ACTION_FIGHT and room.room_type != RoomData.RoomType.BOSS and room.room_type != RoomData.RoomType.FINAL_BOSS
 
 static func get_room_mode(room: RoomData) -> String:
 	if room == null:
@@ -25,9 +25,9 @@ static func get_room_mode(room: RoomData) -> String:
 	if room.completed:
 		return "*"
 	match room.room_type:
-		RoomData.RoomType.ACTION_FIGHT, RoomData.RoomType.BOSS:
+		RoomData.RoomType.ACTION_FIGHT, RoomData.RoomType.BOSS, RoomData.RoomType.FINAL_BOSS:
 			return "$"
-		RoomData.RoomType.ACTION_DIALOG:
+		RoomData.RoomType.ACTION_DIALOG, RoomData.RoomType.ANSWER_ROOM:
 			return "#"
 		_:
 			return "*"
@@ -44,18 +44,47 @@ static func describe_room(run_state: Node) -> Array[String]:
 
 	if not room.completed:
 		match room.room_type:
-			RoomData.RoomType.ACTION_FIGHT, RoomData.RoomType.BOSS:
+			RoomData.RoomType.ACTION_FIGHT, RoomData.RoomType.BOSS, RoomData.RoomType.FINAL_BOSS:
 				var db := _get_game_db(run_state)
 				var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
 				if e != null:
-					lines.append("[color=red]ENEMY: %s (%d/%d HP | ATK %d)[/color]" % [e.display_name_key, run_state.enemy_hp, e.max_hp, run_state.get_effective_enemy_atk(e)])
+					var max_hp_shown := e.max_hp + (35 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
+					var label_prefix := "FINAL BOSS" if room.room_type == RoomData.RoomType.FINAL_BOSS else "ENEMY"
+					lines.append("[color=red]%s: %s (%d/%d HP | ATK %d)[/color]" % [label_prefix, e.display_name_key, run_state.enemy_hp, max_hp_shown, run_state.get_effective_enemy_atk(e)])
+					if run_state.support_enemy_hp > 0 and not run_state.support_enemy_id.is_empty():
+						var se: EnemyData = db.enemies.get(run_state.support_enemy_id, null) if db != null else null
+						var se_name: String = str(se.display_name_key) if se != null else str(run_state.support_enemy_id)
+						var mix_note := "blocks back until killed or piped" if room.mixup_tag == "bodyguard_hacker" else "shrinks char limit -5 while alive"
+						lines.append("[color=orange]MIXUP PARTNER: %s (%d HP | %s)[/color]" % [se_name, run_state.support_enemy_hp, mix_note])
 					lines.append("[color=gray]Rule: %s | Mode: $ (e.g. $atk | $foc; then %s)[/color]" % [e.rule_description_key, run_state.end_turn_keyword])
 					if e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
 						lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
 					elif e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
 						lines.append("[color=red]BANNED CHAR: '%s'[/color]" % run_state.boss_banned_char)
 			RoomData.RoomType.ACTION_CHEST:
-				lines.append("[color=aqua]CHEST: Unopened supply chest. Type *loot (or *open) to claim.[/color]")
+				if not room.draft_item_ids.is_empty():
+					var opts: Array[String] = []
+					for i in range(room.draft_item_ids.size()):
+						opts.append("%d:%s" % [i + 1, room.draft_item_ids[i]])
+					lines.append("[color=aqua]CHEST DRAFT: Pick 1 of 3 -> %s | Type *loot <1-3> (or *loot for quick take).[/color]" % " | ".join(opts))
+				else:
+					lines.append("[color=aqua]CHEST: Unopened supply chest. Type *loot (or *open) to claim.[/color]")
+			RoomData.RoomType.EVENT_GLITCH:
+				lines.append("[color=#ff66cc]TERMINAL GLITCH: A fractured console hums with raw memory.[/color]")
+				lines.append("  *glitch 1 — Bleed 15 HP for +3 permanent char_limit")
+				lines.append("  *glitch 2 — Pay 10 coins for +2 base ATK")
+				lines.append("  *glitch 3 — Disconnect safely (no cost)")
+			RoomData.RoomType.EVENT_MYSTERY:
+				lines.append("[color=aqua]MYSTERY OBJECT: A humming black casing sits on the desk.[/color]")
+				lines.append("  *mystery 1 — Inspect carefully (gain persistent lore clue)")
+				lines.append("  *mystery 2 — Touch it (random buff OR small shock)")
+				lines.append("  *mystery 3 — Ignore it safely")
+			RoomData.RoomType.ANSWER_ROOM:
+				var clue_count: int = run_state.story_clues.size()
+				var ready_tag := "[color=lime]READY FOR FINAL BOSS[/color]" if run_state.can_unlock_final_boss() else "[color=yellow]NEED MORE CLUES (%d/2)[/color]" % clue_count
+				lines.append("[color=aqua]ANSWER ROOM: The payphone is ringing. (%s)[/color]" % ready_tag)
+				lines.append("  #answer 1 (or #answer truth) — Answer with your gathered clues to challenge the Final Final Boss")
+				lines.append("  #answer 2 (or #answer leave) — Hang up and return to your Flat stronger for the next loop")
 			RoomData.RoomType.SHOP:
 				lines.append("[color=aqua]SHOP: Type *buy <1-5|code> (Coins: %d). Type *enter next when done.[/color]" % run_state.money)
 				for idx in range(run_state.shop_stock.size()):
@@ -73,20 +102,24 @@ static func describe_room(run_state: Node) -> Array[String]:
 				lines.append("[color=gray]Free-time zone (unlimited actions). Type #talk, #look, #inspect <target>, or #reply 1-3.[/color]")
 			RoomData.RoomType.SPAWN:
 				room.completed = true
-				lines.append("[color=gray]Entry hall clear (free-time zone). Type *look, *inspect <target>, or *enter next.[/color]")
+				var loop_hint := " | Loop %d shortcut: *sudo skip" % run_state.loop_count if run_state.loop_count > 1 else ""
+				lines.append("[color=gray]Entry hall clear (free-time zone). Type *look, *inspect <target>, or *enter next.%s[/color]" % loop_hint)
 	else:
 		lines.append("[color=green]Room cleared. Type *enter next to advance.[/color]")
+
+	if not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
+		lines.append("[color=yellow]Optional Bonus Door (%s): type *bonus to challenge for extra loot (never blocks exit).[/color]" % room.door_minigame_kind.replace("_", " ").to_upper())
 
 	if not room.open_exits.is_empty():
 		var exit_labels: Array[String] = []
 		for ex in room.open_exits:
 			exit_labels.append("R%d" % (ex + 1))
-		var lock_note := ""
-		if not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
-			lock_note = " [LOCKED: %s]" % room.door_minigame_kind.replace("_", " ").to_upper()
-		lines.append("[color=gray]Exits: %s (*enter next)%s[/color]" % [", ".join(exit_labels), lock_note])
+		lines.append("[color=gray]Exits: %s (*enter next)[/color]" % ", ".join(exit_labels))
 	elif room.room_type == RoomData.RoomType.BOSS and room.completed:
-		lines.append("[color=lime]Floor %d cleared! Type *enter next for Floor %d.[/color]" % [room.floor_index, room.floor_index + 1])
+		var next_dest := "Floor 2" if room.floor_index == 1 else "the Answer Room"
+		lines.append("[color=lime]Floor %d cleared! Type *enter next for %s.[/color]" % [room.floor_index, next_dest])
+	elif room.room_type == RoomData.RoomType.FINAL_BOSS and room.completed:
+		lines.append("[color=lime]FINAL FINAL BOSS DEFEATED! Type *enter next to return to your Flat.[/color]")
 
 	return lines
 
@@ -107,15 +140,15 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 		var raw_verb: String = str(seg.get("verb", ""))
 		var sigil := _extract_sigil(raw_verb)
 		var bare := _strip_sigil(raw_verb).to_lower()
-		var allow_cross_free := free_zone and sigil in ["*", "#"] and bare in ["look", "inspect", "talk", "reply", "enter", "open"]
+		var allow_cross_free := free_zone and sigil in ["*", "#"] and bare in ["look", "inspect", "talk", "reply", "enter", "open", "loot", "glitch", "mystery", "answer", "bonus"]
 		if not is_sudo and not sigil.is_empty() and sigil != mode and sigil != "@" and not allow_cross_free:
 			return {"ok": false, "bad": true, "lines": ["Wrong mode sigil '%s' (expected '%s')." % [sigil, mode]]}
 
-	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS:
+	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS:
 		if not room.completed:
 			return _execute_combat_action(run_state, room, segs)
 
-	# World / Dialog / Shop / Exit actions (free-time zones: unlimited actions)
+	# World / Dialog / Shop / Event / Exit actions (free-time zones: unlimited actions)
 	var first_verb := _strip_sigil(str(segs[0].get("verb", ""))).to_lower()
 	var tokens: Array = segs[0].get("tokens", [])
 
@@ -127,10 +160,31 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 			return _handle_inspect(run_state, room, target)
 		"enter", "open":
 			return _handle_enter_next(run_state, room)
+		"bonus":
+			if not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
+				run_state.active_door_minigame = DoorMinigame.create_state(room.door_minigame_kind, hash("door_%d_%d" % [room.floor_index, room.room_index]))
+				return {"ok": true, "free_action": true, "lines": DoorMinigame.format_intro(run_state.active_door_minigame)}
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["No optional bonus door in this room."]}
 		"loot", "rob":
 			if room.room_type == RoomData.RoomType.ACTION_CHEST and not room.completed:
-				return _handle_loot_chest(run_state, room)
+				var pick_arg := str(tokens[0]) if not tokens.is_empty() else ""
+				return _handle_loot_chest(run_state, room, pick_arg)
 			return {"ok": false, "bad": true, "lines": ["Nothing to loot here."]}
+		"glitch":
+			if room.room_type == RoomData.RoomType.EVENT_GLITCH:
+				var g_arg := str(tokens[0]) if not tokens.is_empty() else ""
+				return _handle_event_glitch(run_state, room, g_arg)
+			return {"ok": false, "bad": true, "lines": ["No terminal glitch here."]}
+		"mystery":
+			if room.room_type == RoomData.RoomType.EVENT_MYSTERY:
+				var m_arg := str(tokens[0]) if not tokens.is_empty() else ""
+				return _handle_event_mystery(run_state, room, m_arg)
+			return {"ok": false, "bad": true, "lines": ["No mystery object here."]}
+		"answer":
+			if room.room_type == RoomData.RoomType.ANSWER_ROOM:
+				var a_arg := str(tokens[0]) if not tokens.is_empty() else ""
+				return _handle_answer_room(run_state, room, a_arg)
+			return {"ok": false, "bad": true, "lines": ["No ringing phone here."]}
 		"buy":
 			if room.room_type == RoomData.RoomType.SHOP:
 				var arg := str(tokens[0]) if not tokens.is_empty() else ""
@@ -281,7 +335,7 @@ static func end_turn(run_state: Node) -> Array[String]:
 		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
 		return lines
 
-	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS:
+	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS:
 		var db := _get_game_db(run_state)
 		var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
 		if e != null and run_state.enemy_hp > 0:
@@ -314,9 +368,8 @@ static func end_turn(run_state: Node) -> Array[String]:
 				var am := run_state.get_tree().root.get_node_or_null("AudioManager") if run_state.get_tree() != null else null
 				if am != null and am.has_method("play_verge_death_finale"):
 					am.play_verge_death_finale()
-				lines.append("[color=red][DEFEAT] You collapsed in Nowhereland. Resetting run...[/color]")
-				run_state.reset_run()
-				lines.append_array(describe_room(run_state))
+				run_state.last_loop_outcome = "defeat"
+				lines.append("[color=red][DEFEAT] You collapsed in Nowhereland... waking up back in your Small Flat.[/color]")
 	else:
 		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
 
@@ -357,18 +410,109 @@ static func _apply_active_item(run_state: Node, icode: String) -> Dictionary:
 		_:
 			return {"msg": "[color=gray]Used %s.[/color]" % icode}
 
-static func _handle_loot_chest(run_state: Node, room: RoomData) -> Dictionary:
+static func _handle_loot_chest(run_state: Node, room: RoomData, pick_arg: String = "") -> Dictionary:
 	room.completed = true
+	room.event_resolved = true
 	var lines: Array[String] = []
-	for item_code in room.reward_item_ids:
-		if run_state.add_item(item_code):
-			lines.append("[color=lime]Looted item: %s[/color]" % item_code)
+	var chosen_code := ""
+	if not room.draft_item_ids.is_empty():
+		var idx := 0
+		if pick_arg.is_valid_int():
+			idx = clampi(pick_arg.to_int() - 1, 0, room.draft_item_ids.size() - 1)
+		elif not pick_arg.is_empty():
+			for i in range(room.draft_item_ids.size()):
+				if room.draft_item_ids[i].to_lower() == pick_arg.to_lower():
+					idx = i
+					break
+		chosen_code = room.draft_item_ids[idx]
+		if run_state.add_item(chosen_code):
+			lines.append("[color=lime]Drafted item (%d/3): %s[/color]" % [idx + 1, chosen_code])
+	else:
+		for item_code in room.reward_item_ids:
+			if run_state.add_item(item_code):
+				lines.append("[color=lime]Looted item: %s[/color]" % item_code)
 	for p_code in room.reward_pickup_ids:
 		if run_state.add_pickup(p_code, 1):
 			lines.append("[color=lime]Looted pickup: %s[/color]" % p_code)
 	run_state.add_pickup("coins", 8)
 	lines.append("[color=lime]Looted 8 coins. Type *enter next to advance.[/color]")
-	return {"ok": true, "lines": lines}
+	return {"ok": true, "free_action": true, "lines": lines}
+
+static func _handle_event_glitch(run_state: Node, room: RoomData, arg: String) -> Dictionary:
+	if room.completed:
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Terminal glitch already resolved. Type *enter next.[/color]"]}
+	match arg.strip_edges().to_lower():
+		"1", "hp", "limit":
+			if run_state.hp <= 15:
+				return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=red]Not enough HP to bleed safely (need >15 HP).[/color]"]}
+			run_state.hp -= 15
+			run_state.char_limit += 3
+			room.completed = true
+			room.event_resolved = true
+			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -15 HP -> char_limit permanently increased to %d![/color]" % run_state.char_limit, "[color=gray]Type *enter next to advance.[/color]"]}
+		"2", "coins", "atk":
+			if run_state.money < 10:
+				return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=red]Need 10 coins (have %d).[/color]" % run_state.money]}
+			run_state.money -= 10
+			run_state.base_atk += 2
+			room.completed = true
+			room.event_resolved = true
+			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -10 coins -> base ATK permanently increased to %d![/color]" % run_state.base_atk, "[color=gray]Type *enter next to advance.[/color]"]}
+		"3", "skip", "leave":
+			room.completed = true
+			room.event_resolved = true
+			return {"ok": true, "free_action": true, "lines": ["[color=gray]You unplug safely. Type *enter next to advance.[/color]"]}
+		_:
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: *glitch <1|2|3> (1=-15HP/+3 char_limit, 2=-10c/+2 ATK, 3=skip)."]}
+
+static func _handle_event_mystery(run_state: Node, room: RoomData, arg: String) -> Dictionary:
+	if room.completed:
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Mystery object already resolved. Type *enter next.[/color]"]}
+	match arg.strip_edges().to_lower():
+		"1", "inspect":
+			var clue_key := "mystery_f%d_r%d" % [room.floor_index, room.room_index]
+			run_state.record_story_clue(clue_key)
+			room.completed = true
+			room.event_resolved = true
+			return {"ok": true, "free_action": true, "lines": ["[color=aqua]INSPECTED: You decode a serial number etched inside the casing. [CLUE SAVED: %s] (Total clues: %d)[/color]" % [clue_key, run_state.story_clues.size()], "[color=gray]Type *enter next to advance.[/color]"]}
+		"2", "touch":
+			room.completed = true
+			room.event_resolved = true
+			if (room.floor_index + room.room_index + run_state.loop_count) % 2 == 0:
+				run_state.hp = mini(run_state.max_hp, run_state.hp + 20)
+				run_state.add_pickup("coins", 6)
+				return {"ok": true, "free_action": true, "lines": ["[color=lime]WARM PULSE: +20 HP and +6 coins! Type *enter next to advance.[/color]"]}
+			run_state.hp = maxi(1, run_state.hp - 8)
+			run_state.base_atk += 1
+			return {"ok": true, "free_action": true, "lines": ["[color=yellow]STATIC SHOCK: -8 HP, but your terminal hums (+1 base ATK). Type *enter next.[/color]"]}
+		"3", "ignore", "leave":
+			room.completed = true
+			room.event_resolved = true
+			return {"ok": true, "free_action": true, "lines": ["[color=gray]You leave the casing untouched. Type *enter next to advance.[/color]"]}
+		_:
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: *mystery <1|2|3> (1=inspect for clue, 2=touch, 3=ignore)."]}
+
+static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) -> Dictionary:
+	var choice := arg.strip_edges().to_lower()
+	match choice:
+		"1", "truth", "boss", "fight":
+			run_state.record_phone_answer("endgame_call", "truth")
+			if run_state.can_unlock_final_boss():
+				room.completed = true
+				room.event_resolved = true
+				run_state.enter_room(1)
+				var out: Array[String] = ["[color=lime]PHONE ACCEPTED: Your gathered clues unlock the final lock![/color]"]
+				out.append_array(describe_room(run_state))
+				return {"ok": true, "transition": true, "dest_label": "FINAL FINAL BOSS", "lines": out}
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=yellow]STATIC ON THE LINE: You need at least 2 persistent clues from NPC meetups/mystery objects (have %d). Type #answer leave to return to your Flat and loop stronger.[/color]" % run_state.story_clues.size()]}
+		"2", "leave", "flat", "home":
+			run_state.record_phone_answer("endgame_call", "leave")
+			run_state.last_loop_outcome = "left_stronger"
+			run_state.base_atk += 1
+			room.completed = true
+			return {"ok": true, "open_flat": true, "lines": ["[color=aqua]You hang up and step back into your Flat (+1 persistent ATK for Loop %d).[/color]" % (run_state.loop_count + 1)]}
+		_:
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: #answer <1/truth | 2/leave>"]}
 
 static func _handle_shop_buy(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	if arg.is_empty():
@@ -404,19 +548,36 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 	var is_sudo: bool = run_state.has_method("has_sudo") and bool(run_state.has_sudo())
 	if not is_sudo and not room.completed and room.room_type != RoomData.RoomType.SHOP and room.room_type != RoomData.RoomType.SPAWN:
 		return {"ok": false, "bad": false, "lines": ["[color=red]Finish the current room first![/color]"]}
-	if not is_sudo and not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
-		run_state.active_door_minigame = DoorMinigame.create_state(room.door_minigame_kind, hash("door_%d_%d" % [room.floor_index, room.room_index]))
-		return {"ok": true, "free_action": true, "lines": DoorMinigame.format_intro(run_state.active_door_minigame)}
 	room.completed = true
+	if room.room_type == RoomData.RoomType.ANSWER_ROOM and not room.event_resolved:
+		return {"ok": false, "bad": false, "lines": ["[color=yellow]Answer the phone first: #answer truth or #answer leave.[/color]"]}
 	if not room.open_exits.is_empty():
 		var next_idx: int = room.open_exits[0]
 		run_state.enter_room(next_idx)
-		return {"ok": true, "transition": true, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
+		var next_room: RoomData = run_state.get_current_room()
+		var launch_door_boss := (next_room != null and next_room.room_type == RoomData.RoomType.BOSS and next_room.floor_index == 1 and not next_room.completed)
+		var launch_bsod := (next_room != null and next_room.room_type == RoomData.RoomType.BOSS and next_room.floor_index == 2 and not next_room.completed)
+		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
 	if room.room_type == RoomData.RoomType.BOSS:
-		if run_state.current_floor < 2:
-			run_state.generate_floor(run_state.current_floor + 1)
-			return {"ok": true, "transition": true, "dest_label": "FLOOR %d" % run_state.current_floor, "lines": describe_room(run_state)}
-		return {"ok": true, "lines": ["[color=lime][VICTORY] Demo Floor 2 Boss defeated! Type reset or @quit.[/color]"]}
+		if run_state.current_floor == 1:
+			run_state.generate_floor(2)
+			return {"ok": true, "transition": true, "dest_label": "FLOOR 2", "lines": describe_room(run_state)}
+		if run_state.current_floor == 2:
+			run_state.generate_floor(3)
+			return {"ok": true, "transition": true, "dest_label": "ANSWER ROOM", "lines": describe_room(run_state)}
+	if room.room_type == RoomData.RoomType.FINAL_BOSS:
+		run_state.last_loop_outcome = "final_boss_victory"
+		return {
+			"ok": true,
+			"open_flat": true,
+			"lines": [
+				"[color=lime]========================================[/color]",
+				"[color=lime]  DEMO COMPLETE — PARABOLAN DUST v0.1.1 [/color]",
+				"[color=lime]========================================[/color]",
+				"[color=aqua]You cleared the Final Boss! Wishlist & share if you enjoyed the demo.[/color]",
+				"[color=yellow]Returning to your Small Flat — step out the Front Door to begin Loop %d![/color]" % (run_state.loop_count + 1)
+			]
+		}
 	return {"ok": false, "bad": false, "lines": ["No exits available."]}
 
 static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
@@ -442,8 +603,14 @@ static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 			npc_labels.append("%s (%s)" % [str(st.get("name", cid)), run_state.get_npc_attitude_label(int(st.get("attitude", 0)))])
 		lines.append("[color=aqua]Present: %s[/color]" % ", ".join(npc_labels))
 
-	lines.append("[color=gray]Inspectable: %s[/color]" % ", ".join(targets))
-	lines.append("[color=gray]Use *inspect <target> (free action).[/color]")
+	var colored_targets: Array[String] = []
+	for t in targets:
+		if run_state.has_inspected_target(room, t):
+			colored_targets.append("[color=#6ee7b7]%s[/color]" % t)
+		else:
+			colored_targets.append("[color=#ffd54f]%s[/color]" % t)
+	lines.append("[color=gray]Inspectable:[/color] %s" % ", ".join(colored_targets))
+	lines.append("[color=gray]Use *inspect <target> (free action). [color=#6ee7b7]Green[/color] = already inspected.[/color]")
 	return {"ok": true, "free_action": true, "lines": lines}
 
 static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> Dictionary:
@@ -549,15 +716,19 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 	match choice:
 		"1", "story", "trust":
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "story", 1, "")
+			run_state.record_story_clue("meetup_" + npc_id)
+			run_state.mark_dialogue_read("dlg_%s_story" % npc_id)
 			room.completed = true
-			lines.append("[color=lime]%s warms up to you. (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])
+			lines.append("[color=lime]%s warms up to you. [CLUE SAVED: meetup_%s] (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), npc_id, run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])
 		"2", "info", "code":
 			var code_hint := "$foc | $atk" if npc_id == "arp" else ("$def clears shrink" if npc_id == "emma" else "wire_order +20")
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "info", 0, code_hint)
+			run_state.record_story_clue("code_" + npc_id)
+			run_state.mark_dialogue_read("dlg_%s_info" % npc_id)
 			if run_state.has_method("register_discovered_command"):
 				run_state.register_discovered_command(code_hint)
 			room.completed = true
-			lines.append("[color=#ff66cc][NEW CODE][/color] [color=aqua]%s whispers: '[b]%s[/b]' (etched onto tablet back).[/color]" % [str(st["name"]), code_hint])
+			lines.append("[color=#ff66cc][NEW CODE][/color] [color=aqua]%s whispers: '[b]%s[/b]' (etched onto tablet back; clue saved).[/color]" % [str(st["name"]), code_hint])
 		"3", "supplies", "coins":
 			var att_delta := 0 if npc_id == "arp" else -1
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "supplies", att_delta, "")
@@ -591,4 +762,8 @@ static func _room_type_label(rt: int) -> String:
 		RoomData.RoomType.SHOP: return "SHOP"
 		RoomData.RoomType.BOSS: return "BOSS"
 		RoomData.RoomType.LOCKED_BONUS: return "LOCKED BONUS"
+		RoomData.RoomType.EVENT_GLITCH: return "TERMINAL GLITCH"
+		RoomData.RoomType.EVENT_MYSTERY: return "MYSTERY OBJECT"
+		RoomData.RoomType.ANSWER_ROOM: return "ANSWER ROOM"
+		RoomData.RoomType.FINAL_BOSS: return "FINAL FINAL BOSS"
 		_: return "ROOM"

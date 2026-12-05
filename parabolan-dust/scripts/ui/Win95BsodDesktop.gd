@@ -221,7 +221,7 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 							safe_left += 1
 					if safe_left == 0:
 						_done_apps["minesweeper"] = true
-						_status_msg = "MINESWEEP.EXE CLEARED! Open PAINT or SOLITAIRE."
+						_status_msg = "MINESWEEP.EXE CLEARED! -33% BOSS INTEGRITY! Open PAINT or SOLITAIRE."
 						if am: am.play_sfx("item_attained")
 						_check_all_done()
 			queue_redraw()
@@ -242,7 +242,7 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 					if b: rem += 1
 				if rem == 0:
 					_done_apps["paint"] = true
-					_status_msg = "PAINT.EXE VRAM PATCHED! Complete remaining apps."
+					_status_msg = "PAINT.EXE VRAM PATCHED! -33% BOSS INTEGRITY! Complete remaining apps."
 					if am: am.play_sfx("item_attained")
 					_check_all_done()
 			queue_redraw()
@@ -263,7 +263,7 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 					if am: am.play_sfx("menu_select", 0.04, 0.08)
 					if _sol_next > 6:
 						_done_apps["solitaire"] = true
-						_status_msg = "SOLITAIRE.EXE DEFRAGGED!"
+						_status_msg = "SOLITAIRE.EXE DEFRAGGED! -34% BOSS INTEGRITY!"
 						if am: am.play_sfx("item_attained")
 						_check_all_done()
 				else:
@@ -316,7 +316,7 @@ func _draw() -> void:
 			var tag := lbl + (" [OK]" if _done_apps[aid] else "")
 			draw_string(_font, Vector2(ir.position.x, ir.position.y + 52.0), tag, HORIZONTAL_ALIGNMENT_CENTER, ir.size.x, 10, Color.YELLOW if _done_apps[aid] else Color.WHITE)
 
-	# Active Win95 Window with classic beveled chrome + _ [] X titlebar buttons
+	# Active Win95 Window with classic beveled chrome + BOSS INTEGRITY PURGE BAR + X button
 	var wr := _get_window_rect()
 	_draw_bevel_box(wr, true, WIN_FACE)
 	var tb := Rect2(wr.position.x + 4.0, wr.position.y + 4.0, wr.size.x - 8.0, 24.0)
@@ -324,9 +324,17 @@ func _draw() -> void:
 	var close_r := Rect2(tb.end.x - 20.0, tb.position.y + 3.0, 17.0, 17.0)
 	_btn_rects["win_close"] = close_r
 	_draw_bevel_box(close_r, true, WIN_FACE)
+	var cleared_n := (1 if _done_apps["minesweeper"] else 0) + (1 if _done_apps["paint"] else 0) + (1 if _done_apps["solitaire"] else 0)
+	var boss_hp_pct := maxi(0, 100 - cleared_n * 33 - (1 if cleared_n == 3 else 0))
 	if _font:
-		draw_string(_font, tb.position + Vector2(8.0, 17.0), "%s.EXE - Windows 95" % _current_app.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 36.0, 12, Color.WHITE)
+		draw_string(_font, tb.position + Vector2(8.0, 17.0), "%s.EXE | BSOD BOSS HP: %d%% (%d/3 PURGED)" % [_current_app.to_upper(), boss_hp_pct, cleared_n], HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 36.0, 11, Color.YELLOW if cleared_n > 0 else Color.WHITE)
 		draw_string(_font, close_r.position + Vector2(4.0, 13.0), "X", HORIZONTAL_ALIGNMENT_LEFT, 14.0, 12, Color.BLACK)
+	# Visual Boss Integrity HP bar right under the titlebar
+	var hp_bg := Rect2(wr.position.x + 8.0, wr.position.y + 30.0, wr.size.x - 16.0, 10.0)
+	_draw_bevel_box(hp_bg, false, Color(0.15, 0.05, 0.08))
+	var fill_w := maxf(0.0, (hp_bg.size.x - 4.0) * (float(boss_hp_pct) / 100.0))
+	if fill_w > 0.5:
+		draw_rect(Rect2(hp_bg.position.x + 2.0, hp_bg.position.y + 2.0, fill_w, hp_bg.size.y - 4.0), Color(0.88, 0.16, 0.22), true)
 
 	# Render active app body
 	if _current_app == "minesweeper":

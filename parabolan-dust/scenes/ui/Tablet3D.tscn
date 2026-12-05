@@ -48,7 +48,7 @@ light_energy = 1.25
 
 [node name="TabletPivot" type="Node3D" parent="."]
 unique_name_in_owner = true
-transform = Transform3D(1, 0, 0, 0, 0.970296, 0.241922, 0, -0.241922, 0.970296, 0, -0.44, 0)
+transform = Transform3D(1, 0, 0, 0, 0.984808, 0.173648, 0, -0.173648, 0.984808, 0, -0.38, -0.26)
 
 [node name="CasingMesh" type="MeshInstance3D" parent="TabletPivot"]
 unique_name_in_owner = true
@@ -109,7 +109,7 @@ theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_fonts/normal_font = ExtResource("4_font")
 theme_override_fonts/bold_font = ExtResource("4_font")
-theme_override_font_sizes/normal_font_size = 15
-theme_override_font_sizes/bold_font_size = 15
+theme_override_font_sizes/normal_font_size = 11
+theme_override_font_sizes/bold_font_size = 11
 bbcode_enabled = true
 text = ""

@@ -38,16 +38,22 @@ func _ready() -> void:
 	_apply_retro_cursor()
 
 func _load_cursor_tex(res_path: String) -> Texture2D:
+	var img: Image = null
 	if ResourceLoader.exists(res_path):
 		var t := load(res_path) as Texture2D
 		if t != null:
-			return t
-	var abs_p := ProjectSettings.globalize_path(res_path)
-	if FileAccess.file_exists(abs_p):
-		var img := Image.load_from_file(abs_p)
-		if img != null:
-			return ImageTexture.create_from_image(img)
-	return null
+			img = t.get_image()
+	if img == null:
+		var abs_p := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_p):
+			img = Image.load_from_file(abs_p)
+	if img == null:
+		return null
+	# Pixelate to chunky low-res retro cursor (12x12 -> 24x24 nearest-neighbor)
+	var low := img.duplicate() as Image
+	low.resize(12, 12, Image.INTERPOLATE_NEAREST)
+	low.resize(24, 24, Image.INTERPOLATE_NEAREST)
+	return ImageTexture.create_from_image(low)
 
 func _apply_retro_cursor() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -58,7 +64,7 @@ func _apply_retro_cursor() -> void:
 		Input.set_custom_mouse_cursor(arrow, Input.CURSOR_POINTING_HAND, Vector2(2, 2))
 	var ibeam := _load_cursor_tex("res://assets/ui/cursors/ibeam.png")
 	if ibeam != null:
-		Input.set_custom_mouse_cursor(ibeam, Input.CURSOR_IBEAM, Vector2(8, 12))
+		Input.set_custom_mouse_cursor(ibeam, Input.CURSOR_IBEAM, Vector2(10, 12))
 
 func set_aspect_mode(mode: String) -> void:
 	var canonical: String = ASPECT_ALIASES.get(mode, mode)

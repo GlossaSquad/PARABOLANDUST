@@ -257,8 +257,39 @@ func _process(_delta: float) -> bool:
 	_flat.exit_flat()
 	_flat_host.free()
 
+	# CHK-CODE-16: Whole-run pre-generation (F1=6, F2=7, F3=Answer+FinalBoss), events, and Answer Room gate
+	var rs: Node = root.get_node_or_null("RunState")
+	if rs == null:
+		failures.append("CHK-CODE-16 failed: RunState autoload not found")
+	else:
+		rs.story_clues.clear()
+		rs.phone_answers.clear()
+		rs.pregenerate_whole_run(4242)
+		var f1: Array = rs.all_floors.get(1, [])
+		var f2: Array = rs.all_floors.get(2, [])
+		var f3: Array = rs.all_floors.get(3, [])
+		if f1.size() != 6 or f2.size() != 7 or f3.size() != 2:
+			failures.append("CHK-CODE-16 failed: expected floor sizes 6/7/2, got %d/%d/%d" % [f1.size(), f2.size(), f3.size()])
+		else:
+			if f1[0].room_type != RoomData.RoomType.SPAWN or f1[1].room_type != RoomData.RoomType.ACTION_FIGHT or f1[4].room_type != RoomData.RoomType.SHOP or f1[5].room_type != RoomData.RoomType.BOSS:
+				failures.append("CHK-CODE-16 failed: F1 layout mismatch")
+			if f2[0].room_type != RoomData.RoomType.SPAWN or f2[1].room_type != RoomData.RoomType.ACTION_FIGHT or f2[5].room_type != RoomData.RoomType.SHOP or f2[6].room_type != RoomData.RoomType.BOSS:
+				failures.append("CHK-CODE-16 failed: F2 layout mismatch")
+			if f1[0].room_spec.is_empty() or f2[6].room_spec.is_empty():
+				failures.append("CHK-CODE-16 failed: room_spec not pre-generated up front")
+		# Test Answer Room gate (blocked with 0 clues -> unlocked with 2 clues)
+		rs.generate_floor(3)
+		var ans_blocked := GameplayLoop.execute_action(rs, {"segments": [{"verb": "#answer", "tokens": ["truth"]}]})
+		if bool(ans_blocked.get("ok", false)):
+			failures.append("CHK-CODE-16 failed: Answer Room should block Final Boss when clues < 2")
+		rs.record_story_clue("meetup_arp")
+		rs.record_story_clue("mystery_f2_r2")
+		var ans_ok := GameplayLoop.execute_action(rs, {"segments": [{"verb": "#answer", "tokens": ["truth"]}]})
+		if not bool(ans_ok.get("ok", false)) or not bool(ans_ok.get("transition", false)):
+			failures.append("CHK-CODE-16 failed: Answer Room should unlock Final Boss with 2 clues")
+
 	if failures.is_empty():
-		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..15)")
+		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..16)")
 		quit(0)
 	else:
 		for f in failures:

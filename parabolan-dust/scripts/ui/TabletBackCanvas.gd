@@ -17,9 +17,9 @@ func _draw() -> void:
 	for st in strokes:
 		if st is Array:
 			if st.size() == 1:
-				draw_circle(st[0] as Vector2, 2.5, col)
+				draw_circle(st[0] as Vector2, 1.0, col)
 			elif st.size() >= 2:
 				var pts := PackedVector2Array()
 				for p in st:
 					pts.append(p as Vector2)
-				draw_polyline(pts, col, 4.0, true)
+				draw_polyline(pts, col, 1.8, true)
