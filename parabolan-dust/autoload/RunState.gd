@@ -31,6 +31,12 @@ var money: int = 0
 
 # Turn & Room state
 var turn_action_used: bool = false
+var turn_chars_remaining: int = 30
+var next_turn_char_debt: int = 0
+var turn_verb_counts: Dictionary = {} # verb -> count this turn
+var command_memory: Dictionary = {} # verb -> true if repeated (triggers next-turn penalty roll)
+var turn_locked_verbs: Dictionary = {} # verb -> true ("command not found" this turn)
+var turn_double_cost_verbs: Dictionary = {} # verb -> true (2x char cost this turn)
 var clickbait_used_in_room: bool = false
 var current_floor: int = 1
 var current_room_idx: int = 0
@@ -55,6 +61,8 @@ var active_used_in_room: Dictionary = {}
 var fs_edits_in_room: int = 0
 var boss_wire_order: Array[String] = []
 var boss_banned_char: String = ""
+var combat_enemies: Array[Dictionary] = []
+var player_parry_active: bool = false
 var shop_stock: Array[Dictionary] = []
 var active_door_minigame: Dictionary = {}
 var active_door_boss: Dictionary = {}
@@ -398,12 +406,20 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	pickup_counts.clear()
 	money = 0
 	turn_action_used = false
+	turn_chars_remaining = char_limit
+	next_turn_char_debt = 0
+	turn_verb_counts.clear()
+	command_memory.clear()
+	turn_locked_verbs.clear()
+	turn_double_cost_verbs.clear()
 	clickbait_used_in_room = false
 	shop_stock.clear()
 	inspected_rooms.clear()
 	enemy_atk_override = -1
 	support_enemy_id = ""
 	support_enemy_hp = 0
+	combat_enemies.clear()
+	player_parry_active = false
 	fs_edits_in_room = 0
 	active_door_minigame.clear()
 	active_door_boss.clear()
@@ -642,7 +658,8 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 
 	var mid_start := 2
 	var mid_end := room_count - 3 # 3 on F1, 4 on F2
-	var second_fight_idx := rng.randi_range(mid_start, mid_end)
+	# Never place two ACTION_FIGHT rooms back-to-back; index 2 is always a non-fight/event slot.
+	var second_fight_idx := rng.randi_range(mini(mid_end, mid_start + 1), mid_end)
 	var non_fight_pool := [
 		RoomData.RoomType.ACTION_CHEST,
 		RoomData.RoomType.ACTION_DIALOG,
@@ -688,15 +705,19 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 			var primary_e: String = reg_enemies[rng.randi_range(0, reg_enemies.size() - 1)]
 			r.enemy_id = primary_e
 			r.enemy_ids = [primary_e]
-			# Second fight on each floor can roll a multi-enemy mixup (Bodyguard+Hacker or Rule Stack)
-			if i > 1:
-				if floor_idx == 1:
-					r.mixup_tag = "bodyguard_hacker"
-					r.enemy_ids = ["static_hound", "flag_jammer"]
-					r.enemy_id = "static_hound"
-				else:
-					r.mixup_tag = "rule_stack"
-					r.enemy_ids = [primary_e, "syntax_leech"]
+			# Roll 1-3 enemies (max 3) for regular encounters
+			var extra_count := 0
+			if i > 1 or floor_idx >= 2:
+				extra_count = rng.randi_range(1, 2)
+			elif rng.randf() < 0.45:
+				extra_count = 1
+			for _ei in range(extra_count):
+				if r.enemy_ids.size() >= 3:
+					break
+				var pick_e: String = reg_enemies[rng.randi_range(0, reg_enemies.size() - 1)]
+				r.enemy_ids.append(pick_e)
+			if r.enemy_ids.size() > 1 and i > 1:
+				r.mixup_tag = "bodyguard_hacker" if floor_idx == 1 else "rule_stack"
 		elif r.room_type == RoomData.RoomType.BOSS:
 			r.enemy_id = "rust_warden" if floor_idx == 1 else "null_auditor"
 			r.enemy_ids = [r.enemy_id]
@@ -810,10 +831,58 @@ func has_passive_tag(tag: String) -> bool:
 func get_effective_char_limit() -> int:
 	return char_limit_override if char_limit_override > 0 else char_limit
 
+func begin_player_turn() -> Array[String]:
+	var notes: Array[String] = []
+	var budget := maxi(0, get_effective_char_limit() - next_turn_char_debt)
+	if next_turn_char_debt > 0:
+		notes.append("[color=yellow]OVERDRIVE DEBT: -%d chars this turn (%d available).[/color]" % [next_turn_char_debt, budget])
+	next_turn_char_debt = 0
+	turn_chars_remaining = budget
+	turn_action_used = (turn_chars_remaining <= 0)
+	turn_verb_counts.clear()
+	turn_locked_verbs.clear()
+	turn_double_cost_verbs.clear()
+	for v in command_memory.keys():
+		var r := randf()
+		if r < 0.40:
+			turn_locked_verbs[v] = true
+			notes.append("[color=red]MEMORY FAULT: '%s' -> command not found this turn.[/color]" % str(v))
+		elif r < 0.80:
+			turn_double_cost_verbs[v] = true
+			notes.append("[color=orange]MEMORY TAX: '%s' costs 2x chars this turn.[/color]" % str(v))
+	command_memory.clear()
+	return notes
+
+func get_command_char_cost(segs: Array, base_chars: int) -> int:
+	var mult := 1
+	for seg in segs:
+		var v := str(seg.get("verb", "")).to_lower()
+		if turn_double_cost_verbs.has(v):
+			mult = 2
+			break
+	return base_chars * mult
+
+func record_turn_verbs(segs: Array) -> Array[String]:
+	var notes: Array[String] = []
+	for seg in segs:
+		var v := str(seg.get("verb", "")).to_lower()
+		var cnt := int(turn_verb_counts.get(v, 0)) + 1
+		turn_verb_counts[v] = cnt
+		if cnt >= 2 and not command_memory.has(v):
+			command_memory[v] = true
+			notes.append("[color=yellow]MEMORY: repeated '%s' saved (next turn risk: 2x cost or not found).[/color]" % v)
+	return notes
+
 func enter_room(room_idx: int) -> void:
 	active_test_room = null
 	current_room_idx = room_idx
 	turn_action_used = false
+	turn_chars_remaining = char_limit
+	next_turn_char_debt = 0
+	turn_verb_counts.clear()
+	command_memory.clear()
+	turn_locked_verbs.clear()
+	turn_double_cost_verbs.clear()
 	clickbait_used_in_room = false
 	# Hunger/Thirst survival drain frozen for demo (see docs/specs/cut_for_demo_ideas.md)
 	var room := get_current_room()
@@ -825,34 +894,89 @@ func _init_room_state(room: RoomData) -> void:
 	enemy_atk_override = -1
 	support_enemy_id = ""
 	support_enemy_hp = 0
+	combat_enemies.clear()
+	player_parry_active = false
 	player_block = 0
 	shield_active = false
 	last_combat_verb = ""
 	char_limit_override = 0
+	turn_action_used = false
+	turn_chars_remaining = get_effective_char_limit()
+	next_turn_char_debt = 0
+	turn_verb_counts.clear()
+	command_memory.clear()
+	turn_locked_verbs.clear()
+	turn_double_cost_verbs.clear()
 	active_used_in_room.clear()
 	fs_edits_in_room = 0
 	active_door_minigame.clear()
 	boss_wire_order.clear()
 	boss_banned_char = ""
 	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS:
-		var e = GameDB.enemies.get(room.enemy_id, null)
-		if e != null:
-			enemy_hp = e.max_hp + (35 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
-			enemy_atk_override = e.base_atk + (4 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
-			roll_boss_twist(e)
-		if room.enemy_ids.size() > 1:
-			support_enemy_id = room.enemy_ids[1]
-			var se = GameDB.enemies.get(support_enemy_id, null)
-			support_enemy_hp = se.max_hp if se != null else 20
-			if room.mixup_tag == "rule_stack":
-				char_limit_override = maxi(16, char_limit - 5)
+		combat_enemies.clear()
+		player_parry_active = false
+		var ids_to_spawn: Array[String] = []
+		for eid in room.enemy_ids:
+			if ids_to_spawn.size() >= 3:
+				break
+			ids_to_spawn.append(str(eid))
+		if ids_to_spawn.is_empty() and not room.enemy_id.is_empty():
+			ids_to_spawn.append(room.enemy_id)
+		var is_final := (room.room_type == RoomData.RoomType.FINAL_BOSS)
+		for idx in range(ids_to_spawn.size()):
+			var eid: String = ids_to_spawn[idx]
+			var e = GameDB.enemies.get(eid, null)
+			if e != null:
+				# Rebalanced HP (+60% for multi-action turns) & final boss scaling
+				var scaled_hp := int(round(float(e.max_hp) * 1.6)) + (45 if is_final and idx == 0 else 0)
+				var scaled_atk: int = int(e.base_atk) + (4 if is_final and idx == 0 else 0)
+				combat_enemies.append({
+					"id": eid,
+					"name": e.display_name_key,
+					"hp": scaled_hp,
+					"max_hp": scaled_hp,
+					"atk": scaled_atk,
+					"coins": e.money_drop,
+					"stun_turns": 0,
+					"atk_debuff": 0,
+					"hex_turns": 0,
+				})
+				if idx == 0:
+					roll_boss_twist(e)
+		if room.mixup_tag == "rule_stack" and combat_enemies.size() > 1:
+			char_limit_override = maxi(16, char_limit - 5)
+		sync_legacy_enemy_fields()
 	elif room.room_type == RoomData.RoomType.SHOP and shop_stock.is_empty():
 		_generate_shop_stock(room.floor_index)
+	turn_chars_remaining = get_effective_char_limit()
+	turn_action_used = false
 
 func get_effective_enemy_atk(e) -> int:
 	if enemy_atk_override >= 0:
 		return enemy_atk_override
 	return e.base_atk if e != null else 0
+
+func sync_legacy_enemy_fields() -> void:
+	enemy_hp = 0
+	enemy_atk_override = -1
+	support_enemy_id = ""
+	support_enemy_hp = 0
+	for i in range(combat_enemies.size()):
+		var ce: Dictionary = combat_enemies[i]
+		var hp_val: int = int(ce.get("hp", 0))
+		if hp_val > 0 and enemy_hp <= 0:
+			enemy_hp = hp_val
+			enemy_atk_override = int(ce.get("atk", 0))
+		elif hp_val > 0 and support_enemy_hp <= 0:
+			support_enemy_id = str(ce.get("id", ""))
+			support_enemy_hp = hp_val
+
+func get_alive_enemy_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(combat_enemies.size()):
+		if int(combat_enemies[i].get("hp", 0)) > 0:
+			out.append(i)
+	return out
 
 func roll_boss_twist(e) -> void:
 	if e == null:

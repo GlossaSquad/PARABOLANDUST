@@ -1058,8 +1058,32 @@ func _compute_enemy_aabb(root: Node3D) -> AABB:
 			stack.append(ch)
 	return combined
 
-func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
+func spawn_enemies(enemy_ids: Array, is_boss: bool = false) -> bool:
 	clear_enemy()
+	var valid_ids: Array[String] = []
+	for eid in enemy_ids:
+		var s := str(eid)
+		if not s.is_empty():
+			valid_ids.append(s)
+		if valid_ids.size() >= 3:
+			break
+	if valid_ids.is_empty():
+		return false
+	var x_offsets: Array[float] = [0.0]
+	if valid_ids.size() == 2:
+		x_offsets = [-1.25, 1.25]
+	elif valid_ids.size() == 3:
+		x_offsets = [-2.05, 0.0, 2.05]
+	var any_ok := false
+	for i in range(valid_ids.size()):
+		if _spawn_single_enemy_at(valid_ids[i], is_boss, x_offsets[i], i):
+			any_ok = true
+	return any_ok
+
+func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
+	return spawn_enemies([enemy_id], is_boss)
+
+func _spawn_single_enemy_at(enemy_id: String, is_boss: bool, x_offset: float, slot_idx: int) -> bool:
 	if enemy_id.is_empty():
 		return false
 
@@ -1089,10 +1113,10 @@ func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
 	if not idle_frames.is_empty():
 		_ensure_enemy_root()
 		var pivot := Node3D.new()
-		pivot.name = "EnemyPivot_" + enemy_id
+		pivot.name = "EnemyPivot_%d_%s" % [slot_idx, enemy_id]
 		_enemy_hover = enemy_id in ["flag_jammer", "null_auditor", "win95_bsod", "pencil_boss", "rhythm_phantom"]
 		_enemy_base_y = 0.20 if _enemy_hover else 0.0
-		pivot.position = Vector3(0.0, _enemy_base_y, ENEMY_BASE_Z)
+		pivot.position = Vector3(x_offset, _enemy_base_y, ENEMY_BASE_Z)
 		_enemy_root.add_child(pivot)
 
 		var target_h := 2.65 if is_boss else (1.95 if enemy_id in ["fluffy_rabbit", "syntax_leech"] else 2.30)
@@ -1105,9 +1129,14 @@ func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
 		bb.set_idle_frames(idle_frames, 3.2 if is_boss else 2.6, _enemy_pixel_h)
 		bb.set_jitter(_enemy_jitter_amount(enemy_id))
 
-		_enemy_attack_frames = _existing_paths([sprite_dir + "attack_0.png", sprite_dir + "attack_1.png"])
-		_enemy_hurt_frames = _existing_paths([sprite_dir + "hurt.png"])
-		_enemy_billboard = bb
+		if slot_idx == 0 or _enemy_mesh_pivot == null:
+			_enemy_attack_frames = _existing_paths([sprite_dir + "attack_0.png", sprite_dir + "attack_1.png"])
+			_enemy_hurt_frames = _existing_paths([sprite_dir + "hurt.png"])
+			_enemy_billboard = bb
+			_enemy_mesh_pivot = pivot
+			_enemy_time = 0.0
+			_enemy_hit_flash = 0.0
+			_enemy_attack_lunge = 0.0
 
 		var rim := OmniLight3D.new()
 		rim.position = Vector3(0.0, target_h * 0.72, 0.95)
@@ -1117,11 +1146,7 @@ func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
 		rim.shadow_enabled = false
 		pivot.add_child(rim)
 
-		_enemy_mesh_pivot = pivot
-		_enemy_time = 0.0
-		_enemy_hit_flash = 0.0
-		_enemy_attack_lunge = 0.0
-		_clear_furniture_near_enemy(Vector2(0.0, ENEMY_BASE_Z), 2.35 if is_boss else 2.10)
+		_clear_furniture_near_enemy(Vector2(x_offset, ENEMY_BASE_Z), 2.35 if is_boss else 2.10)
 		return true
 
 	# Legacy .glb fallback if no 2D sprite exists

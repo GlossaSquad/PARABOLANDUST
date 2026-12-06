@@ -27,6 +27,13 @@ static func parse_command(raw: String, limit: int, end_kw: String) -> Dictionary
 	if is_end_turn(trimmed, end_kw):
 		return {"ok": true, "type": "end_turn"}
 
+	var auto_end_turn := false
+	if not end_kw.is_empty() and trimmed.ends_with(end_kw):
+		auto_end_turn = true
+		trimmed = trimmed.substr(0, trimmed.length() - end_kw.length()).strip_edges()
+		if trimmed.is_empty():
+			return {"ok": true, "type": "end_turn"}
+
 	var char_count := count_non_space(trimmed)
 	# Free commands are exempt from char limit and do not consume turn action
 	var first_token := trimmed.split(" ", false)[0].to_lower()
@@ -36,10 +43,11 @@ static func parse_command(raw: String, limit: int, end_kw: String) -> Dictionary
 			"type": "free",
 			"verb": first_token,
 			"args": trimmed.split(" ", false).slice(1),
-			"char_count": char_count
+			"char_count": char_count,
+			"auto_end_turn": auto_end_turn
 		}
 
-	if char_count > limit:
+	if limit > 0 and char_count > limit:
 		return {
 			"ok": false,
 			"type": "over_limit",
@@ -61,10 +69,10 @@ static func parse_command(raw: String, limit: int, end_kw: String) -> Dictionary
 			"tokens": tokens.slice(1)
 		})
 
-	# TODO (OPEN_SPEC): Validate exact verb roster & pipe multiply/sum rules once actions.md is grilled.
 	return {
 		"ok": true,
 		"type": "action",
 		"segments": segments,
-		"char_count": char_count
+		"char_count": char_count,
+		"auto_end_turn": auto_end_turn
 	}

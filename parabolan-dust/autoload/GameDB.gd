@@ -81,6 +81,16 @@ func _register_confirmed_items() -> void:
 	_add_item("patch", "Armor Patch", "Flat -2 incoming damage from all hits.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["flat_dr_2"])
 	_add_item("sudo", "Root Sudo", "Superuser override: allows doing anything (bypasses FS locks, limits, sigils, and rules).", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["sudo_all"])
 
+	# 4. Command Modules (8, drop from enemies & rooms)
+	_add_item("swpmod", "Sweep Module", "Boosts $swp AoE damage from 0.75x to 1.15x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_swp"])
+	_add_item("brkmod", "Break Module", "Boosts $brk damage from 0.6x to 1.0x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_brk"])
+	_add_item("drnmod", "Drain Module", "Boosts $drn heal (+8 HP) and damage (1.1x ATK).", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_drn"])
+	_add_item("prymod", "Parry Module", "Boosts $pry block from +6 to +10.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_pry"])
+	_add_item("hexmod", "Hex Module", "Boosts $hex DoT from 5 to 7 DMG/turn.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_hex"])
+	_add_item("bldmod", "Blood Module", "Boosts $bld AoE damage from 1.0x to 1.5x sacrificed HP.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_bld"])
+	_add_item("ovdmod", "Overdrive Module", "$ovd grants +16 chars this turn for only -10 next turn.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_ovd"])
+	_add_item("mhlmod", "Symbiosis Module", "$mhl heals you +16 HP and enemies only +6 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_mhl"])
+
 func _register_confirmed_pickups() -> void:
 	var defs := [
 		["med", "med", "Medkit (+25 HP)", PickupData.PickupType.HEAL, 25],

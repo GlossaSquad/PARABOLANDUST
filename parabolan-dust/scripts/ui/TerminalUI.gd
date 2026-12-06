@@ -578,7 +578,8 @@ func _submit_current() -> void:
 		return
 
 	var expanded := _expand_alias(raw_text)
-	var eff_limit := RunState.get_effective_char_limit()
+	var is_free_zone_pre := GameplayLoop.is_free_time_zone(RunState.get_current_room())
+	var eff_limit := 0 if is_free_zone_pre else RunState.turn_chars_remaining
 	var parsed := CommandParser.parse_command(expanded, eff_limit, RunState.end_turn_keyword)
 
 	if not parsed["ok"] and parsed["type"] == "over_limit":
@@ -617,7 +618,9 @@ func _submit_current() -> void:
 			for l in GameplayLoop.end_turn(RunState):
 				_append_log(l)
 			var et_room := RunState.get_current_room()
-			if et_room != null and not et_room.completed and RunState.enemy_hp > 0:
+			if et_room != null and et_room.completed:
+				AudioManager.play_music("explore", 0.85, true)
+			elif et_room != null and not et_room.completed and RunState.enemy_hp > 0:
 				var s3d_atk := get_tree().root.find_child("RoomStage3D", true, false)
 				if s3d_atk != null and s3d_atk.has_method("play_enemy_attack"):
 					s3d_atk.play_enemy_attack()
@@ -628,6 +631,13 @@ func _submit_current() -> void:
 		"free":
 			_maybe_announce_new_cmd(trimmed_cmd)
 			_execute_free_command(parsed["verb"], parsed["args"])
+			if bool(parsed.get("auto_end_turn", false)) and not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
+				for l in GameplayLoop.end_turn(RunState):
+					_append_log(l)
+				if RunState.hp <= 0:
+					_trigger_player_death()
+					_redraw()
+					return
 		"action":
 			var low_tut := trimmed_cmd.to_lower()
 			if _tut_phase != TutPhase.OFF and low_tut == "skip":
@@ -653,19 +663,36 @@ func _submit_current() -> void:
 				_redraw()
 				return
 			var is_free_zone := GameplayLoop.is_free_time_zone(RunState.get_current_room())
-			if RunState.turn_action_used and not is_free_zone:
+			var segs: Array = parsed["segments"]
+			var locked_hit := ""
+			if not is_free_zone:
+				for seg in segs:
+					var sv := str(seg.get("verb", "")).to_lower()
+					if RunState.turn_locked_verbs.has(sv):
+						locked_hit = sv
+						break
+			var cmd_cost := int(parsed.get("char_count", 0)) if is_free_zone else RunState.get_command_char_cost(segs, int(parsed.get("char_count", 0)))
+			if not locked_hit.is_empty():
 				AudioManager.play_sfx("bad_command")
-				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
+				_append_log("[color=red]command not found: '%s' (memory fault this turn).[/color]" % locked_hit)
+			elif not is_free_zone and (RunState.turn_action_used or RunState.turn_chars_remaining <= 0):
+				AudioManager.play_sfx("bad_command")
+				_append_log("[color=red]no chars left (%d). enter %s to end turn.[/color]" % [RunState.turn_chars_remaining, RunState.end_turn_keyword])
+			elif not is_free_zone and cmd_cost > RunState.turn_chars_remaining:
+				AudioManager.play_sfx("bad_command")
+				_append_log("[color=red][BLOCKED] Needs %d chars, only %d left. Enter %s to end turn.[/color]" % [cmd_cost, RunState.turn_chars_remaining, RunState.end_turn_keyword])
 			else:
-				var segs: Array = parsed["segments"]
 				var res := GameplayLoop.execute_action(RunState, parsed)
 				if res.get("bad", false):
 					_handle_bad_command(str(res["lines"][0]) if not res["lines"].is_empty() else "Invalid action.")
 				else:
 					_maybe_announce_new_cmd(trimmed_cmd)
+					var mem_notes: Array[String] = []
 					if res.get("ok", false):
 						if not is_free_zone and not bool(res.get("free_action", false)):
-							RunState.turn_action_used = true
+							RunState.turn_chars_remaining = maxi(0, RunState.turn_chars_remaining - cmd_cost)
+							RunState.turn_action_used = (RunState.turn_chars_remaining <= 0)
+							mem_notes = RunState.record_turn_verbs(segs)
 						var dmg_dealt: int = int(res.get("dmg_dealt", 0))
 						if not is_free_zone or dmg_dealt > 0:
 							AudioManager.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
@@ -679,6 +706,9 @@ func _submit_current() -> void:
 									s3d_hit.clear_enemy()
 								elif s3d_hit.has_method("play_enemy_hit_flash"):
 									s3d_hit.play_enemy_hit_flash()
+							var cleared_r := RunState.get_current_room()
+							if cleared_r != null and cleared_r.completed:
+								AudioManager.play_music("explore", 0.85, true)
 					var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
 					current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
 					if bool(res.get("open_flat", false)):
@@ -716,6 +746,22 @@ func _submit_current() -> void:
 							_start_door_music(str(RunState.active_door_minigame.get("kind", "")))
 						for l in res.get("lines", []):
 							_append_log(l)
+						for mn in mem_notes:
+							_append_log(mn)
+						if not is_free_zone and bool(parsed.get("auto_end_turn", false)):
+							var cur_r := RunState.get_current_room()
+							if cur_r != null and not cur_r.completed:
+								for l in GameplayLoop.end_turn(RunState):
+									_append_log(l)
+								var et_r2 := RunState.get_current_room()
+								if et_r2 != null and not et_r2.completed and RunState.enemy_hp > 0:
+									var s3d_atk2 := get_tree().root.find_child("RoomStage3D", true, false)
+									if s3d_atk2 != null and s3d_atk2.has_method("play_enemy_attack"):
+										s3d_atk2.play_enemy_attack()
+								if RunState.hp <= 0:
+									_trigger_player_death()
+									_redraw()
+									return
 						var dlg_room := RunState.get_current_room()
 						if dlg_room != null and (dlg_room.room_type == RoomData.RoomType.ACTION_DIALOG or dlg_room.room_type == RoomData.RoomType.SHOP):
 							var s3d_npc := get_tree().root.find_child("RoomStage3D", true, false)
@@ -1526,7 +1572,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			if args.has("-i"):
 				_append_log("HP:%d/%d ATK:%d LIM:%d COINS:%d HGR:%d%% THR:%d%%" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.get_effective_char_limit(), RunState.money, RunState.hunger, RunState.thirst])
 			elif args.has("-e"):
-				for l in GameplayLoop.describe_room(RunState):
+				for l in GameplayLoop.describe_room(RunState, true):
 					_append_log(l)
 			else:
 				_append_log("HP %d/%d" % [RunState.hp, RunState.max_hp])
@@ -1926,8 +1972,11 @@ func _apply_current_run_room_3d() -> void:
 		if is_fight and not room.completed and not room.enemy_id.is_empty():
 			if stage3d.has_method("clear_npc"):
 				stage3d.clear_npc()
-			if stage3d.has_method("spawn_enemy"):
-				stage3d.spawn_enemy(room.enemy_id, room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
+			var is_boss_room := (room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
+			if stage3d.has_method("spawn_enemies") and not room.enemy_ids.is_empty():
+				stage3d.spawn_enemies(room.enemy_ids, is_boss_room)
+			elif stage3d.has_method("spawn_enemy"):
+				stage3d.spawn_enemy(room.enemy_id, is_boss_room)
 		elif room.room_type == RoomData.RoomType.ACTION_DIALOG or room.room_type == RoomData.RoomType.SHOP:
 			if stage3d.has_method("clear_enemy"):
 				stage3d.clear_enemy()
@@ -1956,13 +2005,15 @@ func _apply_current_run_room_3d() -> void:
 				_:
 					target_track = "explore"
 		RoomData.RoomType.ACTION_FIGHT:
-			target_track = "combat_heavy"
+			target_track = "combat_first"
 		RoomData.RoomType.BOSS, RoomData.RoomType.FINAL_BOSS:
 			target_track = "combat_boss"
 		RoomData.RoomType.ANSWER_ROOM, RoomData.RoomType.EVENT_GLITCH, RoomData.RoomType.EVENT_MYSTERY:
 			target_track = "explore_alt"
 		_:
 			target_track = "explore"
+	if room.completed and room.room_type != RoomData.RoomType.SHOP:
+		target_track = "explore"
 	AudioManager.play_music(target_track)
 
 func _resolve_current_exit_door_style(explicit_style: String = "") -> String:
@@ -2109,10 +2160,14 @@ func _redraw() -> void:
 		_redraw_dialog_menu()
 		return
 	var prompt_str: String = MODE_PROMPTS.get(current_mode, "user*>")
-	var eff_limit := RunState.get_effective_char_limit()
-	var used_chars := CommandParser.count_non_space(_input_buf)
+	var is_combat_mode := (current_mode == "attack")
+	var eff_limit := RunState.turn_chars_remaining if is_combat_mode else 0
+	var buf_for_count := _input_buf.strip_edges()
+	if not RunState.end_turn_keyword.is_empty() and buf_for_count.ends_with(RunState.end_turn_keyword):
+		buf_for_count = buf_for_count.substr(0, buf_for_count.length() - RunState.end_turn_keyword.length()).strip_edges()
+	var used_chars := CommandParser.count_non_space(buf_for_count)
 	var rem_chars := eff_limit - used_chars
-	var over := CommandParser.is_over_limit(_input_buf, eff_limit) and not CommandParser.is_end_turn(_input_buf, RunState.end_turn_keyword)
+	var over := is_combat_mode and (used_chars > eff_limit) and not CommandParser.is_end_turn(_input_buf, RunState.end_turn_keyword)
 	var input_col := "red" if over else "lime"
 	var left_part := _escape_bbcode(_input_buf.substr(0, _cursor_pos))
 	var right_part := _escape_bbcode(_input_buf.substr(_cursor_pos))
