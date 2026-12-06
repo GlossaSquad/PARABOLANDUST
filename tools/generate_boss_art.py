@@ -13,7 +13,7 @@ from typing import Tuple
 import numpy as np
 from PIL import Image, ImageDraw
 
-OUT_DIR = Path(r"D:\PARABOLANDUST\parabolan-dust\assets\pngs")
+OUT_DIR = Path(__file__).resolve().parent.parent / "parabolan-dust" / "assets" / "pngs"
 W, H = 256, 288
 
 

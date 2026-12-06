@@ -11,20 +11,24 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
 def find_chafa() -> str:
-    tools_root = Path(r"D:\PARABOLANDUST\tools\chafa")
-    if tools_root.exists():
-        exes = list(tools_root.rglob("chafa.exe"))
-        if exes:
-            return str(exes[0])
     found = shutil.which("chafa")
     if found:
         return found
-    raise FileNotFoundError("chafa.exe not found in D:\\PARABOLANDUST\\tools\\chafa or PATH")
+    tools_root = Path(__file__).resolve().parent / "chafa"
+    if tools_root.exists():
+        for name in ("chafa", "chafa.exe"):
+            matches = list(tools_root.rglob(name))
+            if matches:
+                return str(matches[0])
+    raise FileNotFoundError(f"chafa not found in PATH or {tools_root}")
 
 
 def find_font(font_size: int) -> ImageFont.FreeTypeFont:
+    repo_root = Path(__file__).resolve().parent.parent
     candidates = [
-        Path(r"D:\PARABOLANDUST\parabolan-dust\assets\fonts\consolab.ttf"),
+        repo_root / "parabolan-dust" / "assets" / "fonts" / "consolab.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
         Path(r"C:\Windows\Fonts\consola.ttf"),
         Path(r"C:\Windows\Fonts\lucon.ttf"),
         Path(r"C:\Windows\Fonts\cour.ttf"),

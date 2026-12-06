@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image, ImageEnhance
 
-DEFAULT_PNGS_DIR = Path(r"D:\PARABOLANDUST\parabolan-dust\assets\pngs")
+DEFAULT_PNGS_DIR = Path(__file__).resolve().parent.parent / "parabolan-dust" / "assets" / "pngs"
 
 # Weak-RAM FastSD CPU Web UI defaults (512x512, SD-Turbo / SDXS-512-DreamShaper + TAESD)
 FASTSD_DEFAULTS: Dict[str, object] = {
