@@ -13,7 +13,8 @@ const TabletBackCanvasScript = preload("res://scripts/ui/TabletBackCanvas.gd")
 @onready var casing_mesh: MeshInstance3D = %CasingMesh
 @onready var screen_mesh: MeshInstance3D = %ScreenMesh
 @onready var back_mesh: MeshInstance3D = %BackMesh
-@onready var carved_commands: RichTextLabel = get_node_or_null("BackViewport/BackMargin/CarvedCommands")
+@onready var archived_commands: RichTextLabel = get_node_or_null("%ArchivedCommands")
+@onready var carved_commands: RichTextLabel = get_node_or_null("%CarvedCommands")
 
 var _time: float = 0.0
 var _is_flipped: bool = false
@@ -29,6 +30,7 @@ var _back_canvas: Control = null
 var _scratching_back: bool = false
 var _prev_lmb_down: bool = false
 var _prev_rmb_down: bool = false
+var _back_dirty: bool = false
 var _paw_handoff_t: float = 0.0 # 1.0 = sitting on Meowbert's paw, 0.0 = normal pose
 
 const ZOOM_MIN: float = -0.24
@@ -70,9 +72,22 @@ func is_flipped() -> bool:
 func _refresh_tablet_back() -> void:
 	if _back_canvas != null:
 		_back_canvas.queue_redraw()
+	var rs := get_node_or_null("/root/RunState")
+	if archived_commands != null:
+		var archived_text := ""
+		if rs != null:
+			var archived_notes: Variant = rs.get("tablet_back_archived_notes")
+			if archived_notes is Array and not (archived_notes as Array).is_empty():
+				archived_text = "\n".join(archived_notes as Array)
+		if archived_text.strip_edges().is_empty():
+			archived_commands.visible = false
+			archived_commands.text = ""
+		else:
+			archived_commands.visible = true
+			archived_commands.modulate = Color(1.0, 1.0, 1.0, 0.20)
+			archived_commands.text = "[color=#16181d]%s[/color]" % archived_text
 	if carved_commands == null:
 		return
-	var rs := get_node_or_null("/root/RunState")
 	var note_text := ""
 	if rs != null:
 		var notes: Array = rs.get("tablet_back_notes")
@@ -95,13 +110,28 @@ func _get_tablet_vp_mouse_pos() -> Vector2:
 			return Vector2(rel.x * float(my_vp.size.x), rel.y * float(my_vp.size.y))
 	return my_vp.get_mouse_position()
 
-func _raycast_quad_to_vp(mesh_inst: MeshInstance3D, vp: SubViewport, _screen_pos: Vector2) -> Vector2:
+func _root_pos_to_tablet_vp(root_pos: Vector2) -> Vector2:
+	var my_vp := get_viewport()
+	if my_vp == null or not is_inside_tree():
+		return Vector2(-1.0, -1.0)
+	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	if cont == null or not cont.visible:
+		return Vector2(-1.0, -1.0)
+	var crect := cont.get_global_rect()
+	if crect.size.x <= 1.0 or crect.size.y <= 1.0:
+		return Vector2(-1.0, -1.0)
+	var rel := (root_pos - crect.position) / crect.size
+	if rel.x < 0.0 or rel.x > 1.0 or rel.y < 0.0 or rel.y > 1.0:
+		return Vector2(-1.0, -1.0)
+	return Vector2(rel.x * float(my_vp.size.x), rel.y * float(my_vp.size.y))
+
+func _raycast_quad_to_vp(mesh_inst: MeshInstance3D, vp: SubViewport, vp_pos: Vector2 = Vector2(-1.0, -1.0)) -> Vector2:
 	if mesh_inst == null or vp == null or tablet_cam == null:
 		return Vector2(-1.0, -1.0)
 	var qm := mesh_inst.mesh as QuadMesh
 	if qm == null:
 		return Vector2(-1.0, -1.0)
-	var local_mouse := _get_tablet_vp_mouse_pos()
+	var local_mouse := vp_pos if vp_pos.x >= 0.0 else _get_tablet_vp_mouse_pos()
 	var ray_orig := tablet_cam.project_ray_origin(local_mouse)
 	var ray_dir := tablet_cam.project_ray_normal(local_mouse)
 	var inv := mesh_inst.global_transform.affine_inverse()
@@ -135,6 +165,11 @@ func toggle_flip() -> void:
 	var am := _get_am()
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_flip")
+	if not _is_flipped and _back_dirty:
+		_back_dirty = false
+		var rs := get_node_or_null("/root/RunState")
+		if rs != null and rs.has_method("has_save_profile") and rs.has_save_profile():
+			rs.save_profile()
 	_refresh_tablet_back()
 
 func is_stowed() -> bool:
@@ -170,7 +205,7 @@ func _process(delta: float) -> void:
 	var norm_x := clampf(get_viewport().get_mouse_position().x / maxf(vp_size.x, 1.0), 0.0, 1.0)
 	var base_yaw := 180.0 if _is_flipped else 0.0
 	var p := _pose_t
-	var sway_scale := clampf(1.0 - absf(p), 0.0, 1.0)
+	var sway_scale := 0.0 if _is_bsod_active() else clampf(1.0 - absf(p), 0.0, 1.0)
 	var tilt := lerpf(3.5, -3.5, norm_x) * sway_scale
 	tablet_pivot.rotation_degrees.y = base_yaw + tilt
 	var idle_bob := sin(_time * 1.7) * 0.007 * sway_scale
@@ -212,21 +247,19 @@ func _poll_back_mouse_drawing() -> void:
 		return
 	var lmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	if rmb and not _prev_rmb_down:
-		rs.tablet_back_strokes.clear()
-		rs.tablet_back_notes = [""]
-		rs.tablet_back_changed.emit()
 	if lmb:
-		var pt := _raycast_quad_to_vp(back_mesh, back_viewport, Vector2.ZERO)
+		var pt := _raycast_quad_to_vp(back_mesh, back_viewport, Vector2(-1.0, -1.0))
 		if pt.x >= 0.0:
 			if not _scratching_back or not _prev_lmb_down or rs.tablet_back_strokes.is_empty():
 				_scratching_back = true
 				rs.tablet_back_strokes.append([pt])
+				_back_dirty = true
 				rs.tablet_back_changed.emit()
 			else:
 				var cur_stroke: Array = rs.tablet_back_strokes[rs.tablet_back_strokes.size() - 1]
 				if cur_stroke.is_empty() or (cur_stroke[cur_stroke.size() - 1] as Vector2).distance_to(pt) >= 1.2:
 					cur_stroke.append(pt)
+					_back_dirty = true
 					rs.tablet_back_changed.emit()
 		else:
 			_scratching_back = false
@@ -321,6 +354,30 @@ func _is_startup_active() -> bool:
 	var term := terminal_viewport.get_node_or_null("TerminalUI") if terminal_viewport else null
 	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
 
+func _is_bsod_active() -> bool:
+	var term := terminal_viewport.get_node_or_null("TerminalUI") if terminal_viewport else null
+	if term == null:
+		return false
+	var bsod := term.get("_bsod_desktop_app") as Control
+	return bsod != null and is_instance_valid(bsod) and bsod.has_method("is_boss_active") and bool(bsod.is_boss_active())
+
+func handle_root_mouse_event(event: InputEventMouse) -> bool:
+	if _is_flipped or is_stowed() or not _is_tablet_shown() or terminal_viewport == null:
+		return false
+	var tab_vp_pos := _root_pos_to_tablet_vp(event.position)
+	if tab_vp_pos.x < 0.0:
+		return false
+	var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, tab_vp_pos)
+	if hit_vp.x < 0.0:
+		return false
+	var ev_copy := event.duplicate() as InputEventMouse
+	if ev_copy == null:
+		return false
+	ev_copy.position = hit_vp
+	ev_copy.global_position = hit_vp
+	terminal_viewport.push_input(ev_copy)
+	return terminal_viewport.is_input_handled()
+
 func _input(event: InputEvent) -> void:
 	var in_startup := _is_startup_active()
 	if event is InputEventKey:
@@ -372,19 +429,17 @@ func _input(event: InputEvent) -> void:
 			var rs_k := get_node_or_null("/root/RunState")
 			if rs_k != null:
 				if bk.keycode == KEY_BACKSPACE:
-					if bk.ctrl_pressed:
-						rs_k.tablet_back_notes = [""]
-						rs_k.tablet_back_changed.emit()
-					else:
-						rs_k.backspace_tablet_back()
+					# Back-of-tablet carvings are permanent and cannot be erased.
 					get_viewport().set_input_as_handled()
 					return
 				elif bk.keycode == KEY_ENTER or bk.keycode == KEY_KP_ENTER:
 					rs_k.append_tablet_back_text("\n")
+					_back_dirty = true
 					get_viewport().set_input_as_handled()
 					return
 				elif bk.unicode >= 32 and not bk.ctrl_pressed and not bk.alt_pressed:
 					rs_k.append_tablet_back_text(char(bk.unicode))
+					_back_dirty = true
 					get_viewport().set_input_as_handled()
 					return
 	if _is_flipped and event is InputEventMouseButton:
@@ -392,27 +447,28 @@ func _input(event: InputEvent) -> void:
 		var rs := get_node_or_null("/root/RunState")
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed and rs != null:
-				var pt := _raycast_quad_to_vp(back_mesh, back_viewport, mb.position)
+				var pt := _raycast_quad_to_vp(back_mesh, back_viewport, Vector2(-1.0, -1.0))
 				if pt.x >= 0.0:
 					_scratching_back = true
 					rs.tablet_back_strokes.append([pt])
+					_back_dirty = true
 					rs.tablet_back_changed.emit()
 					get_viewport().set_input_as_handled()
 					return
 			else:
 				_scratching_back = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and rs != null:
-			rs.tablet_back_strokes.clear()
-			rs.tablet_back_changed.emit()
+			# Back-of-tablet drawings are permanent and cannot be cleared.
 			get_viewport().set_input_as_handled()
 			return
 	if _is_flipped and _scratching_back and event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		var rs := get_node_or_null("/root/RunState")
 		if rs != null and not rs.tablet_back_strokes.is_empty():
-			var pt := _raycast_quad_to_vp(back_mesh, back_viewport, mm.position)
+			var pt := _raycast_quad_to_vp(back_mesh, back_viewport, Vector2(-1.0, -1.0))
 			if pt.x >= 0.0:
 				(rs.tablet_back_strokes[rs.tablet_back_strokes.size() - 1] as Array).append(pt)
+				_back_dirty = true
 				rs.tablet_back_changed.emit()
 				get_viewport().set_input_as_handled()
 				return
@@ -422,8 +478,7 @@ func _input(event: InputEvent) -> void:
 			if terminal_viewport.is_input_handled():
 				get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton or event is InputEventMouseMotion:
-			var mpos: Vector2 = event.position
-			var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, mpos)
+			var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, Vector2(-1.0, -1.0))
 			if hit_vp.x >= 0.0:
 				var ev_copy := event.duplicate() as InputEventMouse
 				if ev_copy != null:

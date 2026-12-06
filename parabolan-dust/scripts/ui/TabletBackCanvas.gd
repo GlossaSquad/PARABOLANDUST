@@ -1,7 +1,10 @@
 extends Control
 
 ## Freehand writable/scratchable canvas on the back of the 3D tablet.
-## Renders RunState.tablet_back_strokes as bold visible dark lines; clears on new run.
+## Renders archived strokes from prior runs at 20% opacity and current-run strokes at full opacity.
+
+const CURRENT_STROKE_COLOR := Color(0.06, 0.06, 0.08, 0.98)
+const ARCHIVED_STROKE_COLOR := Color(0.06, 0.06, 0.08, 0.20)
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -12,8 +15,14 @@ func _draw() -> void:
 	var rs := get_node_or_null("/root/RunState")
 	if rs == null:
 		return
-	var strokes: Array = rs.get("tablet_back_strokes")
-	var col := Color(0.06, 0.06, 0.08, 0.98)
+	var archived: Variant = rs.get("tablet_back_archived_strokes")
+	if archived is Array:
+		_draw_stroke_list(archived as Array, ARCHIVED_STROKE_COLOR)
+	var strokes: Variant = rs.get("tablet_back_strokes")
+	if strokes is Array:
+		_draw_stroke_list(strokes as Array, CURRENT_STROKE_COLOR)
+
+func _draw_stroke_list(strokes: Array, col: Color) -> void:
 	for st in strokes:
 		if st is Array:
 			if st.size() == 1:

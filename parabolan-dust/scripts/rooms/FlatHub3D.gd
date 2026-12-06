@@ -645,6 +645,8 @@ func enter_flat() -> void:
 	if _msg_lbl != null:
 		if outcome == "final_boss_victory":
 			_msg_lbl.text = "DEMO COMPLETE! You cleared the Final Boss (Loop #%d). Check the laptop or step out the Front Door for Loop #%d!" % [loop_n, loop_n + 1]
+		elif outcome == "pause_escape":
+			_msg_lbl.text = "You slipped off the pause tape... Freeroam Flat (WASD/Arrows: Walk | Mouse: Look | Front Door: Return)."
 		elif loop_n >= 2:
 			_msg_lbl.text = "Welcome back home (Loop #%d — the apartment remembers you). Check the Table Laptop for a new memory log." % loop_n
 		else:

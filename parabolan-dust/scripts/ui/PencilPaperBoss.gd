@@ -33,6 +33,9 @@ func _get_am() -> Node:
 func _get_rs() -> Node:
 	return get_node_or_null("/root/RunState") if is_inside_tree() else null
 
+func _stage3d() -> Node:
+	return get_tree().root.find_child("RoomStage3D", true, false) if is_inside_tree() else null
+
 func _set_tablet_visible(v: bool) -> void:
 	if not is_inside_tree():
 		return
@@ -174,6 +177,9 @@ func _execute_handwritten_command(rs: Node, am: Node) -> void:
 		if final_dmg > 0:
 			_boss_hp = maxi(0, _boss_hp - final_dmg)
 			if am: am.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
+			var s3d_hit := _stage3d()
+			if s3d_hit and s3d_hit.has_method("play_enemy_hit_flash"):
+				s3d_hit.play_enemy_hit_flash()
 			_status_line = "Parsed '%s' -> Dealt %d DMG! (Boss %d/%d HP)" % [raw_cmd, final_dmg, _boss_hp, _boss_max_hp]
 			if _boss_hp <= 0:
 				if rs: rs.add_pickup("coins", 40)
@@ -187,6 +193,9 @@ func _execute_handwritten_command(rs: Node, am: Node) -> void:
 
 		# Boss counterattack
 		var inc := 4 if blocked else 10
+		var s3d_atk := _stage3d()
+		if s3d_atk and s3d_atk.has_method("play_enemy_attack"):
+			s3d_atk.play_enemy_attack()
 		if rs != null:
 			rs.hp = maxi(0, int(rs.hp) - inc)
 			if int(rs.hp) <= 0:

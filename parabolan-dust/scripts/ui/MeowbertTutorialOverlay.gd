@@ -17,9 +17,8 @@ const TEX_PAW := "res://assets/pngs/nyanbert/paw.png"
 
 const INTRO_LINES: Array[String] = [
 	"Oh! Look who finally woke up on the floor...",
-	"You're new here in Nowhere, aren't you? Name's Meowbert.",
-	"[PLACEHOLDER] Everything down here runs on terminal commands.",
-	"Here — take this tablet before the halls eat you alive!"
+	"Name's Meowbert. Everything down here runs on this tablet.",
+	"Here — catch! Let's get you ready before the halls eat you."
 ]
 
 var _stage: int = Stage.INACTIVE
@@ -37,6 +36,7 @@ var _speech_lbl: RichTextLabel = null
 var _hint_lbl: Label = null
 
 var _line_idx: int = 0
+var _live_text: String = ""
 var _shown_chars: float = 0.0
 var _typing: bool = false
 var _flap_timer: float = 0.0
@@ -77,28 +77,36 @@ func _set_room_meowbert(state: String) -> void:
 func _build_ui() -> void:
 	var font := load("res://assets/fonts/consolab.ttf") as Font
 
-	# Floating speech text ABOVE Meowbert (no background box or border)
+	# Floating speech text anchored directly above Meowbert's 3D head
 	_speech_panel = PanelContainer.new()
 	_speech_panel.name = "MeowbertSpeech"
-	_speech_panel.anchor_left = 0.10
-	_speech_panel.anchor_top = 0.05
-	_speech_panel.anchor_right = 0.90
-	_speech_panel.anchor_bottom = 0.22
+	_speech_panel.anchor_left = 0.0
+	_speech_panel.anchor_top = 0.0
+	_speech_panel.anchor_right = 0.0
+	_speech_panel.anchor_bottom = 0.0
 	_speech_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_speech_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = Color(0.03, 0.04, 0.06, 0.72)
+	pill.set_corner_radius_all(6)
+	pill.content_margin_left = 10.0
+	pill.content_margin_right = 10.0
+	pill.content_margin_top = 6.0
+	pill.content_margin_bottom = 6.0
+	_speech_panel.add_theme_stylebox_override("panel", pill)
 	_speech_panel.visible = false
 	add_child(_speech_panel)
 
 	_speech_lbl = RichTextLabel.new()
 	_speech_lbl.bbcode_enabled = true
-	_speech_lbl.fit_content = false
+	_speech_lbl.fit_content = true
+	_speech_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_speech_lbl.scroll_active = false
 	_speech_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if font != null:
 		_speech_lbl.add_theme_font_override("normal_font", font)
 		_speech_lbl.add_theme_font_override("bold_font", font)
-	_speech_lbl.add_theme_font_size_override("normal_font_size", 18)
-	_speech_lbl.add_theme_font_size_override("bold_font_size", 18)
+	_speech_lbl.add_theme_font_size_override("normal_font_size", 16)
+	_speech_lbl.add_theme_font_size_override("bold_font_size", 16)
 	_speech_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.95))
 	_speech_lbl.add_theme_constant_override("shadow_offset_x", 2)
 	_speech_lbl.add_theme_constant_override("shadow_offset_y", 2)
@@ -151,6 +159,40 @@ func flap_talk(duration: float = 0.75) -> void:
 	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
 	if am != null and am.has_method("play_sfx"):
 		am.play_sfx("voice_nyanbert", 0.06, 0.14)
+
+func say(text: String) -> void:
+	_live_text = text
+	_shown_chars = 0.0
+	_typing = true
+	_flap_timer = 0.0
+	_mouth_open = true
+	_watch_flap_left = 0.0
+	_speech_panel.visible = true
+	_set_room_meowbert("open")
+	_update_speech_text()
+	_position_speech_above_meowbert()
+
+func clear_speech() -> void:
+	_live_text = ""
+	_typing = false
+	if _speech_panel != null:
+		_speech_panel.visible = false
+
+func _position_speech_above_meowbert() -> void:
+	if _speech_panel == null or size.x < 10.0 or size.y < 10.0:
+		return
+	var uv := Vector2(0.5, 0.30)
+	var s3d := _get_stage3d()
+	if s3d != null and s3d.has_method("get_meowbert_head_uv"):
+		uv = s3d.get_meowbert_head_uv()
+	var panel_w := clampf(size.x * 0.58, 260.0, 540.0)
+	_speech_panel.size.x = panel_w
+	var panel_h := maxf(_speech_panel.get_combined_minimum_size().y, 40.0)
+	_speech_panel.size.y = panel_h
+	var head_px := Vector2(uv.x * size.x, uv.y * size.y)
+	var px := clampf(head_px.x - panel_w * 0.5, 14.0, maxf(14.0, size.x - panel_w - 14.0))
+	var py := clampf(head_px.y - panel_h - 8.0, 8.0, maxf(8.0, size.y * 0.48))
+	_speech_panel.position = Vector2(px, py)
 
 func start_tutorial(allow_skip: bool = false) -> void:
 	_allow_skip = allow_skip
@@ -228,9 +270,17 @@ func _show_intro_line(idx: int) -> void:
 	_update_speech_text()
 
 func _update_speech_text() -> void:
-	if _speech_lbl == null or _line_idx < 0 or _line_idx >= INTRO_LINES.size():
+	if _speech_lbl == null:
 		return
-	var full: String = INTRO_LINES[_line_idx]
+	var full := ""
+	if _stage == Stage.MEOWBERT_INTRO:
+		if _line_idx < 0 or _line_idx >= INTRO_LINES.size():
+			return
+		full = INTRO_LINES[_line_idx]
+	elif _stage == Stage.WATCHING_TABLET:
+		full = _live_text
+	else:
+		return
 	var shown := full.substr(0, mini(int(_shown_chars), full.length()))
 	_speech_lbl.text = "[center][color=#ffd54f][b]MEOWBERT:[/b][/color]  [color=white]%s[/color][/center]" % shown
 
@@ -285,9 +335,11 @@ func finish_tutorial(skipped: bool = false) -> void:
 	tutorial_finished.emit(skipped)
 
 func _process(delta: float) -> void:
-	if _stage == Stage.MEOWBERT_INTRO and _typing:
-		var full: String = INTRO_LINES[_line_idx]
-		_shown_chars += delta * 36.0
+	if _speech_panel != null and _speech_panel.visible:
+		_position_speech_above_meowbert()
+	if (_stage == Stage.MEOWBERT_INTRO or _stage == Stage.WATCHING_TABLET) and _typing:
+		var full := _live_text if _stage == Stage.WATCHING_TABLET else INTRO_LINES[_line_idx]
+		_shown_chars += delta * 42.0
 		_flap_timer += delta
 		_sfx_cooldown = maxf(0.0, _sfx_cooldown - delta)
 		if _flap_timer >= 0.075:

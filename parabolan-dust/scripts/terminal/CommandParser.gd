@@ -8,7 +8,7 @@ extends RefCounted
 ## - Piped ("|") action composition (multiply/sum synergy hook TODO in actions.md)
 ## - Bad command wastes turn action unless nullified by "clickbait" (1/room)
 
-const FREE_COMMANDS := ["help", "clear", "cls", "reset", "@tutorial", "tutorial", "s", "st", "inv", "inventar", "ls", "cat", "inspect", "note", "sudo", "py", "python", "cpp", "c++", "fnf", "@fnf", "@door", "@boss", "@flat", "worm", "*worm", "$worm", "set", "aspect", "debug", "bios", "@bios", "q:", "exit", "quit", "use", "*use", "@aspect", "@quit", "@exit", "@flip", "@testroom", "@slotroom", "@debugslots", "@regenslots", "@regenfill", "@validate", "@enter", "enter", "@sfx", "@music", "@intro", "@rareintro", "@menu"]
+const FREE_COMMANDS := ["help", "clear", "cls", "reset", "@tutorial", "tutorial", "s", "st", "inv", "inventar", "ls", "cat", "inspect", "note", "sudo", "py", "python", "cpp", "c++", "fnf", "@fnf", "@door", "boss", "@boss", "@flat", "worm", "*worm", "$worm", "set", "aspect", "debug", "bios", "@bios", "q:", "exit", "quit", "use", "*use", "@aspect", "@quit", "@exit", "@flip", "@testroom", "@slotroom", "@debugslots", "@regenslots", "@regenfill", "@validate", "@enter", "enter", "@sfx", "@music", "@intro", "@rareintro", "@menu"]
 
 static func count_non_space(raw: String) -> int:
 	return raw.replace(" ", "").length()

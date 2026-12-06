@@ -105,6 +105,10 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
+	if _is_paused and k.pressed and not k.echo and k.ctrl_pressed and k.shift_pressed and k.alt_pressed and (k.keycode == KEY_E or k.physical_keycode == KEY_E):
+		_trigger_secret_freeroam()
+		get_viewport().set_input_as_handled()
+		return
 	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
 
@@ -117,12 +121,20 @@ func _input(event: InputEvent) -> void:
 	set_paused(not _is_paused)
 	get_viewport().set_input_as_handled()
 
+func _trigger_secret_freeroam() -> void:
+	_restore_captured_mouse = false
+	set_paused(false)
+	var term := get_tree().root.find_child("TerminalUI", true, false) if is_inside_tree() else null
+	if term != null and term.has_method("enter_secret_freeroam"):
+		term.enter_secret_freeroam()
+
 func set_paused(paused_state: bool) -> void:
 	_is_paused = paused_state
 	visible = _is_paused
 	get_tree().paused = _is_paused
-	if AudioManager != null and AudioManager.has_method("set_music_paused"):
-		AudioManager.set_music_paused(_is_paused)
+	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
+	if am != null and am.has_method("set_music_paused"):
+		am.set_music_paused(_is_paused)
 	if _is_paused:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			_restore_captured_mouse = true
@@ -130,7 +142,7 @@ func set_paused(paused_state: bool) -> void:
 		_time_sec = 0.0
 		if _pause_lbl:
 			_pause_lbl.visible = true
-		var secs := int(floor(AudioManager.get_music_position())) if AudioManager != null else 0
+		var secs := int(floor(am.get_music_position())) if am != null else 0
 		if _hint_lbl:
 			_hint_lbl.text = "SP   %02d:%02d   [ESC TO RESUME]" % [secs / 60, secs % 60]
 		if _pause_sfx_player:

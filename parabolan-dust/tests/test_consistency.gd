@@ -10,14 +10,20 @@ const WorldFilesystem = preload("res://scripts/systems/WorldFilesystem.gd")
 const MiniCodeInterpreter = preload("res://scripts/systems/MiniCodeInterpreter.gd")
 const FnfRhythmBattleScript = preload("res://scripts/ui/FnfRhythmBattle.gd")
 const FlatHub3DScript = preload("res://scripts/rooms/FlatHub3D.gd")
+const TabletBackCanvasScript = preload("res://scripts/ui/TabletBackCanvas.gd")
+const MeowbertTutorialOverlayScript = preload("res://scripts/ui/MeowbertTutorialOverlay.gd")
+const RoomStage3DScript = preload("res://scripts/rooms/RoomStage3D.gd")
+const RoomBillboard2DScript = preload("res://scripts/rooms/RoomBillboard2D.gd")
+const VhsPauseOverlayScript = preload("res://scripts/ui/VhsPauseOverlay.gd")
 
-## Headless Consistency Check Suite (CHK-CODE-01..15) for Parabolan Dust.
+## Headless Consistency Check Suite (CHK-CODE-01..23) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
 
 var failures: Array[String] = []
 var _flat_host: Control = null
 var _flat: Control = null
-var _done: bool = false
+var _step: int = 0
+var _bsod_main: Node = null
 
 func _init() -> void:
 
@@ -238,11 +244,171 @@ func _initialize() -> void:
 	_flat_host.add_child(_flat)
 	_flat.enter_flat()
 
+func _bsod_click_vp_px(tab3d: Node, tab_cont: Control, tab_vp: SubViewport, term_vp: SubViewport, px: Vector2, btn: int = MOUSE_BUTTON_LEFT) -> void:
+	var cam: Camera3D = tab3d.tablet_cam
+	var sm: MeshInstance3D = tab3d.screen_mesh
+	var qm := sm.mesh as QuadMesh
+	var u := px.x / float(term_vp.size.x)
+	var v := px.y / float(term_vp.size.y)
+	var local_pt := Vector3((u - 0.5) * qm.size.x, (0.5 - v) * qm.size.y, 0.0)
+	var world_pt := sm.global_transform * local_pt
+	var tab_vp_pt := cam.unproject_position(world_pt)
+	var crect := tab_cont.get_global_rect()
+	var root_pt := crect.position + Vector2(tab_vp_pt.x / float(tab_vp.size.x) * crect.size.x, tab_vp_pt.y / float(tab_vp.size.y) * crect.size.y)
+	var win_pt: Vector2 = root.get_stretch_transform() * root_pt
+	var mb := InputEventMouseButton.new()
+	mb.button_index = btn
+	mb.pressed = true
+	mb.position = win_pt
+	mb.global_position = win_pt
+	root.push_input(mb)
+
 func _process(_delta: float) -> bool:
-	if _done:
+	_step += 1
+	if _step == 1:
+		_run_step_1()
+		return false
+	if _step == 3:
+		var term: Node = _bsod_main.find_child("TerminalUI", true, false)
+		term._startup_phase = 0
+		term._show_intro_logo(false)
+		term._show_press_any_label(false)
+		term._set_tablet_fullscreen(false, true)
+		var rs2: Node = root.get_node_or_null("RunState")
+		if rs2 != null:
+			rs2.reset_run(true)
+		term._execute_free_command("boss", ["bsod"])
+		return false
+	if _step == 5:
+		var tab3d: Node = _bsod_main.find_child("Tablet3D", true, false)
+		var term: Node = _bsod_main.find_child("TerminalUI", true, false)
+		var bsod: Control = term._bsod_desktop_app
+		var tab_cont := _bsod_main.find_child("Tablet3DContainer", true, false) as Control
+		var tab_vp := _bsod_main.find_child("Tablet3DViewport", true, false) as SubViewport
+		var term_vp := _bsod_main.find_child("TerminalViewport", true, false) as SubViewport
+		var rs3: Node = root.get_node_or_null("RunState")
+
+		if bsod == null or not bsod.is_boss_active() or not bsod.visible:
+			failures.append("CHK-CODE-21 failed: Win95BsodDesktop did not activate on 'boss bsod'")
+		else:
+			# 1. Click Paint desktop icon via 3D tablet screen raycast
+			var paint_rect: Rect2 = bsod._btn_rects["paint"]
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, paint_rect.get_center())
+			if bsod._current_app != "paint":
+				failures.append("CHK-CODE-21 failed: clicking Paint icon via root->Tablet3D did not switch to paint (got %s)" % bsod._current_app)
+
+			# 2. Clear all corrupt Paint blocks
+			var wr: Rect2 = bsod._get_window_rect()
+			var p_cell := minf(44.0, (wr.size.y - 96.0) / float(bsod.PT_H))
+			var p_gx: float = wr.position.x + (wr.size.x - p_cell * float(bsod.PT_W)) * 0.5
+			var p_gy := wr.position.y + 52.0
+			for py_i in range(int(bsod.PT_H)):
+				for px_i in range(int(bsod.PT_W)):
+					if bsod._pt_corrupt[py_i * int(bsod.PT_W) + px_i]:
+						var pt_c := Vector2(p_gx + (float(px_i) + 0.5) * p_cell, p_gy + (float(py_i) + 0.5) * p_cell)
+						_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, pt_c)
+			if not bool(bsod._done_apps["paint"]):
+				failures.append("CHK-CODE-21 failed: Paint app was not cleared after clicking all corrupt blocks")
+
+			# 3. Switch to Solitaire icon
+			var sol_rect: Rect2 = bsod._btn_rects["solitaire"]
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, sol_rect.get_center())
+			if bsod._current_app != "solitaire":
+				failures.append("CHK-CODE-21 failed: clicking Solitaire icon did not switch to solitaire")
+
+			# 4. Wheel event and re-clicking cleared card must NOT deduct HP
+			var sol_lay: Dictionary = bsod._get_solitaire_layout(wr)
+			var card_w: float = float(sol_lay["card_w"])
+			var card_h: float = float(sol_lay["card_h"])
+			var gap: float = float(sol_lay["gap"])
+			var sx: float = float(sol_lay["sx"])
+			var sy: float = float(sol_lay["sy"])
+			var hp_before: int = int(rs3.hp) if rs3 != null else 0
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, Vector2(sx + card_w * 0.5, sy + card_h * 0.5), MOUSE_BUTTON_WHEEL_UP)
+			if rs3 != null and int(rs3.hp) != hp_before:
+				failures.append("CHK-CODE-21 failed: mouse wheel event damaged player HP in Solitaire")
+
+			var idx_card1: int = bsod._sol_cards.find(1)
+			var card1_center := Vector2(sx + float(idx_card1) * (card_w + gap) + card_w * 0.5, sy + card_h * 0.5)
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, card1_center)
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, card1_center) # repeat click on already-cleared A
+			if rs3 != null and int(rs3.hp) != hp_before:
+				failures.append("CHK-CODE-21 failed: re-clicking cleared Solitaire card A damaged player HP")
+			for target_val in range(2, 7):
+				var ci: int = bsod._sol_cards.find(target_val)
+				var cc := Vector2(sx + float(ci) * (card_w + gap) + card_w * 0.5, sy + card_h * 0.5)
+				_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, cc)
+			if not bool(bsod._done_apps["solitaire"]):
+				failures.append("CHK-CODE-21 failed: Solitaire app was not cleared after clicking A..6")
+
+			# 5. Switch to Minesweeper and clear all safe cells -> wins BSOD boss
+			var ms_rect: Rect2 = bsod._btn_rects["minesweeper"]
+			_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, ms_rect.get_center())
+			if bsod._current_app != "minesweeper":
+				failures.append("CHK-CODE-21 failed: clicking Minesweeper icon did not switch to minesweeper")
+			var m_cell := minf(40.0, (wr.size.y - 96.0) / float(bsod.MS_H))
+			var m_gx: float = wr.position.x + (wr.size.x - m_cell * float(bsod.MS_W)) * 0.5
+			var m_gy := wr.position.y + 46.0
+			for my_i in range(int(bsod.MS_H)):
+				for mx_i in range(int(bsod.MS_W)):
+					var m_idx: int = my_i * int(bsod.MS_W) + mx_i
+					if not bsod._ms_mines[m_idx] and not bsod._ms_open[m_idx]:
+						var mc := Vector2(m_gx + (float(mx_i) + 0.5) * m_cell, m_gy + (float(my_i) + 0.5) * m_cell)
+						_bsod_click_vp_px(tab3d, tab_cont, tab_vp, term_vp, mc)
+			if not bool(bsod._done_apps["minesweeper"]) or bsod.is_boss_active():
+				failures.append("CHK-CODE-21 failed: clearing all 3 apps must defeat and close Win95BsodDesktop")
+
+		# CHK-CODE-22: Boss sprite art (door_boss, win95_bsod, pencil_boss, rhythm_phantom) & RoomStage3D spawning
+		var stage3d: Node = _bsod_main.find_child("RoomStage3D", true, false)
+		for bid in ["door_boss", "win95_bsod", "pencil_boss", "rhythm_phantom"]:
+			for bfile in ["idle_0.png", "idle_1.png", "idle_2.png", "attack_0.png", "attack_1.png", "hurt.png"]:
+				var bp := "res://assets/pngs/%s/%s" % [bid, bfile]
+				if not FileAccess.file_exists(ProjectSettings.globalize_path(bp)):
+					failures.append("CHK-CODE-22 failed: missing boss sprite %s" % bp)
+			var b_img := Image.load_from_file(ProjectSettings.globalize_path("res://assets/pngs/%s/idle_0.png" % bid))
+			if b_img == null or b_img.get_height() != 144:
+				failures.append("CHK-CODE-22 failed: %s/idle_0.png must load at height 144" % bid)
+			if stage3d == null or not bool(stage3d.spawn_enemy(bid, true)):
+				failures.append("CHK-CODE-22 failed: RoomStage3D.spawn_enemy('%s', true) returned false" % bid)
+		if stage3d != null and stage3d.has_method("clear_enemy"):
+			stage3d.clear_enemy()
+
+		# CHK-CODE-23: Machine-bound tutorial completion (same computer skips, different computer runs tutorial)
+		if rs3 == null:
+			failures.append("CHK-CODE-23 failed: RunState autoload not found")
+		else:
+			var fp1: String = rs3.get_machine_fingerprint()
+			var fp2: String = rs3.get_machine_fingerprint()
+			if fp1.length() != 64 or fp1 != fp2:
+				failures.append("CHK-CODE-23 failed: machine fingerprint invalid or unstable (%s)" % fp1)
+			var prev_done: bool = bool(rs3.tutorial_completed)
+			var prev_mid: String = str(rs3.tutorial_machine_id)
+			rs3.mark_tutorial_completed(fp1, false)
+			if not bool(rs3.is_tutorial_completed_on_this_machine(fp1)):
+				failures.append("CHK-CODE-23 failed: same-computer fingerprint must count as completed tutorial")
+			if bool(rs3.is_tutorial_completed_on_this_machine("different_pc_fingerprint")):
+				failures.append("CHK-CODE-23 failed: different-computer fingerprint must require running tutorial")
+			rs3.tutorial_completed = false
+			if bool(rs3.is_tutorial_completed_on_this_machine(fp1)):
+				failures.append("CHK-CODE-23 failed: incomplete tutorial flag must not pass")
+			rs3.tutorial_completed = prev_done
+			rs3.tutorial_machine_id = prev_mid
+
+		if _bsod_main != null:
+			_bsod_main.free()
+			_bsod_main = null
+
+		if failures.is_empty():
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..23)")
+			quit(0)
+		else:
+			for f in failures:
+				push_error(f)
+			quit(1)
 		return true
-	_done = true
-	# CHK-CODE-15: FlatHub3D full-rect sizing, 3D world/camera, and walking movement
+	return false
+
+func _run_step_1() -> void:
 	if _flat.size.x <= 100.0 or _flat.size.y <= 100.0:
 		failures.append("CHK-CODE-15 failed: FlatHub3D size stayed collapsed (%s)" % str(_flat.size))
 	if _flat._vp_cont == null or _flat._vp_cont.size.x <= 100.0 or _flat._vp_cont.size.y <= 100.0:
@@ -288,11 +454,111 @@ func _process(_delta: float) -> bool:
 		if not bool(ans_ok.get("ok", false)) or not bool(ans_ok.get("transition", false)):
 			failures.append("CHK-CODE-16 failed: Answer Room should unlock Final Boss with 2 clues")
 
-	if failures.is_empty():
-		print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..16)")
-		quit(0)
-	else:
-		for f in failures:
-			push_error(f)
-		quit(1)
-	return true
+		# CHK-CODE-17: Permanent tablet-back archive across runs (20% ghosting) & tutorial intro text
+		rs.reset_run(true)
+		rs.add_tablet_back_note("run1 wire c1-a2")
+		rs.tablet_back_strokes.append([Vector2(10.0, 10.0), Vector2(40.0, 25.0)])
+		rs.reset_run(false)
+		if rs.tablet_back_notes != [""] or not rs.tablet_back_strokes.is_empty():
+			failures.append("CHK-CODE-17 failed: current-run tablet-back buffers must reset after archiving")
+		if rs.tablet_back_archived_notes != ["run1 wire c1-a2"] or rs.tablet_back_archived_strokes.size() != 1:
+			failures.append("CHK-CODE-17 failed: Run 1 tablet-back writing must archive permanently on new run")
+		rs.add_tablet_back_note("run2 rabbit pipe")
+		rs.tablet_back_strokes.append([Vector2(50.0, 50.0), Vector2(80.0, 60.0)])
+		rs.reset_run(false)
+		if rs.tablet_back_archived_notes.size() != 2 or rs.tablet_back_archived_strokes.size() != 2:
+			failures.append("CHK-CODE-17 failed: ALL prior-run tablet-back writings must accumulate across runs")
+		if absf(TabletBackCanvasScript.ARCHIVED_STROKE_COLOR.a - 0.20) >= 0.01:
+			failures.append("CHK-CODE-17 failed: archived stroke alpha must be 0.20")
+		rs.reset_run(true)
+		if not rs.tablet_back_archived_notes.is_empty() or not rs.tablet_back_archived_strokes.is_empty():
+			failures.append("CHK-CODE-17 failed: reset_run(true) must clear archived tablet-back buffers")
+		for line in MeowbertTutorialOverlayScript.INTRO_LINES:
+			if str(line).find("[PLACEHOLDER]") >= 0:
+				failures.append("CHK-CODE-17 failed: MeowbertTutorialOverlay.INTRO_LINES still contains [PLACEHOLDER]")
+				break
+
+	# CHK-CODE-18: 2D animated enemy/NPC sprites, Emma attitude stage mapping, and RoomBillboard2D API
+	for eid in ["fluffy_rabbit", "static_hound", "syntax_leech", "flag_jammer", "rust_warden", "null_auditor"]:
+		for fname in ["idle_0.png", "idle_1.png", "attack_0.png", "hurt.png"]:
+			var ep := "res://assets/pngs/%s/%s" % [eid, fname]
+			if not FileAccess.file_exists(ProjectSettings.globalize_path(ep)):
+				failures.append("CHK-CODE-18 failed: missing enemy sprite %s" % ep)
+	for cid in ["arp", "gio"]:
+		for cfile in ["idle_0.png", "talk.png"]:
+			var cp := "res://assets/pngs/%s/%s" % [cid, cfile]
+			if not FileAccess.file_exists(ProjectSettings.globalize_path(cp)):
+				failures.append("CHK-CODE-18 failed: missing character sprite %s" % cp)
+	for efile in ["stage_0_calm.png", "stage_1_tense.png", "stage_2_angry.png", "stage_3_furious.png", "attack_0.png", "hurt.png"]:
+		var emp := "res://assets/pngs/emma/%s" % efile
+		if not FileAccess.file_exists(ProjectSettings.globalize_path(emp)):
+			failures.append("CHK-CODE-18 failed: missing Emma sprite %s" % emp)
+	if RoomStage3DScript.get_emma_stage_for_attitude(2) != 0 or RoomStage3DScript.get_emma_stage_for_attitude(1) != 0 or RoomStage3DScript.get_emma_stage_for_attitude(0) != 1 or RoomStage3DScript.get_emma_stage_for_attitude(-1) != 2 or RoomStage3DScript.get_emma_stage_for_attitude(-2) != 3:
+		failures.append("CHK-CODE-18 failed: Emma attitude stage mapping mismatch")
+	var bb_test := RoomBillboard2DScript.new()
+	bb_test.setup("res://assets/pngs/fluffy_rabbit/idle_0.png", 1.5, 128, true, 0.45)
+	bb_test.set_idle_frames(["res://assets/pngs/fluffy_rabbit/idle_0.png", "res://assets/pngs/fluffy_rabbit/idle_1.png"], 3.0, 128)
+	bb_test.play_oneshot(["res://assets/pngs/fluffy_rabbit/attack_0.png"], 8.0, 128, 0.1)
+	bb_test.set_jitter(0.5)
+	bb_test.free()
+
+	# CHK-CODE-19: Flag Jammer 'clear' verb-lock bypass & VHS Pause secret freeroam hook
+	if rs != null:
+		rs.reset_run(true)
+		rs.debug_spawn_enemy("flag_jammer")
+		var atk_cmd1 := CommandParser.parse_command("$atk", 30, ";")
+		var fj_res1 := GameplayLoop.execute_action(rs, atk_cmd1)
+		if not bool(fj_res1.get("ok", false)) or rs.last_combat_verb != "atk":
+			failures.append("CHK-CODE-19 failed: first $atk against Flag Jammer must succeed and set last_combat_verb='atk'")
+		var fj_res2 := GameplayLoop.execute_action(rs, CommandParser.parse_command("$atk", 30, ";"))
+		if bool(fj_res2.get("ok", false)) or not bool(fj_res2.get("bad", false)):
+			failures.append("CHK-CODE-19 failed: repeated $atk against Flag Jammer without clear must be blocked")
+		if not GameplayLoop.clear_verb_lock_on_clear(rs) or rs.last_combat_verb != "":
+			failures.append("CHK-CODE-19 failed: clear_verb_lock_on_clear must unlock last_combat_verb during Flag Jammer fight")
+		var fj_res3 := GameplayLoop.execute_action(rs, CommandParser.parse_command("$atk", 30, ";"))
+		if not bool(fj_res3.get("ok", false)):
+			failures.append("CHK-CODE-19 failed: $atk must succeed after clear unlocks Flag Jammer verb lock")
+	var vhs_test := VhsPauseOverlayScript.new()
+	if not vhs_test.has_method("_trigger_secret_freeroam"):
+		failures.append("CHK-CODE-19 failed: VhsPauseOverlay missing _trigger_secret_freeroam")
+	vhs_test.free()
+	if not FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/audio/music/sorry.ogg")):
+		failures.append("CHK-CODE-19 failed: sorry.ogg missing from assets/audio/music/")
+
+	# CHK-CODE-20: Arp & Gio Nyanbert-style sprites (144px), voice SFX, duo music & terminal >w< face
+	if RoomStage3DScript.get_npc_voice_sfx("gio") != "voice_duo_1" or RoomStage3DScript.get_npc_voice_sfx("arp") != "voice_duo_2" or RoomStage3DScript.get_npc_voice_sfx("nyanbert") != "voice_nyanbert":
+		failures.append("CHK-CODE-20 failed: NPC voice SFX mapping mismatch for gio/arp/nyanbert")
+	for ap in ["res://assets/audio/music/duo of loneliness.ogg", "res://assets/audio/music/duo of literacy.ogg", "res://assets/audio/sfx/duo1.ogg", "res://assets/audio/sfx/duo2.ogg"]:
+		if not FileAccess.file_exists(ProjectSettings.globalize_path(ap)):
+			failures.append("CHK-CODE-20 failed: missing audio file %s" % ap)
+	for npc_id in ["arp", "gio"]:
+		var img_idle := Image.load_from_file(ProjectSettings.globalize_path("res://assets/pngs/%s/idle_0.png" % npc_id))
+		var img_talk := Image.load_from_file(ProjectSettings.globalize_path("res://assets/pngs/%s/talk.png" % npc_id))
+		if img_idle == null or img_talk == null:
+			failures.append("CHK-CODE-20 failed: unable to load %s idle_0.png or talk.png" % npc_id)
+		elif img_idle.get_height() != 144 or img_talk.get_height() != 144 or img_idle.get_size() != img_talk.get_size():
+			failures.append("CHK-CODE-20 failed: %s sprite dimensions must match at height 144 (got idle=%s talk=%s)" % [npc_id, str(img_idle.get_size()), str(img_talk.get_size())])
+	if rs != null:
+		rs.reset_run(true)
+		var d_arp: Dictionary = rs.debug_spawn_dialog("arp")
+		var r_arp: RoomData = rs.get_current_room()
+		if not bool(d_arp.get("ok", false)) or r_arp == null or r_arp.character_ids != ["arp"]:
+			failures.append("CHK-CODE-20 failed: debug_spawn_dialog('arp') must set character_ids=['arp']")
+		var d_gio: Dictionary = rs.debug_spawn_dialog("gio")
+		var r_gio: RoomData = rs.get_current_room()
+		if not bool(d_gio.get("ok", false)) or r_gio == null or r_gio.character_ids != ["gio"]:
+			failures.append("CHK-CODE-20 failed: debug_spawn_dialog('gio') must set character_ids=['gio']")
+	var term_src := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://scripts/ui/TerminalUI.gd"))
+	if term_src.find("_gwg_tex") < 0 or term_src.find("dialog_duo_loneliness") < 0 or term_src.find("dialog_duo_literacy") < 0:
+		failures.append("CHK-CODE-20 failed: TerminalUI.gd missing >w< face or duo music wiring")
+
+	# CHK-CODE-21 (part 1): 'boss bsod' and '@boss bsod' both parse as free commands, and instantiate Main
+	var b1 := CommandParser.parse_command("boss bsod", 30, ";")
+	var b2 := CommandParser.parse_command("@boss bsod", 30, ";")
+	if not b1["ok"] or b1["type"] != "free" or b1["verb"] != "boss":
+		failures.append("CHK-CODE-21 failed: 'boss bsod' must parse as free command")
+	if not b2["ok"] or b2["type"] != "free" or b2["verb"] != "@boss":
+		failures.append("CHK-CODE-21 failed: '@boss bsod' must parse as free command")
+	var main_ps := load("res://scenes/Main.tscn") as PackedScene
+	_bsod_main = main_ps.instantiate()
+	root.add_child(_bsod_main)

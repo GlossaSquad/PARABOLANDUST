@@ -14,6 +14,22 @@ static func _get_game_db(run_state: Node) -> Node:
 		return run_state.get_tree().root.get_node_or_null("GameDB")
 	return null
 
+static func clear_verb_lock_on_clear(run_state: Node) -> bool:
+	if run_state == null or str(run_state.get("last_combat_verb")).is_empty():
+		return false
+	var room: RoomData = run_state.get_current_room()
+	if room == null or room.completed:
+		return false
+	var db := _get_game_db(run_state)
+	if db == null:
+		return false
+	var e: EnemyData = db.enemies.get(room.enemy_id, null)
+	var se: EnemyData = db.enemies.get(run_state.support_enemy_id, null) if int(run_state.support_enemy_hp) > 0 else null
+	if (e != null and e.tactical_rule_id == "verb_lock") or (se != null and se.tactical_rule_id == "verb_lock"):
+		run_state.last_combat_verb = ""
+		return true
+	return false
+
 static func is_free_time_zone(room: RoomData) -> bool:
 	if room == null or room.completed:
 		return true
@@ -40,7 +56,6 @@ static func describe_room(run_state: Node) -> Array[String]:
 		return lines
 
 	var type_name := _room_type_label(room.room_type)
-	lines.append("[color=yellow]== F%d-R%d: %s ==[/color]" % [room.floor_index, room.room_index + 1, type_name])
 
 	if not room.completed:
 		match room.room_type:
@@ -110,12 +125,7 @@ static func describe_room(run_state: Node) -> Array[String]:
 	if not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
 		lines.append("[color=yellow]Optional Bonus Door (%s): type *bonus to challenge for extra loot (never blocks exit).[/color]" % room.door_minigame_kind.replace("_", " ").to_upper())
 
-	if not room.open_exits.is_empty():
-		var exit_labels: Array[String] = []
-		for ex in room.open_exits:
-			exit_labels.append("R%d" % (ex + 1))
-		lines.append("[color=gray]Exits: %s (*enter next)[/color]" % ", ".join(exit_labels))
-	elif room.room_type == RoomData.RoomType.BOSS and room.completed:
+	if room.room_type == RoomData.RoomType.BOSS and room.completed:
 		var next_dest := "Floor 2" if room.floor_index == 1 else "the Answer Room"
 		lines.append("[color=lime]Floor %d cleared! Type *enter next for %s.[/color]" % [room.floor_index, next_dest])
 	elif room.room_type == RoomData.RoomType.FINAL_BOSS and room.completed:
@@ -365,11 +375,8 @@ static func end_turn(run_state: Node) -> Array[String]:
 				lines.append("[color=yellow]Null Auditor banned char: '%s'[/color]" % run_state.boss_banned_char)
 
 			if run_state.hp <= 0:
-				var am := run_state.get_tree().root.get_node_or_null("AudioManager") if run_state.get_tree() != null else null
-				if am != null and am.has_method("play_verge_death_finale"):
-					am.play_verge_death_finale()
 				run_state.last_loop_outcome = "defeat"
-				lines.append("[color=red][DEFEAT] You collapsed in Nowhereland... waking up back in your Small Flat.[/color]")
+				lines.append("[color=red][SIGNAL LOST][/color]")
 	else:
 		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
 
@@ -571,9 +578,7 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 			"ok": true,
 			"open_flat": true,
 			"lines": [
-				"[color=lime]========================================[/color]",
 				"[color=lime]  DEMO COMPLETE — PARABOLAN DUST v0.1.1 [/color]",
-				"[color=lime]========================================[/color]",
 				"[color=aqua]You cleared the Final Boss! Wishlist & share if you enjoyed the demo.[/color]",
 				"[color=yellow]Returning to your Small Flat — step out the Front Door to begin Loop %d![/color]" % (run_state.loop_count + 1)
 			]
@@ -583,7 +588,7 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 	var lines: Array[String] = []
 	var type_name := _room_type_label(room.room_type)
-	lines.append("[color=yellow][LOOK] F%d-R%d (%s)[/color]" % [room.floor_index, room.room_index + 1, type_name])
+	lines.append("[color=yellow][LOOK] %s[/color]" % type_name)
 
 	var targets: Array[String] = []
 	for cid in room.character_ids:
@@ -654,7 +659,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 	if norm == "note" or norm == "clue" or norm == "wall":
 		out.append("[color=aqua][INSPECT %s][/color] Scratched beside the doorframe: 'Pipes break armor. Memory stays across floors.'" % norm)
 	else:
-		out.append("[color=aqua][INSPECT %s][/color] Dusty liminal fixture in F%d-R%d. Faint static hums beneath it." % [norm, room.floor_index, room.room_index + 1])
+		out.append("[color=aqua][INSPECT %s][/color] Dusty liminal fixture. Faint static hums beneath it." % norm)
 
 	if not run_state.has_inspected_target(room, "__bonus__"):
 		run_state.mark_inspected_target(room, "__bonus__")

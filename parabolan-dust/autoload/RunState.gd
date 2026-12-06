@@ -8,6 +8,7 @@ const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGener
 const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
 
 const SAVE_PATH := "user://save_profile.json"
+const TUTORIAL_MARKER_PATH := "user://tutorial_machine.json"
 
 ## Terminal & Run State (persists across rooms within a run; resets on loop end).
 ## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
@@ -39,6 +40,7 @@ var run_seed: int = 0
 var active_test_room: RoomData = null
 var fast_tablet_mode: bool = false
 var tutorial_completed: bool = false
+var tutorial_machine_id: String = ""
 
 # Active combat / room encounter state
 var enemy_hp: int = 0
@@ -67,10 +69,12 @@ var inspected_rooms: Dictionary = {} # "F1-R0" -> Array[String] of inspected tar
 var npc_states: Dictionary = {} # npc_id -> { name, role, attitude (-2..2), scene_count, met_floors, last_choice, choices_history, taught_codes }
 var taught_battle_codes: Array[String] = []
 
-# Per-run tablet back scratchpad & discovered commands (clears on new run)
+# Per-run tablet back scratchpad & discovered commands (current writings archive at 20% opacity on new runs)
 var discovered_commands: Array[String] = []
 var tablet_back_notes: Array[String] = [""]
 var tablet_back_strokes: Array = [] # Array of Array[Vector2] freehand scratches on back of tablet
+var tablet_back_archived_notes: Array[String] = []
+var tablet_back_archived_strokes: Array = [] # Array of Array[Vector2] from all prior runs (rendered at 20% opacity)
 
 const SIGIL_COLORS := {
 	"$": "#ff6b6b",
@@ -130,6 +134,131 @@ func add_tablet_back_note(line: String) -> void:
 		tablet_back_notes.append(clean)
 	tablet_back_changed.emit()
 
+func archive_current_tablet_back() -> void:
+	for line in tablet_back_notes:
+		var clean := str(line).strip_edges()
+		if not clean.is_empty():
+			tablet_back_archived_notes.append(clean)
+	for st in tablet_back_strokes:
+		if st is Array and not st.is_empty():
+			tablet_back_archived_strokes.append(st.duplicate())
+	tablet_back_notes = [""]
+	tablet_back_strokes.clear()
+
+func has_current_tablet_back_writing() -> bool:
+	if not tablet_back_strokes.is_empty():
+		return true
+	for line in tablet_back_notes:
+		if not str(line).strip_edges().is_empty():
+			return true
+	return false
+
+func _apply_tablet_back_dict(d: Dictionary) -> void:
+	var loaded_notes: Array = d.get("tablet_back_notes", [])
+	if not loaded_notes.is_empty():
+		tablet_back_notes.clear()
+		for ln in loaded_notes:
+			tablet_back_notes.append(str(ln))
+	else:
+		tablet_back_notes = [""]
+	tablet_back_strokes = _deserialize_tablet_strokes(d.get("tablet_back_strokes", []))
+	tablet_back_archived_notes.clear()
+	for aln in d.get("tablet_back_archived_notes", []):
+		var clean := str(aln).strip_edges()
+		if not clean.is_empty():
+			tablet_back_archived_notes.append(clean)
+	tablet_back_archived_strokes = _deserialize_tablet_strokes(d.get("tablet_back_archived_strokes", []))
+
+static func get_machine_fingerprint() -> String:
+	var uid := OS.get_unique_id().strip_edges()
+	if not uid.is_empty():
+		return ("uid:" + uid).sha256_text()
+	var parts := [
+		OS.get_name(),
+		OS.get_environment("COMPUTERNAME"),
+		OS.get_environment("HOSTNAME"),
+		OS.get_environment("USERNAME"),
+		OS.get_environment("USER"),
+		OS.get_processor_name(),
+		str(OS.get_processor_count()),
+	]
+	return ("env:" + "|".join(parts)).sha256_text()
+
+func _write_tutorial_marker(machine_id: String) -> bool:
+	var f := FileAccess.open(TUTORIAL_MARKER_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify({
+		"version": 1,
+		"completed": true,
+		"machine_id": machine_id,
+	}, "\t"))
+	f.close()
+	return true
+
+func _read_tutorial_marker() -> Dictionary:
+	if not FileAccess.file_exists(TUTORIAL_MARKER_PATH):
+		return {}
+	var f := FileAccess.open(TUTORIAL_MARKER_PATH, FileAccess.READ)
+	if f == null:
+		return {}
+	var raw := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw)
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+
+func mark_tutorial_completed(machine_id: String = "", persist: bool = true) -> void:
+	var mid := machine_id.strip_edges() if not machine_id.strip_edges().is_empty() else get_machine_fingerprint()
+	tutorial_completed = true
+	tutorial_machine_id = mid
+	if persist:
+		_write_tutorial_marker(mid)
+
+func is_tutorial_completed_on_this_machine(current_machine_id: String = "") -> bool:
+	var override_id := current_machine_id.strip_edges()
+	var cur_id := override_id if not override_id.is_empty() else get_machine_fingerprint()
+	if cur_id.is_empty():
+		return false
+	if tutorial_completed and tutorial_machine_id == cur_id:
+		return true
+	if override_id.is_empty():
+		var m := _read_tutorial_marker()
+		if bool(m.get("completed", false)) and str(m.get("machine_id", "")) == cur_id:
+			tutorial_completed = true
+			tutorial_machine_id = cur_id
+			return true
+	return false
+
+func _load_persistent_tablet_back() -> void:
+	var cur_id := get_machine_fingerprint()
+	var marker := _read_tutorial_marker()
+	var marker_matched := bool(marker.get("completed", false)) and str(marker.get("machine_id", "")) == cur_id
+	if marker_matched:
+		tutorial_completed = true
+		tutorial_machine_id = cur_id
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var raw := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) == TYPE_DICTIONARY:
+		var pd: Dictionary = parsed
+		_apply_tablet_back_dict(pd)
+		if not marker_matched:
+			var saved_mid := str(pd.get("tutorial_machine_id", "")).strip_edges()
+			var saved_done := bool(pd.get("tutorial_completed", false))
+			if not saved_mid.is_empty():
+				tutorial_machine_id = saved_mid
+				tutorial_completed = saved_done
+			elif saved_done and not cur_id.is_empty():
+				tutorial_completed = true
+				tutorial_machine_id = cur_id
+				_write_tutorial_marker(cur_id)
+		tablet_back_changed.emit()
+
 func has_sudo() -> bool:
 	return inventory_codes.has("sudo")
 
@@ -145,6 +274,7 @@ func feed_and_hydrate(food_amt: int, water_amt: int) -> void:
 
 func _ready() -> void:
 	_ensure_npc_states()
+	_load_persistent_tablet_back()
 	pregenerate_whole_run(hash("initial_boot_run"))
 
 func _ensure_npc_states() -> void:
@@ -278,9 +408,11 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	active_door_minigame.clear()
 	active_door_boss.clear()
 	discovered_commands.clear()
-	tablet_back_notes = [""]
-	tablet_back_strokes.clear()
 	if clear_npc_memory:
+		tablet_back_notes = [""]
+		tablet_back_strokes.clear()
+		tablet_back_archived_notes.clear()
+		tablet_back_archived_strokes.clear()
 		npc_states.clear()
 		taught_battle_codes.clear()
 		story_clues.clear()
@@ -288,6 +420,8 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 		read_dialogue_ids.clear()
 		loop_count = 1
 		last_loop_outcome = "first_boot"
+	else:
+		archive_current_tablet_back()
 	_ensure_npc_states()
 	pregenerate_whole_run(-1)
 	tablet_back_changed.emit()
@@ -345,9 +479,12 @@ func save_profile() -> bool:
 		"read_dialogue_ids": read_dialogue_ids,
 		"discovered_commands": discovered_commands,
 		"tablet_back_notes": tablet_back_notes,
-		"tablet_back_strokes": _serialize_tablet_strokes(),
+		"tablet_back_strokes": _serialize_stroke_list(tablet_back_strokes),
+		"tablet_back_archived_notes": tablet_back_archived_notes,
+		"tablet_back_archived_strokes": _serialize_stroke_list(tablet_back_archived_strokes),
 		"fast_tablet_mode": fast_tablet_mode,
 		"tutorial_completed": tutorial_completed,
+		"tutorial_machine_id": tutorial_machine_id,
 		"completed_rooms": _serialize_completed_rooms(),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -398,16 +535,15 @@ func load_profile() -> bool:
 		var sdc := str(dc).strip_edges()
 		if not sdc.is_empty() and not discovered_commands.has(sdc):
 			discovered_commands.append(sdc)
-	var loaded_notes: Array = d.get("tablet_back_notes", [])
-	if not loaded_notes.is_empty():
-		tablet_back_notes.clear()
-		for ln in loaded_notes:
-			tablet_back_notes.append(str(ln))
-	else:
-		tablet_back_notes = [""]
-	tablet_back_strokes = _deserialize_tablet_strokes(d.get("tablet_back_strokes", []))
+	_apply_tablet_back_dict(d)
 	fast_tablet_mode = bool(d.get("fast_tablet_mode", false))
 	tutorial_completed = bool(d.get("tutorial_completed", false))
+	tutorial_machine_id = str(d.get("tutorial_machine_id", tutorial_machine_id)).strip_edges()
+	if tutorial_completed and tutorial_machine_id.is_empty():
+		var cur_fp := get_machine_fingerprint()
+		if not cur_fp.is_empty():
+			tutorial_machine_id = cur_fp
+			_write_tutorial_marker(cur_fp)
 	tablet_back_changed.emit()
 
 	pregenerate_whole_run(run_seed)
@@ -434,9 +570,9 @@ func _serialize_completed_rooms() -> Dictionary:
 				out["F%d-R%d" % [r.floor_index, r.room_index]] = true
 	return out
 
-func _serialize_tablet_strokes() -> Array:
+func _serialize_stroke_list(stroke_list: Array) -> Array:
 	var out: Array = []
-	for st in tablet_back_strokes:
+	for st in stroke_list:
 		if st is Array:
 			var pts: Array = []
 			for p in st:
@@ -445,6 +581,9 @@ func _serialize_tablet_strokes() -> Array:
 			if not pts.is_empty():
 				out.append(pts)
 	return out
+
+func _serialize_tablet_strokes() -> Array:
+	return _serialize_stroke_list(tablet_back_strokes)
 
 func _deserialize_tablet_strokes(raw: Variant) -> Array:
 	var out: Array = []
@@ -854,15 +993,17 @@ func debug_spawn_shop() -> Dictionary:
 	_init_room_state(room)
 	return {"ok": true, "msg": "spawned 5-slot shop"}
 
-func debug_spawn_dialog() -> Dictionary:
+func debug_spawn_dialog(npc_id: String = "") -> Dictionary:
 	var room := get_current_room()
 	if room == null:
 		return {"ok": false, "msg": "no active room"}
 	room.room_type = RoomData.RoomType.ACTION_DIALOG
 	room.completed = false
+	room.character_ids.clear()
+	room.character_ids.append(npc_id.to_lower() if not npc_id.is_empty() else "arp")
 	turn_action_used = false
 	_init_room_state(room)
-	return {"ok": true, "msg": "spawned dialog encounter"}
+	return {"ok": true, "msg": "spawned dialog encounter (%s)" % str(room.character_ids[0])}
 
 func debug_set_stat(stat_name: String, val: int) -> Dictionary:
 	match stat_name.to_lower():

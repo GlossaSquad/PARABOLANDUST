@@ -73,16 +73,28 @@ func _get_am() -> Node:
 func _get_rs() -> Node:
 	return get_node_or_null("/root/RunState") if is_inside_tree() else null
 
+func _stage3d() -> Node:
+	return get_tree().root.find_child("RoomStage3D", true, false) if is_inside_tree() else null
+
 func start_boss() -> void:
 	_active = true
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	move_to_front()
+	if is_inside_tree():
+		var tab := get_tree().root.find_child("Tablet3D", true, false)
+		if tab != null:
+			if tab.has_method("is_flipped") and bool(tab.is_flipped()) and tab.has_method("toggle_flip"):
+				tab.toggle_flip()
+			if tab.has_method("is_stowed") and bool(tab.is_stowed()) and tab.has_method("pick_up_tablet"):
+				tab.pick_up_tablet(0.25)
 	_done_apps = {"minesweeper": false, "paint": false, "solitaire": false}
 	_current_app = "minesweeper"
 	_status_msg = "Clear MINESWEEP, PAINT, & SOLITAIRE to reboot Windows 95!"
 	_init_minesweeper()
 	_init_paint()
 	_init_solitaire()
+	_rebuild_btn_rects()
 	var am := _get_am()
 	if am and am.has_method("play_music"):
 		am.play_music("boss_bsod", 0.35, true)
@@ -168,15 +180,67 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
-		_handle_click(mb.position, mb.button_index == MOUSE_BUTTON_RIGHT)
-		accept_event()
+		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+			_handle_click(mb.position, mb.button_index == MOUSE_BUTTON_RIGHT)
+			accept_event()
+
+func _input(event: InputEvent) -> void:
+	if not _active or not (event is InputEventKey):
+		return
+	var k := event as InputEventKey
+	if not k.pressed or k.echo or k.ctrl_pressed or k.alt_pressed:
+		return
+	var next_app := ""
+	match k.keycode:
+		KEY_1:
+			next_app = "minesweeper"
+		KEY_2:
+			next_app = "paint"
+		KEY_3:
+			next_app = "solitaire"
+	if not next_app.is_empty():
+		_current_app = next_app
+		var am := _get_am()
+		if am:
+			am.play_sfx("menu_select", 0.04, 0.08)
+		queue_redraw()
+		get_viewport().set_input_as_handled()
 
 func _get_window_rect() -> Rect2:
 	return Rect2(106.0, 8.0, size.x - 116.0, size.y - 42.0)
 
+func _rebuild_btn_rects() -> void:
+	_btn_rects.clear()
+	var apps := ["minesweeper", "paint", "solitaire"]
+	for i in range(apps.size()):
+		_btn_rects[apps[i]] = Rect2(8.0, 10.0 + float(i) * 76.0, 88.0, 66.0)
+	var wr := _get_window_rect()
+	var tb := Rect2(wr.position.x + 4.0, wr.position.y + 4.0, wr.size.x - 8.0, 24.0)
+	_btn_rects["win_close"] = Rect2(tb.end.x - 20.0, tb.position.y + 3.0, 17.0, 17.0)
+	_btn_rects["abort"] = Rect2(4.0, size.y - 28.0, 72.0, 24.0)
+
+func _get_solitaire_layout(wr: Rect2) -> Dictionary:
+	var felt_rect := Rect2(wr.position.x + 10.0, wr.position.y + 44.0, wr.size.x - 20.0, wr.size.y - 76.0)
+	var card_w := minf(56.0, (wr.size.x - 64.0) / 6.0)
+	var card_h := card_w * 1.4
+	var gap := 8.0
+	var total_w := card_w * 6.0 + gap * 5.0
+	var sx := wr.position.x + (wr.size.x - total_w) * 0.5
+	var sy := felt_rect.position.y + (felt_rect.size.y - card_h) * 0.5
+	return {
+		"felt_rect": felt_rect,
+		"card_w": card_w,
+		"card_h": card_h,
+		"gap": gap,
+		"sx": sx,
+		"sy": sy,
+	}
+
 func _handle_click(pos: Vector2, is_right: bool) -> void:
 	var am := _get_am()
 	var rs := _get_rs()
+	if _btn_rects.is_empty():
+		_rebuild_btn_rects()
 
 	for k in _btn_rects.keys():
 		var r: Rect2 = _btn_rects[k]
@@ -210,6 +274,9 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 				if _ms_mines[idx]:
 					if rs: rs.hp = maxi(1, int(rs.hp) - 8)
 					if am: am.play_sfx("bomb_explode", 0.04, 0.25)
+					var s3d := _stage3d()
+					if s3d and s3d.has_method("play_enemy_attack"):
+						s3d.play_enemy_attack()
 					_status_msg = "BOOM! Hit a mine (-8 HP)! Board reset."
 					_init_minesweeper()
 				else:
@@ -223,6 +290,9 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 						_done_apps["minesweeper"] = true
 						_status_msg = "MINESWEEP.EXE CLEARED! -33% BOSS INTEGRITY! Open PAINT or SOLITAIRE."
 						if am: am.play_sfx("item_attained")
+						var s3d_ok := _stage3d()
+						if s3d_ok and s3d_ok.has_method("play_enemy_hit_flash"):
+							s3d_ok.play_enemy_hit_flash()
 						_check_all_done()
 			queue_redraw()
 
@@ -244,20 +314,25 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 					_done_apps["paint"] = true
 					_status_msg = "PAINT.EXE VRAM PATCHED! -33% BOSS INTEGRITY! Complete remaining apps."
 					if am: am.play_sfx("item_attained")
+					var s3d := _stage3d()
+					if s3d and s3d.has_method("play_enemy_hit_flash"):
+						s3d.play_enemy_hit_flash()
 					_check_all_done()
 			queue_redraw()
 
 	elif _current_app == "solitaire" and not _done_apps["solitaire"]:
-		var card_w := minf(56.0, (wr.size.x - 64.0) / 6.0)
-		var card_h := card_w * 1.4
-		var gap := 8.0
-		var total_w := card_w * 6.0 + gap * 5.0
-		var sx := wr.position.x + (wr.size.x - total_w) * 0.5
-		var sy := wr.position.y + (wr.size.y - card_h) * 0.5
+		var sol := _get_solitaire_layout(wr)
+		var card_w: float = float(sol["card_w"])
+		var card_h: float = float(sol["card_h"])
+		var gap: float = float(sol["gap"])
+		var sx: float = float(sol["sx"])
+		var sy: float = float(sol["sy"])
 		for i in range(_sol_cards.size()):
 			var cr := Rect2(sx + float(i) * (card_w + gap), sy, card_w, card_h)
 			if cr.has_point(pos):
 				var val := _sol_cards[i]
+				if val < _sol_next:
+					return
 				if val == _sol_next:
 					_sol_next += 1
 					if am: am.play_sfx("menu_select", 0.04, 0.08)
@@ -265,10 +340,16 @@ func _handle_click(pos: Vector2, is_right: bool) -> void:
 						_done_apps["solitaire"] = true
 						_status_msg = "SOLITAIRE.EXE DEFRAGGED! -34% BOSS INTEGRITY!"
 						if am: am.play_sfx("item_attained")
+						var s3d := _stage3d()
+						if s3d and s3d.has_method("play_enemy_hit_flash"):
+							s3d.play_enemy_hit_flash()
 						_check_all_done()
 				else:
 					if rs: rs.hp = maxi(1, int(rs.hp) - 4)
 					if am: am.play_sfx("bad_command")
+					var s3d_bad := _stage3d()
+					if s3d_bad and s3d_bad.has_method("play_enemy_attack"):
+						s3d_bad.play_enemy_attack()
 					_status_msg = "Wrong card! Click in order A -> 2 -> 3 -> 4 -> 5 -> 6 (-4 HP)."
 				queue_redraw()
 				return
@@ -289,7 +370,7 @@ func _draw() -> void:
 	if not _active:
 		return
 	var sz := size
-	_btn_rects.clear()
+	_rebuild_btn_rects()
 
 	# Authentic Win95 teal desktop
 	draw_rect(Rect2(Vector2.ZERO, sz), BG_TEAL, true)
@@ -372,13 +453,14 @@ func _draw() -> void:
 			draw_string(_font, Vector2(wr.position.x + 12.0, wr.end.y - 12.0), "Click all magenta VRAM glitch blocks to paint them clean!", HORIZONTAL_ALIGNMENT_LEFT, wr.size.x - 24.0, 11, Color.BLACK)
 
 	elif _current_app == "solitaire":
-		var card_w := minf(56.0, (wr.size.x - 64.0) / 6.0)
-		var card_h := card_w * 1.4
-		var gap := 8.0
-		var total_w := card_w * 6.0 + gap * 5.0
-		var sx := wr.position.x + (wr.size.x - total_w) * 0.5
-		var sy := wr.position.y + (wr.size.y - card_h) * 0.5
-		_draw_bevel_box(Rect2(wr.position.x + 10.0, wr.position.y + 34.0, wr.size.x - 20.0, wr.size.y - 68.0), false, Color(0.0, 0.45, 0.16))
+		var sol := _get_solitaire_layout(wr)
+		var felt_rect: Rect2 = sol["felt_rect"]
+		var card_w: float = float(sol["card_w"])
+		var card_h: float = float(sol["card_h"])
+		var gap: float = float(sol["gap"])
+		var sx: float = float(sol["sx"])
+		var sy: float = float(sol["sy"])
+		_draw_bevel_box(felt_rect, false, Color(0.0, 0.45, 0.16))
 		for i in range(_sol_cards.size()):
 			var val := _sol_cards[i]
 			var cleared := val < _sol_next
@@ -389,6 +471,14 @@ func _draw() -> void:
 				draw_string(_font, cr.position + Vector2(card_w * 0.34, card_h * 0.62), txt, HORIZONTAL_ALIGNMENT_LEFT, card_w, 22, Color.BLACK if cleared else Color.RED)
 		if _font:
 			draw_string(_font, Vector2(wr.position.x + 12.0, wr.end.y - 12.0), "Click cards in order: A -> 2 -> 3 -> 4 -> 5 -> 6", HORIZONTAL_ALIGNMENT_LEFT, wr.size.x - 24.0, 11, Color.BLACK)
+
+	if bool(_done_apps.get(_current_app, false)):
+		var badge_w := minf(260.0, wr.size.x - 24.0)
+		var badge_h := 36.0
+		var badge_r := Rect2(wr.position.x + (wr.size.x - badge_w) * 0.5, wr.position.y + (wr.size.y - badge_h) * 0.5, badge_w, badge_h)
+		_draw_bevel_box(badge_r, true, Color(0.08, 0.36, 0.14))
+		if _font:
+			draw_string(_font, Vector2(badge_r.position.x + 8.0, badge_r.position.y + 23.0), "PURGED! Select next app on left", HORIZONTAL_ALIGNMENT_CENTER, badge_r.size.x - 16.0, 11, Color.YELLOW)
 
 	# Classic Win95 Bottom Taskbar + Start Button + Clock
 	var bar_r := Rect2(0.0, sz.y - 32.0, sz.x, 32.0)

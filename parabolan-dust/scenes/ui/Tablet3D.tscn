@@ -100,9 +100,29 @@ theme_override_constants/margin_top = 18
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 18
 
-[node name="CarvedCommands" type="RichTextLabel" parent="BackViewport/BackMargin"]
+[node name="BackVBox" type="VBoxContainer" parent="BackViewport/BackMargin"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="ArchivedCommands" type="RichTextLabel" parent="BackViewport/BackMargin/BackVBox"]
+unique_name_in_owner = true
+visible = false
+modulate = Color(1, 1, 1, 0.2)
+layout_mode = 2
+theme_override_colors/default_color = Color(0.16, 0.16, 0.18, 1)
+theme_override_fonts/normal_font = ExtResource("4_font")
+theme_override_fonts/bold_font = ExtResource("4_font")
+theme_override_font_sizes/normal_font_size = 11
+theme_override_font_sizes/bold_font_size = 11
+bbcode_enabled = true
+text = ""
+fit_content = true
+scroll_active = false
+
+[node name="CarvedCommands" type="RichTextLabel" parent="BackViewport/BackMargin/BackVBox"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_vertical = 3
 theme_override_colors/default_color = Color(0.16, 0.16, 0.18, 1)
 theme_override_colors/font_shadow_color = Color(0.75, 0.75, 0.78, 0.55)
 theme_override_constants/shadow_offset_x = 1

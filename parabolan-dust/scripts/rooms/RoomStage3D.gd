@@ -69,6 +69,21 @@ var _enemy_time: float = 0.0
 var _enemy_hit_flash: float = 0.0
 var _enemy_mat: StandardMaterial3D = null
 var _enemy_base_emit: float = 2.0
+var _enemy_billboard: RoomBillboard2D = null
+var _enemy_attack_frames: Array[String] = []
+var _enemy_hurt_frames: Array[String] = []
+var _enemy_pixel_h: int = 128
+var _enemy_attack_lunge: float = 0.0
+var _npc_root: Node3D = null
+var _npc_billboard: RoomBillboard2D = null
+var _npc_id: String = ""
+var _npc_talk_frames: Array[String] = []
+var _npc_idle_path: String = ""
+var _npc_talk_sfx_left: float = 0.0
+var _npc_talk_sfx_cd: float = 0.0
+var _npc_pixel_h: int = 128
+var _npc_rim_light: OmniLight3D = null
+var _npc_last_stage: int = -1
 var _meow_obj: RoomBillboard2D = null
 var _meow_paw_obj: RoomBillboard2D = null
 var _world_2d_root: Node3D = null
@@ -88,6 +103,7 @@ const MAX_YAW_DEG: float = 28.0
 const BASE_PITCH_DEG: float = -8.0
 const MAX_PITCH_OFFSET: float = 5.0
 const HEAD_TURN_DAMPING: float = 2.2
+const ENEMY_BASE_Z: float = 0.95
 
 func _ready() -> void:
 	_ensure_slot_viz()
@@ -495,16 +511,33 @@ func _process(delta: float) -> void:
 		_enemy_time += delta
 		var bob := sin(_enemy_time * (2.6 if _enemy_hover else 2.0)) * (0.10 if _enemy_hover else 0.025)
 		_enemy_mesh_pivot.position.y = _enemy_base_y + bob
-		_enemy_mesh_pivot.rotation_degrees.y = sin(_enemy_time * 0.9) * 10.0
-		if _enemy_hit_flash > 0.0:
+		if _enemy_billboard == null:
+			_enemy_mesh_pivot.rotation_degrees.y = sin(_enemy_time * 0.9) * 10.0
+		else:
+			_enemy_mesh_pivot.rotation_degrees.y = 0.0
+		if _enemy_attack_lunge > 0.0:
+			_enemy_attack_lunge = maxf(0.0, _enemy_attack_lunge - delta * 3.8)
+			_enemy_mesh_pivot.position.z = ENEMY_BASE_Z + _enemy_attack_lunge * 0.65
+			var s_lunge := 1.0 + _enemy_attack_lunge * 0.14
+			_enemy_mesh_pivot.scale = Vector3(s_lunge, s_lunge, s_lunge)
+		elif _enemy_hit_flash > 0.0:
 			_enemy_hit_flash = maxf(0.0, _enemy_hit_flash - delta * 4.5)
-			_enemy_mesh_pivot.position.z = -0.35 - _enemy_hit_flash * 0.22
+			_enemy_mesh_pivot.position.z = ENEMY_BASE_Z - _enemy_hit_flash * 0.25
+			_enemy_mesh_pivot.scale = Vector3.ONE
 			if _enemy_mat != null:
 				_enemy_mat.emission_energy_multiplier = _enemy_base_emit + _enemy_hit_flash * 5.0
 		else:
-			_enemy_mesh_pivot.position.z = -0.35
+			_enemy_mesh_pivot.position.z = ENEMY_BASE_Z
+			_enemy_mesh_pivot.scale = Vector3.ONE
 			if _enemy_mat != null:
 				_enemy_mat.emission_energy_multiplier = _enemy_base_emit + sin(_enemy_time * 3.5) * 0.35
+
+	if _npc_talk_sfx_left > 0.0:
+		_npc_talk_sfx_left = maxf(0.0, _npc_talk_sfx_left - delta)
+		_npc_talk_sfx_cd -= delta
+		if _npc_talk_sfx_left > 0.0 and _npc_talk_sfx_cd <= 0.0:
+			_play_npc_voice_blip()
+			_npc_talk_sfx_cd = 0.15
 
 	_update_low_hp_render_effects()
 
@@ -627,6 +660,10 @@ func _spawn_puddle_decal(d: Dictionary) -> void:
 	props_root.add_child(m)
 
 
+static func get_door_png_path(style: String) -> String:
+	var fname := str(DOOR_PNG_MAP.get(style, DOOR_PNG_MAP["office_wood"]))
+	return PNGS_DIR + fname
+
 func _spawn_door(door: Dictionary) -> void:
 	var root := Node3D.new()
 	root.name = "Door_" + str(door.get("wall", "back"))
@@ -674,10 +711,29 @@ func _spawn_door(door: Dictionary) -> void:
 	_add_arch_box(root, Vector3(0.0, 0.015, 0.07), Vector3(1.34, 0.03, 0.22), frame_mat, false)
 	_add_arch_box(root, Vector3(0.0, 1.10, -0.02), Vector3(1.12, 2.18, 0.04), recess_mat, false)
 
-	# Recessed 3D door leaf + paneled relief
+	# Recessed 3D door leaf + paneled relief + matching door PNG face
 	_add_arch_box(root, Vector3(0.0, 1.09, 0.03), Vector3(1.06, 2.12, 0.08), leaf_mat, true)
 	_add_arch_box(root, Vector3(0.0, 1.56, 0.075), Vector3(0.72, 0.72, 0.025), panel_mat, false)
 	_add_arch_box(root, Vector3(0.0, 0.62, 0.075), Vector3(0.72, 0.68, 0.025), panel_mat, false)
+	var door_tex_path := get_door_png_path(style)
+	if _path_exists(door_tex_path):
+		var dtex := _load_enemy_tex_safe(door_tex_path)
+		if dtex != null:
+			var dquad := MeshInstance3D.new()
+			dquad.name = "DoorPngFace"
+			var qm := QuadMesh.new()
+			qm.size = Vector2(1.06, 2.12)
+			dquad.mesh = qm
+			var dmat := StandardMaterial3D.new()
+			dmat.albedo_texture = dtex
+			dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			dmat.alpha_scissor_threshold = 0.45
+			dmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			dmat.roughness = 0.78
+			dquad.material_override = dmat
+			dquad.position = Vector3(0.0, 1.09, 0.088)
+			dquad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(dquad)
 
 	# Hardware: handle / shutter bar
 	var detail_mat := StandardMaterial3D.new()
@@ -769,7 +825,10 @@ func _make_surface_mat(tex_path: String, tint: Color, uv_scale: Vector3) -> Stan
 
 
 func _update_low_hp_render_effects() -> void:
-	var hp_ratio := clampf(float(RunState.hp) / maxf(float(RunState.max_hp), 1.0), 0.0, 1.0)
+	var rs: Node = get_tree().root.get_node_or_null("RunState") if is_inside_tree() else null
+	var hp_val: float = float(rs.get("hp")) if rs != null else 100.0
+	var max_hp_val: float = float(rs.get("max_hp")) if rs != null else 100.0
+	var hp_ratio := clampf(hp_val / maxf(max_hp_val, 1.0), 0.0, 1.0)
 	var low_hp := clampf((0.55 - hp_ratio) / 0.55, 0.0, 1.0) if hp_ratio < 0.55 else 0.0
 
 	if world_env and world_env.environment:
@@ -785,6 +844,63 @@ func _update_low_hp_render_effects() -> void:
 		sm.set_shader_parameter("blur_amount", clampf(_room_blur + low_hp * 0.65, 0.0, 1.0))
 		sm.set_shader_parameter("red_tint", low_hp)
 
+static func get_emma_stage_for_attitude(attitude: int) -> int:
+	if attitude >= 1:
+		return 0
+	elif attitude == 0:
+		return 1
+	elif attitude == -1:
+		return 2
+	return 3
+
+static func get_npc_voice_sfx(npc_id: String) -> String:
+	match npc_id.to_lower():
+		"gio":
+			return "voice_duo_1"
+		"arp":
+			return "voice_duo_2"
+		"meowbert", "nyanbert":
+			return "voice_nyanbert"
+		_:
+			return ""
+
+func _play_npc_voice_blip() -> void:
+	var sfx_id := get_npc_voice_sfx(_npc_id)
+	if sfx_id.is_empty() or not is_inside_tree():
+		return
+	var am: Node = get_tree().root.get_node_or_null("AudioManager")
+	if am != null and am.has_method("play_sfx"):
+		am.play_sfx(sfx_id, 0.08)
+
+func _path_exists(res_path: String) -> bool:
+	if res_path.is_empty():
+		return false
+	if ResourceLoader.exists(res_path):
+		return true
+	return FileAccess.file_exists(ProjectSettings.globalize_path(res_path))
+
+func _existing_paths(candidates: Array[String]) -> Array[String]:
+	var out: Array[String] = []
+	for p in candidates:
+		if _path_exists(p):
+			out.append(p)
+	return out
+
+func _enemy_jitter_amount(enemy_id: String) -> float:
+	match enemy_id:
+		"fluffy_rabbit": return 0.15
+		"static_hound": return 0.28
+		"syntax_leech": return 0.40
+		"flag_jammer": return 0.52
+		"rust_warden": return 0.68
+		"null_auditor": return 0.85
+		"motherly_figure": return 0.90
+		"door_boss": return 0.72
+		"win95_bsod": return 0.65
+		"pencil_boss": return 0.58
+		"rhythm_phantom": return 0.50
+		_: return 0.25
+
 func _ensure_enemy_root() -> void:
 	if _enemy_root == null:
 		_enemy_root = Node3D.new()
@@ -797,10 +913,25 @@ func clear_enemy() -> void:
 			ch.queue_free()
 	_enemy_mesh_pivot = null
 	_enemy_mat = null
+	_enemy_billboard = null
+	_enemy_attack_frames.clear()
+	_enemy_hurt_frames.clear()
 	_enemy_hit_flash = 0.0
+	_enemy_attack_lunge = 0.0
 
 func play_enemy_hit_flash() -> void:
 	_enemy_hit_flash = 1.0
+	if _enemy_billboard != null and is_instance_valid(_enemy_billboard):
+		if not _enemy_hurt_frames.is_empty():
+			_enemy_billboard.play_oneshot(_enemy_hurt_frames, 8.0, _enemy_pixel_h, 0.14)
+		_enemy_billboard.trigger_flash(Color(2.4, 0.4, 0.4), 0.25)
+
+func play_enemy_attack() -> void:
+	_enemy_attack_lunge = 1.0
+	if _enemy_billboard != null and is_instance_valid(_enemy_billboard):
+		if not _enemy_attack_frames.is_empty():
+			_enemy_billboard.play_oneshot(_enemy_attack_frames, 9.0, _enemy_pixel_h, 0.14)
+		_enemy_billboard.trigger_flash(Color(1.8, 0.75, 0.65), 0.18)
 
 func _load_enemy_tex_safe(res_path: String) -> Texture2D:
 	if ResourceLoader.exists(res_path):
@@ -871,6 +1002,10 @@ func _enemy_rim_color(enemy_id: String) -> Color:
 		"flag_jammer": return Color(1.0, 0.32, 0.18)
 		"rust_warden": return Color(1.0, 0.48, 0.12)
 		"null_auditor": return Color(0.32, 0.54, 1.0)
+		"door_boss": return Color(0.95, 0.20, 0.16)
+		"win95_bsod": return Color(0.18, 0.45, 1.0)
+		"pencil_boss": return Color(1.0, 0.88, 0.52)
+		"rhythm_phantom": return Color(0.95, 0.28, 0.85)
 		_: return Color(0.95, 0.35, 0.35)
 
 func _apply_enemy_mat_recursive(node: Node, mat: Material) -> void:
@@ -927,6 +1062,69 @@ func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
 	clear_enemy()
 	if enemy_id.is_empty():
 		return false
+
+	# Primary path: animated 2D pixelated billboard from res://assets/pngs/<enemy_id>/ (or single <enemy_id>.png)
+	var sprite_dir := PNGS_DIR + ("emma/" if enemy_id == "motherly_figure" else (enemy_id + "/"))
+	var idle_candidates: Array[String]
+	if enemy_id == "motherly_figure":
+		idle_candidates = [
+			sprite_dir + "stage_3_furious.png",
+			sprite_dir + "stage_3_furious_talk.png",
+			PNGS_DIR + "emma.png",
+		]
+	else:
+		idle_candidates = [
+			sprite_dir + "idle_0.png",
+			sprite_dir + "idle_1.png",
+			sprite_dir + "idle_2.png",
+			PNGS_DIR + enemy_id + ".png",
+		]
+	var idle_frames := _existing_paths(idle_candidates)
+	# Avoid appending the raw unpixelated root png if animated frames already exist
+	if idle_frames.size() > 1 and idle_frames[idle_frames.size() - 1] == PNGS_DIR + enemy_id + ".png":
+		idle_frames.remove_at(idle_frames.size() - 1)
+	if enemy_id == "motherly_figure" and idle_frames.size() > 1 and idle_frames[idle_frames.size() - 1] == PNGS_DIR + "emma.png":
+		idle_frames.remove_at(idle_frames.size() - 1)
+
+	if not idle_frames.is_empty():
+		_ensure_enemy_root()
+		var pivot := Node3D.new()
+		pivot.name = "EnemyPivot_" + enemy_id
+		_enemy_hover = enemy_id in ["flag_jammer", "null_auditor", "win95_bsod", "pencil_boss", "rhythm_phantom"]
+		_enemy_base_y = 0.20 if _enemy_hover else 0.0
+		pivot.position = Vector3(0.0, _enemy_base_y, ENEMY_BASE_Z)
+		_enemy_root.add_child(pivot)
+
+		var target_h := 2.65 if is_boss else (1.95 if enemy_id in ["fluffy_rabbit", "syntax_leech"] else 2.30)
+		_enemy_pixel_h = 144 if is_boss else 128
+
+		var bb := RoomBillboard2D.new()
+		bb.name = "EnemyBillboard_" + enemy_id
+		pivot.add_child(bb)
+		bb.setup(idle_frames[0], target_h, _enemy_pixel_h, true, 0.0)
+		bb.set_idle_frames(idle_frames, 3.2 if is_boss else 2.6, _enemy_pixel_h)
+		bb.set_jitter(_enemy_jitter_amount(enemy_id))
+
+		_enemy_attack_frames = _existing_paths([sprite_dir + "attack_0.png", sprite_dir + "attack_1.png"])
+		_enemy_hurt_frames = _existing_paths([sprite_dir + "hurt.png"])
+		_enemy_billboard = bb
+
+		var rim := OmniLight3D.new()
+		rim.position = Vector3(0.0, target_h * 0.72, 0.95)
+		rim.light_color = _enemy_rim_color(enemy_id)
+		rim.light_energy = 2.4 if is_boss else 1.65
+		rim.omni_range = 4.2
+		rim.shadow_enabled = false
+		pivot.add_child(rim)
+
+		_enemy_mesh_pivot = pivot
+		_enemy_time = 0.0
+		_enemy_hit_flash = 0.0
+		_enemy_attack_lunge = 0.0
+		_clear_furniture_near_enemy(Vector2(0.0, ENEMY_BASE_Z), 2.35 if is_boss else 2.10)
+		return true
+
+	# Legacy .glb fallback if no 2D sprite exists
 	var model_path := ENEMIES_DIR + enemy_id + ".glb"
 	if not ResourceLoader.exists(model_path):
 		return false
@@ -943,7 +1141,7 @@ func spawn_enemy(enemy_id: String, is_boss: bool = false) -> bool:
 
 	var pivot := Node3D.new()
 	pivot.name = "EnemyPivot_" + enemy_id
-	_enemy_hover = enemy_id in ["flag_jammer", "null_auditor"]
+	_enemy_hover = enemy_id in ["flag_jammer", "null_auditor", "win95_bsod", "pencil_boss", "rhythm_phantom"]
 	_enemy_base_y = 1.25 if _enemy_hover else 0.0
 	pivot.position = Vector3(0.0, _enemy_base_y, -0.35)
 	_enemy_root.add_child(pivot)
@@ -1037,3 +1235,183 @@ func hide_meowbert_in_room() -> void:
 		_meow_obj.visible = false
 	if _meow_paw_obj != null:
 		_meow_paw_obj.visible = false
+
+func get_meowbert_head_uv() -> Vector2:
+	if cam == null or _meow_obj == null or not _meow_obj.visible:
+		return Vector2(0.5, 0.30)
+	var head_world := _meow_obj.global_position + Vector3(0.0, 1.92, 0.0)
+	if cam.is_position_behind(head_world):
+		return Vector2(0.5, 0.25)
+	var vp := get_viewport()
+	if vp == null:
+		return Vector2(0.5, 0.30)
+	var vp_size := vp.get_visible_rect().size
+	if vp_size.x < 1.0 or vp_size.y < 1.0:
+		return Vector2(0.5, 0.30)
+	var screen_pos := cam.unproject_position(head_world)
+	return Vector2(clampf(screen_pos.x / vp_size.x, 0.18, 0.82), clampf(screen_pos.y / vp_size.y, 0.14, 0.56))
+
+func play_meowbert_hit() -> void:
+	if _meow_obj == null or not _meow_obj.visible:
+		return
+	_meow_obj.trigger_flash(Color(2.2, 0.45, 0.45), 0.22)
+	var tw := create_tween()
+	tw.tween_property(_meow_obj, "position:z", 1.10, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_meow_obj, "position:z", 1.35, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+
+func play_meowbert_attack() -> void:
+	if _meow_obj == null or not _meow_obj.visible:
+		return
+	set_meowbert_state("open")
+	_meow_obj.trigger_flash(Color(1.7, 0.85, 0.70), 0.16)
+	var tw := create_tween()
+	tw.tween_property(_meow_obj, "position:z", 1.88, 0.10).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_meow_obj, "position:z", 1.35, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func() -> void:
+		if _meow_obj != null and _meow_obj.visible:
+			set_meowbert_state("close")
+	)
+
+func _ensure_npc_root() -> void:
+	if _npc_root == null:
+		_npc_root = Node3D.new()
+		_npc_root.name = "NpcRoot"
+		add_child(_npc_root)
+
+func clear_npc() -> void:
+	if _npc_root != null:
+		for ch in _npc_root.get_children():
+			ch.queue_free()
+	_npc_billboard = null
+	_npc_id = ""
+	_npc_talk_frames.clear()
+	_npc_idle_path = ""
+	_npc_talk_sfx_left = 0.0
+	_npc_talk_sfx_cd = 0.0
+	_npc_rim_light = null
+	_npc_last_stage = -1
+
+func _apply_npc_visual_state(npc_id: String, attitude: int) -> void:
+	if _npc_billboard == null or not is_instance_valid(_npc_billboard):
+		return
+	var nid := npc_id.to_lower()
+	if nid == "meowbert" or nid == "nyanbert":
+		var idle_p := PNGS_DIR + "nyanbert/close.png"
+		var talk_p := PNGS_DIR + "nyanbert/open.png"
+		_npc_idle_path = idle_p
+		_npc_billboard.set_idle_frames([idle_p], 2.0, _npc_pixel_h)
+		_npc_talk_frames = _existing_paths([talk_p])
+		_npc_billboard.set_jitter(0.0)
+		if _npc_rim_light != null:
+			_npc_rim_light.light_color = Color(1.0, 0.92, 0.78)
+			_npc_rim_light.light_energy = 1.0
+		return
+
+	if nid == "emma":
+		var stage := get_emma_stage_for_attitude(attitude)
+		var stage_names := ["stage_0_calm", "stage_1_tense", "stage_2_angry", "stage_3_furious"]
+		var sname: String = stage_names[stage]
+		var emma_dir := PNGS_DIR + "emma/"
+		var idle_frames := _existing_paths([emma_dir + sname + ".png", PNGS_DIR + "emma.png"])
+		if idle_frames.size() > 1 and idle_frames[idle_frames.size() - 1] == PNGS_DIR + "emma.png":
+			idle_frames.remove_at(idle_frames.size() - 1)
+		var talk_frames := _existing_paths([emma_dir + sname + "_talk.png"])
+		_npc_idle_path = idle_frames[0] if not idle_frames.is_empty() else ""
+		if not idle_frames.is_empty():
+			_npc_billboard.set_idle_frames(idle_frames, 2.2 + float(stage) * 0.5, _npc_pixel_h)
+		_npc_talk_frames = talk_frames
+		var jitters := [0.0, 0.15, 0.45, 0.85]
+		_npc_billboard.set_jitter(jitters[stage])
+		if _npc_rim_light != null:
+			var rim_cols := [
+				Color(1.0, 0.92, 0.78),
+				Color(1.0, 0.80, 0.62),
+				Color(1.0, 0.46, 0.34),
+				Color(1.0, 0.18, 0.16),
+			]
+			var rim_energies := [0.9, 1.3, 1.9, 2.6]
+			_npc_rim_light.light_color = rim_cols[stage]
+			_npc_rim_light.light_energy = rim_energies[stage]
+		if _npc_last_stage >= 0 and stage > _npc_last_stage:
+			_npc_billboard.trigger_flash(Color(1.9, 0.45, 0.45), 0.25)
+		_npc_last_stage = stage
+		return
+
+	var char_dir := PNGS_DIR + nid + "/"
+	var c_idle := _existing_paths([char_dir + "idle_0.png", PNGS_DIR + nid + ".png"])
+	if c_idle.size() > 1:
+		c_idle = [c_idle[0]]
+	_npc_idle_path = c_idle[0] if not c_idle.is_empty() else ""
+	if not c_idle.is_empty():
+		_npc_billboard.set_idle_frames(c_idle, 2.0, _npc_pixel_h)
+	_npc_talk_frames = _existing_paths([char_dir + "talk.png"])
+	_npc_billboard.set_jitter(0.0)
+	if _npc_rim_light != null:
+		_npc_rim_light.light_color = Color(1.0, 0.92, 0.80)
+		_npc_rim_light.light_energy = 1.0
+
+func spawn_npc(npc_id: String, attitude: int = 0) -> bool:
+	clear_npc()
+	if npc_id.is_empty():
+		return false
+	var nid := npc_id.to_lower()
+	var seed_path := ""
+	if nid == "meowbert" or nid == "nyanbert":
+		seed_path = PNGS_DIR + "nyanbert/close.png"
+	elif nid == "emma":
+		var stage := get_emma_stage_for_attitude(attitude)
+		var stage_names := ["stage_0_calm", "stage_1_tense", "stage_2_angry", "stage_3_furious"]
+		var cands := _existing_paths([PNGS_DIR + "emma/" + stage_names[stage] + ".png", PNGS_DIR + "emma.png"])
+		if not cands.is_empty():
+			seed_path = cands[0]
+	else:
+		var cands := _existing_paths([PNGS_DIR + nid + "/idle_0.png", PNGS_DIR + nid + ".png"])
+		if not cands.is_empty():
+			seed_path = cands[0]
+
+	if seed_path.is_empty() or not _path_exists(seed_path):
+		return false
+
+	_ensure_npc_root()
+	_npc_id = nid
+	_npc_pixel_h = 144 if (nid == "meowbert" or nid == "nyanbert" or nid == "arp" or nid == "gio") else 128
+	var world_h := 1.85
+
+	var holder := Node3D.new()
+	holder.name = "NpcPivot_" + nid
+	holder.position = Vector3(0.0, 0.0, 0.95)
+	_npc_root.add_child(holder)
+
+	_npc_billboard = RoomBillboard2D.new()
+	_npc_billboard.name = "NpcBillboard_" + nid
+	holder.add_child(_npc_billboard)
+	_npc_billboard.setup(seed_path, world_h, _npc_pixel_h, true, 0.0)
+
+	_npc_rim_light = OmniLight3D.new()
+	_npc_rim_light.position = Vector3(0.0, world_h * 0.72, 1.0)
+	_npc_rim_light.omni_range = 4.0
+	_npc_rim_light.shadow_enabled = false
+	holder.add_child(_npc_rim_light)
+
+	_apply_npc_visual_state(nid, attitude)
+	_clear_furniture_near_enemy(Vector2(0.0, 0.95), 1.95)
+	return true
+
+func update_npc_attitude(npc_id: String, attitude: int) -> void:
+	if _npc_id == npc_id.to_lower() and _npc_billboard != null and is_instance_valid(_npc_billboard):
+		_apply_npc_visual_state(npc_id, attitude)
+
+func play_npc_talk(duration: float = 0.95) -> void:
+	if _npc_billboard != null and is_instance_valid(_npc_billboard) and not _npc_talk_frames.is_empty():
+		var talk_dur := maxf(duration, 0.35)
+		var talk_p := _npc_talk_frames[0]
+		var idle_p := _npc_idle_path if not _npc_idle_path.is_empty() else talk_p
+		var count := maxi(4, int(round(talk_dur / 0.085)))
+		var flap_seq: Array[String] = []
+		for fi in range(count):
+			flap_seq.append(talk_p if (fi % 2 == 0) else idle_p)
+		flap_seq.append(idle_p)
+		_npc_billboard.play_oneshot(flap_seq, 11.8, _npc_pixel_h, 0.0)
+		_npc_talk_sfx_left = talk_dur
+		_npc_talk_sfx_cd = 0.15
+		_play_npc_voice_blip()
