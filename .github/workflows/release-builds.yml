@@ -1,0 +1,216 @@
+name: Build & Release Executables
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (blank updates latest-build prerelease)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-builds-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  GODOT_VERSION: "4.7.2-stable"
+  GODOT_TPL_DIR: "4.7.2.stable"
+  PROJECT_DIR: "parabolan-dust"
+
+jobs:
+  test:
+    name: Godot 4.7.2 Headless Import & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} Linux binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: .godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} Linux binary
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .godot-bin
+          url_primary="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          url_fallback="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o /tmp/godot.zip "$url_primary" || curl -fsSL -o /tmp/godot.zip "$url_fallback"
+          unzip -qo /tmp/godot.zip -d .godot-bin
+          rm -f /tmp/godot.zip
+          mv ".godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" .godot-bin/godot
+          chmod +x .godot-bin/godot
+
+      - name: Headless project import
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ../.godot-bin/godot --headless --import --quit
+
+      - name: Run consistency test suite
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: ../.godot-bin/godot --headless -s res://tests/test_consistency.gd
+
+  build-and-release:
+    name: Build Windows & Linux Executables + Release
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow for Linux build script
+        run: python -m pip install --upgrade pillow
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} Win64 binary
+        id: cache-godot-win
+        uses: actions/cache@v4
+        with:
+          path: godot
+          key: godot-${{ env.GODOT_VERSION }}-win64
+
+      - name: Download Godot ${{ env.GODOT_VERSION }} Win64 binary
+        run: |
+          $ErrorActionPreference = "Stop"
+          $consoleExe = "godot/Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          if (Test-Path $consoleExe) {
+              Write-Host "Godot Win64 already present: $consoleExe"
+              exit 0
+          }
+          New-Item -ItemType Directory -Force -Path godot | Out-Null
+          $zipPath = Join-Path $env:RUNNER_TEMP "godot-win64.zip"
+          $urls = @(
+              "https://github.com/godotengine/godot-builds/releases/download/$($env:GODOT_VERSION)/Godot_v$($env:GODOT_VERSION)_win64.exe.zip",
+              "https://github.com/godotengine/godot/releases/download/$($env:GODOT_VERSION)/Godot_v$($env:GODOT_VERSION)_win64.exe.zip"
+          )
+          $downloaded = $false
+          foreach ($u in $urls) {
+              try {
+                  Invoke-WebRequest -Uri $u -OutFile $zipPath -UseBasicParsing
+                  $downloaded = $true
+                  break
+              } catch {
+                  Write-Warning "Failed to download from ${u}: $_"
+              }
+          }
+          if (-not $downloaded) {
+              throw "Could not download Godot $($env:GODOT_VERSION) Win64 zip."
+          }
+          Expand-Archive -Path $zipPath -DestinationPath godot -Force
+          Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+          if (-not (Test-Path $consoleExe)) {
+              throw "Expected Godot console binary missing at: $consoleExe"
+          }
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} export templates
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Roaming/Godot/export_templates/4.7.2.stable
+          key: godot-templates-${{ env.GODOT_VERSION }}-win-linux-v1
+
+      - name: Ensure Windows & Linux export templates
+        run: python tools/fetch_export_templates.py --target all
+
+      - name: Headless project import before export
+        run: |
+          $ErrorActionPreference = "Stop"
+          & ".\godot\Godot_v$($env:GODOT_VERSION)_win64_console.exe" --headless --path $env:PROJECT_DIR --import --quit
+          if ($LASTEXITCODE -ne 0) {
+              throw "Headless import failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Build Windows executable
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build_exe.ps1
+
+      - name: Build Linux executable
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build_linux_exe.ps1
+
+      - name: Verify executables in builds/
+        run: |
+          $ErrorActionPreference = "Stop"
+          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust.x86_64")
+          foreach ($path in $expected) {
+              if (-not (Test-Path $path)) {
+                  throw "Missing build output: $path"
+              }
+              $item = Get-Item $path
+              if ($item.Length -le 0) {
+                  throw "Empty build output: $path"
+              }
+              Write-Host ("Verified: {0} ({1:N1} MB)" -f $item.FullName, ($item.Length / 1MB))
+          }
+
+      - name: Publish executables to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:REF_TYPE -eq "tag") {
+              $tag = $env:REF_NAME
+              $isPrerelease = $false
+              $title = "Parabolan Dust $tag"
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+              $tag = $env:INPUT_TAG.Trim()
+              $isPrerelease = $false
+              $title = "Parabolan Dust $tag"
+          } else {
+              $tag = "latest-build"
+              $isPrerelease = $true
+              $title = "Parabolan Dust (Latest Build)"
+          }
+
+          $shortSha = $env:COMMIT_SHA.Substring(0, 7)
+          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust.x86_64")
+          $notes = "Automated build from master ($shortSha). Executables: ParabolanDust.exe (Windows x64), ParabolanDust.x86_64 (Linux x64)."
+
+          $prevPref = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevPref
+
+          if ($releaseExists) {
+              gh release upload $tag @assets --clobber
+              if ($LASTEXITCODE -ne 0) {
+                  throw "gh release upload failed with exit code $LASTEXITCODE"
+              }
+              if ($isPrerelease) {
+                  gh release edit $tag --notes $notes
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "gh release edit failed with exit code $LASTEXITCODE"
+                  }
+              }
+          } else {
+              if ($isPrerelease) {
+                  gh release create $tag @assets --title $title --prerelease --target $env:COMMIT_SHA --notes $notes
+              } else {
+                  gh release create $tag @assets --title $title --generate-notes
+              }
+              if ($LASTEXITCODE -ne 0) {
+                  throw "gh release create failed with exit code $LASTEXITCODE"
+              }
+          }
