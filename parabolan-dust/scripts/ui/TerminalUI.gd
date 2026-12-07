@@ -28,7 +28,7 @@ const MODE_PROMPTS := {
 	"system": "user@>",
 }
 
-enum StartupPhase { NONE, OS_SELECT, INTRO_PLAYING, DVD_SCREENSAVER, STARTUP_MENU }
+enum StartupPhase { NONE, DISCLAIMER, OS_SELECT, INTRO_PLAYING, DVD_SCREENSAVER, STARTUP_MENU }
 
 const BIOS_TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES", "CREDITS"]
 const TERM_BG_COLOR := Color(0.08, 0.08, 0.08, 1.0)
@@ -91,7 +91,10 @@ var _bios_open: bool = false
 var _bios_tab: int = 0
 var _bios_row: int = 0
 var _confirm_quit: bool = false
-var _startup_phase: int = StartupPhase.OS_SELECT
+var _startup_phase: int = StartupPhase.DISCLAIMER
+var _disclaimer_overlay: ColorRect = null
+var _disclaimer_elapsed: float = 0.0
+const DISCLAIMER_DURATION: float = 4.0
 var _os_row: int = 0
 var _menu_row: int = 0
 var _intro_is_rare: bool = false
@@ -131,15 +134,19 @@ func _ready() -> void:
 			sb.visible = false
 			sb.modulate.a = 0.0
 			sb.scale = Vector2.ZERO
+		if not log_output.meta_clicked.is_connected(_on_log_meta_clicked):
+			log_output.meta_clicked.connect(_on_log_meta_clicked)
 	_cmd_history = Settings.cmd_history.duplicate()
 	Settings.aspect_changed.connect(_on_aspect_changed)
 	if RunState.has_signal("tablet_back_changed"):
 		RunState.tablet_back_changed.connect(_on_tutorial_tablet_back_changed)
-	if not RunState.is_tutorial_completed_on_this_machine():
-		call_deferred("_start_first_boot_flow")
-	else:
-		call_deferred("_enter_os_select")
+	call_deferred("_enter_disclaimer")
 	call_deferred("_preload_flat_hub")
+
+func _on_log_meta_clicked(meta: Variant) -> void:
+	var url := str(meta)
+	if url.begins_with("https://") or url.begins_with("http://"):
+		OS.shell_open(url)
 
 func _start_first_boot_flow() -> void:
 	_start_intro_sequence(false)
@@ -154,7 +161,11 @@ func _process(delta: float) -> void:
 		_cursor_on = not _cursor_on
 		if not _bios_open and _startup_phase == StartupPhase.NONE:
 			_redraw()
-	if _startup_phase == StartupPhase.INTRO_PLAYING and not _bios_open:
+	if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
+		_disclaimer_elapsed += delta
+		if _disclaimer_elapsed >= DISCLAIMER_DURATION:
+			_finish_disclaimer()
+	elif _startup_phase == StartupPhase.INTRO_PLAYING and not _bios_open:
 		_tick_intro(delta)
 	elif _startup_phase == StartupPhase.DVD_SCREENSAVER and not _bios_open:
 		_tick_dvd(delta)
@@ -319,6 +330,10 @@ func _input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.pressed:
 			_wake_from_idle_owo()
+			if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
+				_finish_disclaimer()
+				get_viewport().set_input_as_handled()
+				return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and _startup_phase == StartupPhase.INTRO_PLAYING and not _bios_open:
 			get_viewport().set_input_as_handled()
 		return
@@ -2127,6 +2142,9 @@ func _redraw() -> void:
 	if _bios_open:
 		_redraw_bios()
 		return
+	if _startup_phase == StartupPhase.DISCLAIMER:
+		log_output.text = ""
+		return
 	if _startup_phase == StartupPhase.OS_SELECT:
 		_redraw_os_select()
 		return
@@ -2332,6 +2350,7 @@ func _redraw_bios() -> void:
 		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
 		out.append("[color=#c0d6ff]Team          :[/color] GlossaSquad")
 		out.append("[color=#9ab4e8]With great help from Antigravity[/color]")
+		out.append("[color=#c0d6ff]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=#7289da][u]https://discord.gg/DSCk7Wz4P[/u][/color][/url]")
 
 	out.append("[color=#3b5998]------------------------------------------------[/color]")
 	out.append("[color=#7aa2f7]Tab/1-4:Page  Up/Dn:Row  Lt/Rt:Adjust  Esc:Exit[/color][/left]")
@@ -2706,6 +2725,52 @@ func _format_list_row(index: int, label_text: String, is_selected: bool, base_si
 	return "[font_size=%d]  %d) %s[/font_size]" % [sz, index + 1, label_text]
 
 
+func _enter_disclaimer() -> void:
+	_startup_phase = StartupPhase.DISCLAIMER
+	_disclaimer_elapsed = 0.0
+	if not is_inside_tree():
+		_finish_disclaimer()
+		return
+	var host := get_tree().root.find_child("Main", true, false) as Control
+	if host == null:
+		host = get_tree().current_scene as Control
+	if host == null:
+		_finish_disclaimer()
+		return
+	var bg := ColorRect.new()
+	bg.name = "DisclaimerOverlay"
+	bg.color = Color(0, 0, 0, 1)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	bg.z_index = 4096
+	var tr := TextureRect.new()
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.texture = load("res://assets/ui/disclaimer.png") as Texture2D
+	bg.add_child(tr)
+	host.add_child(bg)
+	_disclaimer_overlay = bg
+	_redraw()
+
+
+func _finish_disclaimer() -> void:
+	if _startup_phase != StartupPhase.DISCLAIMER:
+		return
+	var ov := _disclaimer_overlay
+	_disclaimer_overlay = null
+	if ov != null and is_instance_valid(ov):
+		var tw := create_tween()
+		tw.tween_property(ov, "modulate:a", 0.0, 0.25)
+		tw.tween_callback(ov.queue_free)
+	if not RunState.is_tutorial_completed_on_this_machine():
+		_start_first_boot_flow()
+	else:
+		_enter_os_select()
+
+
 func _enter_os_select() -> void:
 	_startup_phase = StartupPhase.OS_SELECT
 	_os_row = 0
@@ -2973,7 +3038,10 @@ func _quit_with_sound() -> void:
 
 
 func _handle_startup_input(k: InputEventKey) -> void:
-	if _startup_phase == StartupPhase.OS_SELECT:
+	if _startup_phase == StartupPhase.DISCLAIMER:
+		if not k.echo:
+			_finish_disclaimer()
+	elif _startup_phase == StartupPhase.OS_SELECT:
 		var count := IntroSequenceData.OS_OPTIONS.size()
 		match k.keycode:
 			KEY_UP:

@@ -20,3 +20,7 @@ Currently working on gameplay loop, done intro and generation of screens(still p
 
 if you like the idea, but hate slop i welcome you to write me on my gmail to collaborate(i don't use AI art, but it helps me with coding) 
 Anyone is welcome, but please without hate.
+
+# Acknowledgements
+
+Discord: https://discord.gg/DSCk7Wz4P

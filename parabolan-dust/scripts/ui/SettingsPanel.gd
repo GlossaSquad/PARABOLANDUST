@@ -239,6 +239,18 @@ func _build_credits_tab() -> void:
 	_body_box.add_child(_make_label("Engine : Made with Godot", 14, Color(0.35, 1.0, 0.55), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("Team   : GlossaSquad", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))
 	_body_box.add_child(_make_label("With great help from Antigravity", 13, Color(0.75, 0.85, 1.0), HORIZONTAL_ALIGNMENT_LEFT))
+	var ds_row := HBoxContainer.new()
+	ds_row.add_theme_constant_override("separation", 6)
+	ds_row.add_child(_make_label("Discord:", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))
+	var ds_link := LinkButton.new()
+	ds_link.text = "https://discord.gg/DSCk7Wz4P"
+	ds_link.uri = "https://discord.gg/DSCk7Wz4P"
+	ds_link.add_theme_font_override("font", _font)
+	ds_link.add_theme_font_size_override("font_size", 13)
+	ds_link.add_theme_color_override("font_color", Color(0.45, 0.65, 1.0))
+	ds_link.add_theme_color_override("font_hover_color", Color(0.70, 0.85, 1.0))
+	ds_row.add_child(ds_link)
+	_body_box.add_child(ds_row)
 
 func _build_controls_tab() -> void:
 	var r0 := _make_row("End-Turn Keyword")
