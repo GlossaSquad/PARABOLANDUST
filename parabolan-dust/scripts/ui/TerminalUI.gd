@@ -2739,7 +2739,7 @@ func _enter_disclaimer() -> void:
 		return
 	var bg := ColorRect.new()
 	bg.name = "DisclaimerOverlay"
-	bg.color = Color(0, 0, 0, 1)
+	bg.color = Color(0.047, 0.055, 0.051, 1.0)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	bg.z_index = 4096
@@ -2750,6 +2750,12 @@ func _enter_disclaimer() -> void:
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tr.texture = load("res://assets/ui/disclaimer.png") as Texture2D
+	var sh := load("res://assets/shaders/crt_intro.gdshader") as Shader
+	if sh:
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter("crt_strength", 0.75)
+		tr.material = mat
 	bg.add_child(tr)
 	host.add_child(bg)
 	_disclaimer_overlay = bg
