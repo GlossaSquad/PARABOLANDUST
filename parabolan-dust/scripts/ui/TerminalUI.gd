@@ -53,6 +53,7 @@ enum TutPhase { OFF, LOOK, TALK, GEAR, FIGHT, HEAL, BACK, EXIT }
 
 var _tutorial_overlay: Control = null
 var _tut_phase: int = TutPhase.OFF
+var _entering_freeroam: bool = false
 var _tutorial_sub_done: bool = false
 var _tut_meow_hp: int = 0
 var _tut_meow_max_hp: int = 45
@@ -644,6 +645,23 @@ func _submit_current() -> void:
 				_redraw()
 				return
 		"free":
+			var f_verb := str(parsed.get("verb", "")).to_lower()
+			var f_in_fight := not GameplayLoop.is_free_time_zone(RunState.get_current_room()) and _tut_phase == TutPhase.OFF
+			var f_meta_exempt := f_verb in ["bios", "@bios", "quit", "@quit", "exit", "@exit", "q:", "reset", "@menu", "aspect", "@aspect", "set", "debug", "@tutorial", "tutorial", "@flip", "@flat", "@sfx", "@music", "@intro", "@rareintro", "@boss", "@door", "@fnf", "@testroom", "@slotroom", "@debugslots", "@regenslots", "@regenfill", "@validate"]
+			var f_cost := int(parsed.get("char_count", 0))
+			if f_in_fight and not f_meta_exempt:
+				if RunState.turn_chars_remaining <= 0:
+					AudioManager.play_sfx("bad_command")
+					_append_log("[color=red]no chars left (%d). enter %s to end turn.[/color]" % [RunState.turn_chars_remaining, RunState.end_turn_keyword])
+					_redraw()
+					return
+				elif f_cost > RunState.turn_chars_remaining:
+					AudioManager.play_sfx("bad_command")
+					_append_log("[color=red][BLOCKED] Needs %d chars, only %d left. Enter %s to end turn.[/color]" % [f_cost, RunState.turn_chars_remaining, RunState.end_turn_keyword])
+					_redraw()
+					return
+				RunState.turn_chars_remaining = maxi(0, RunState.turn_chars_remaining - f_cost)
+				RunState.turn_action_used = (RunState.turn_chars_remaining <= 0)
 			_maybe_announce_new_cmd(trimmed_cmd)
 			_execute_free_command(parsed["verb"], parsed["args"])
 			if bool(parsed.get("auto_end_turn", false)) and not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
@@ -686,11 +704,12 @@ func _submit_current() -> void:
 					if RunState.turn_locked_verbs.has(sv):
 						locked_hit = sv
 						break
-			var cmd_cost := int(parsed.get("char_count", 0)) if is_free_zone else RunState.get_command_char_cost(segs, int(parsed.get("char_count", 0)))
+			var first_seg_verb := str(segs[0].get("verb", "")).to_lower().trim_prefix("*").trim_prefix("#").trim_prefix("$").trim_prefix("@") if not segs.is_empty() else ""
+			var cmd_cost := 0 if is_free_zone else RunState.get_command_char_cost(segs, int(parsed.get("char_count", 0)))
 			if not locked_hit.is_empty():
 				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]command not found: '%s' (memory fault this turn).[/color]" % locked_hit)
-			elif not is_free_zone and (RunState.turn_action_used or RunState.turn_chars_remaining <= 0):
+			elif not is_free_zone and RunState.turn_chars_remaining <= 0:
 				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]no chars left (%d). enter %s to end turn.[/color]" % [RunState.turn_chars_remaining, RunState.end_turn_keyword])
 			elif not is_free_zone and cmd_cost > RunState.turn_chars_remaining:
@@ -704,10 +723,11 @@ func _submit_current() -> void:
 					_maybe_announce_new_cmd(trimmed_cmd)
 					var mem_notes: Array[String] = []
 					if res.get("ok", false):
-						if not is_free_zone and not bool(res.get("free_action", false)):
+						if not is_free_zone:
 							RunState.turn_chars_remaining = maxi(0, RunState.turn_chars_remaining - cmd_cost)
 							RunState.turn_action_used = (RunState.turn_chars_remaining <= 0)
-							mem_notes = RunState.record_turn_verbs(segs)
+							if not bool(res.get("free_action", false)):
+								mem_notes = RunState.record_turn_verbs(segs)
 						var dmg_dealt: int = int(res.get("dmg_dealt", 0))
 						if not is_free_zone or dmg_dealt > 0:
 							AudioManager.play_sfx("attack_pipe" if segs.size() > 1 else "attack")
@@ -785,16 +805,13 @@ func _submit_current() -> void:
 								var att := int(RunState.get_npc_state(nid).get("attitude", 0))
 								if s3d_npc.has_method("update_npc_attitude"):
 									s3d_npc.update_npc_attitude(nid, att)
-								if s3d_npc.has_method("play_npc_talk"):
-									s3d_npc.play_npc_talk(0.95)
+								if first_seg_verb in ["talk", "reply"] and s3d_npc.has_method("play_npc_talk"):
+									s3d_npc.play_npc_talk(0.45)
 							if dlg_room.room_type == RoomData.RoomType.ACTION_DIALOG and not dlg_room.completed and (low_tut == "#talk" or low_tut == "talk") and bool(res.get("ok", false)):
 								var res_lines: Array = res.get("lines", [])
 								var greeting := str(res_lines[0]) if not res_lines.is_empty() else "[color=aqua]...[/color]"
-								_open_dialog_menu([greeting, ""], [
-									{"id": "1", "label": "Story / Trust — Listen & share (+1 Attitude)"},
-									{"id": "2", "label": "Info / Code — Ask for a battle tip"},
-									{"id": "3", "label": "Supplies — Ask for coins (+8 coins; may lower Attitude)"},
-								], false)
+								var dlg_nid := str(dlg_room.character_ids[0]) if not dlg_room.character_ids.is_empty() else "arp"
+								_open_dialog_menu([greeting, ""], GameplayLoop.get_npc_dialog_choices(dlg_nid), false)
 								return
 	_advance_tablet_tutorial(trimmed_cmd)
 	if RunState.hp <= 0 and not _death_screen_active:
@@ -807,8 +824,6 @@ func _handle_bad_command(reason: String) -> void:
 		RunState.clickbait_used_in_room = true
 		_append_log("[color=orange][clickbait] %s[/color]" % reason)
 		return
-	if not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
-		RunState.turn_action_used = true
 	_append_log("[color=red]%s[/color]" % reason)
 
 func _maybe_announce_new_cmd(_cmd_text: String) -> void:
@@ -958,8 +973,6 @@ func _redraw_dialog_menu() -> void:
 			out.append("[color=#ffd54f][b] > %s[/b][/color]" % lbl)
 		else:
 			out.append("[color=#c8d0d8]   %s[/color]" % lbl)
-	out.append("")
-	out.append("[color=gray][Up/Down: Choose  |  Enter: Confirm][/color]")
 	log_output.text = "\n".join(out)
 
 func _handle_dialog_menu_input(k: InputEventKey) -> void:
@@ -1249,13 +1262,10 @@ func _on_tutorial_finished(_skipped: bool) -> void:
 	_tutorial_sub_done = false
 	RunState.hp = RunState.max_hp
 	RunState.mark_tutorial_completed()
+	RunState.reset_run(false)
 	RunState.save_profile()
-	if _skipped:
-		_lines.clear()
-		for l in GameplayLoop.describe_room(RunState):
-			_append_log(l)
-	AudioManager.play_music("explore", 0.6, true)
-	_redraw()
+	if not _entering_freeroam:
+		_enter_startup_menu()
 
 func _ensure_flat_hub_overlay() -> Control:
 	if _flat_hub_overlay == null or not is_instance_valid(_flat_hub_overlay):
@@ -1279,8 +1289,10 @@ func enter_secret_freeroam() -> void:
 	_show_press_any_label(false)
 	if _door_trans_rect != null:
 		_door_trans_rect.visible = false
+	_entering_freeroam = true
 	if _tutorial_overlay != null and _tutorial_overlay.has_method("is_tutorial_active") and bool(_tutorial_overlay.is_tutorial_active()):
 		_tutorial_overlay.finish_tutorial(true)
+	_entering_freeroam = false
 	if _bsod_desktop_app != null and _bsod_desktop_app.has_method("is_boss_active") and bool(_bsod_desktop_app.is_boss_active()):
 		_bsod_desktop_app.finish_boss(false)
 	if _pencil_boss_overlay != null and _pencil_boss_overlay.has_method("is_boss_active") and bool(_pencil_boss_overlay.is_boss_active()):
@@ -1291,13 +1303,18 @@ func enter_secret_freeroam() -> void:
 		flat.enter_flat()
 
 func _on_flat_hub_exited() -> void:
+	if RunState.last_loop_outcome == "pause_escape":
+		RunState.last_loop_outcome = "continue"
+		_apply_current_run_room_3d()
+		_redraw()
+		return
 	RunState.active_door_boss.clear()
 	RunState.active_door_minigame.clear()
 	RunState.reset_run(false)
 	RunState.save_profile()
 	_play_room_transition_tablet("LOOP %d" % RunState.loop_count, func() -> void:
 		_apply_current_run_room_3d()
-		_append_log("[color=lime]Stepped out of the flat into Loop #%d![/color]" % RunState.loop_count)
+		_append_log("[color=lime]Stepped back in — Loop #%d![/color]" % RunState.loop_count)
 		if RunState.loop_count >= 2:
 			_append_log("[color=#ff66cc][MEMORY ECHO - LOOP #%d][/color] [color=aqua]The corridor walls look familiar. Your tablet still remembers your previous run.[/color]" % RunState.loop_count)
 		for l in GameplayLoop.describe_room(RunState):
@@ -1465,15 +1482,95 @@ func _execute_sudo_command(args: Array) -> void:
 			else:
 				_append_log("[color=#ff66cc][SUDO] Executed override: %s[/color]" % _escape_bbcode(tail))
 
+func _call_nyanbert_helper() -> void:
+	var s3d := get_tree().root.find_child("RoomStage3D", true, false)
+	var cur_room: RoomData = RunState.get_current_room()
+	var is_shop := (cur_room != null and cur_room.room_type == RoomData.RoomType.SHOP)
+	if s3d != null and s3d.has_method("show_meowbert_in_room") and not is_shop:
+		s3d.show_meowbert_in_room("open")
+		if is_inside_tree():
+			var t := get_tree().create_timer(3.5)
+			t.timeout.connect(func() -> void:
+				if is_instance_valid(s3d) and _tut_phase == TutPhase.OFF:
+					var r_now := RunState.get_current_room()
+					if r_now == null or r_now.room_type != RoomData.RoomType.SHOP:
+						if s3d.has_method("hide_meowbert_in_room"):
+							s3d.hide_meowbert_in_room()
+			)
+	AudioManager.play_sfx("voice_nyanbert", 0.06, 0.14)
+
+	var tips: Array[String] = []
+	if cur_room != null and not cur_room.completed and not GameplayLoop.is_free_time_zone(cur_room):
+		var e: EnemyData = GameDB.enemies.get(cur_room.enemy_id, null)
+		if e != null:
+			var sense := "You get the sense %s doesn't like plain, predictable swings." % e.display_name_key
+			match cur_room.enemy_id:
+				"fluffy_rabbit":
+					sense = "I sense %s is waiting for a lone strike — chaining moves might throw it off." % e.display_name_key
+				"static_hound":
+					sense = "%s looks armored against single hits... maybe chaining two moves with '|' will get through." % e.display_name_key
+				"syntax_leech":
+					sense = "Feels like %s is cramping your terminal. A steady 'def' might push it back." % e.display_name_key
+				"flag_jammer":
+					sense = "%s seems to remember whatever word you just used. Try mixing things up or 'clear'." % e.display_name_key
+			tips.append("[color=aqua]Nyanbert:[/color] '%s'" % sense)
+			if cur_room.enemy_id in ["fluffy_rabbit", "static_hound", "syntax_leech"]:
+				tips.append("[color=aqua]Nyanbert:[/color] 'Also... it looks nervous. Maybe [b]talk[/b] could make it back off.'")
+		if not RunState.run_unique_commands.is_empty():
+			var uc: Dictionary = RunState.run_unique_commands[0]
+			var ucmd := str(uc.get("cmd", ""))
+			if not ucmd.is_empty():
+				RunState.register_discovered_command(ucmd)
+				tips.append("[color=aqua]Nyanbert:[/color] 'I sense [color=#ff66cc][b]%s[/b][/color] might work in this place — %s.'" % [ucmd, str(uc.get("desc", ""))])
+	else:
+		var hint: Dictionary = RunState.get_next_fight_note_hint(cur_room)
+		var hint_cmd := str(hint.get("cmd", ""))
+		if not hint_cmd.is_empty():
+			RunState.register_discovered_command(hint_cmd)
+		tips.append("[color=aqua]Nyanbert:[/color] '%s'" % str(hint.get("text", "Try looking around with look and inspect.")))
+		if RunState.hp <= int(RunState.max_hp * 0.45):
+			tips.append("[color=aqua]Nyanbert:[/color] 'You look pretty rough... might want to check your bag for something to patch up.'")
+		elif not RunState.run_unique_commands.is_empty():
+			var uc0: Dictionary = RunState.run_unique_commands[0]
+			tips.append("[color=aqua]Nyanbert:[/color] 'Poke around with [b]look[/b] and [b]inspect[/b] — I sense something unusual like [color=#ff66cc][b]%s[/b][/color] hidden nearby.'" % str(uc0.get("cmd", "")))
+
+	for tp in tips:
+		_append_log(tp)
+
 func _execute_free_command(verb: String, args: Array) -> void:
 	match verb:
+		"call", "nyanbert":
+			var target := str(args[0]).strip_edges().to_lower() if not args.is_empty() else ("nyanbert" if verb == "nyanbert" else "")
+			if target != "nyanbert" and target != "meowbert":
+				_append_log("[color=yellow]usage: call nyanbert[/color]")
+			else:
+				_call_nyanbert_helper()
 		"help":
-			_append_log("[color=yellow]BASIC COMMANDS[/color]")
-			_append_log("  [color=#ff6b6b]Combat ($):[/color] $atk, $def, $foc, $atk | $foc, ; (end turn)")
-			_append_log("  [color=#ffd54f]World  (*):[/color] *look, *inspect <target>, *loot, *buy <1-5>, *use <code>, *enter next")
-			_append_log("  [color=#4dd0e1]Dialog (#):[/color] #talk, #reply <1-3>")
-			_append_log("  [color=#b388ff]System (@):[/color] st [-i|-e], inv, ls [/room|/inv], cat <path|code>, clear, reset, ~ (hide), Alt (flip), bios, @quit")
-			_append_log("  [color=#ff66cc]Tools:[/color]      worm <path> <key> <±1..3>, sudo <cmd>, py <code>, cpp <code>, @fnf, @door <simon|dep>, @boss <door|bsod|pencil>, @flat")
+			_append_log("[color=yellow]BASICS[/color]")
+			_append_log("  [color=#ffd54f]look[/color], [color=#ffd54f]inspect <target>[/color], [color=#4dd0e1]talk[/color], [color=#ffd54f]enter <forward|left|right>[/color], [color=#ff6b6b]%s[/color]" % RunState.end_turn_keyword)
+			var hint_pool: Array[Dictionary] = [
+				{"cmd": "foc | atk", "desc": "you sense some enemies might be weak to chained moves"},
+				{"cmd": "brk", "desc": "feels like it could knock a stubborn foe off balance"},
+				{"cmd": "pry", "desc": "you sense a careful stance might turn a blow back"},
+				{"cmd": "drn", "desc": "seems like it could pull a little warmth back from a hit"},
+				{"cmd": "hex", "desc": "feels like a static that might linger on a target"},
+				{"cmd": "swp", "desc": "you sense it might catch everyone in the room at once"},
+			]
+			for uc in RunState.run_unique_commands:
+				hint_pool.append({"cmd": str(uc.get("cmd", "")), "desc": str(uc.get("desc", ""))})
+			var unknown_hints: Array[String] = []
+			for hp_item in hint_pool:
+				var c := str(hp_item.get("cmd", ""))
+				if not c.is_empty() and not RunState.discovered_commands.has(c):
+					unknown_hints.append("  [color=#ff66cc]%s[/color] — %s" % [c, str(hp_item.get("desc", ""))])
+				if unknown_hints.size() >= 3:
+					break
+			if not unknown_hints.is_empty():
+				_append_log("[color=aqua]INTUITION:[/color]")
+				for uh in unknown_hints:
+					_append_log(uh)
+			else:
+				_append_log("[color=gray]Check the back of the tablet (Alt) or look around.[/color]")
 		"clear", "cls":
 			_lines.clear()
 			if GameplayLoop.clear_verb_lock_on_clear(RunState):
@@ -1585,7 +1682,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				_append_log(l)
 		"st":
 			if args.has("-i"):
-				_append_log("HP:%d/%d ATK:%d LIM:%d COINS:%d HGR:%d%% THR:%d%%" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.get_effective_char_limit(), RunState.money, RunState.hunger, RunState.thirst])
+				_append_log("HP:%d/%d ATK:%d LIM:%d COINS:%d COF:%d%%" % [RunState.hp, RunState.max_hp, RunState.base_atk, RunState.get_effective_char_limit(), RunState.money, RunState.coffee])
 			elif args.has("-e"):
 				for l in GameplayLoop.describe_room(RunState, true):
 					_append_log(l)
@@ -1630,7 +1727,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					target_code = s
 					break
 			if target_code.is_empty():
-				_append_log("[color=yellow]usage: *use <code> (med, key, pick, bmb, ptr)[/color]")
+				_append_log("[color=yellow]usage: use <code> (med, key, pick, bmb, ptr)[/color]")
 			elif _tut_phase == TutPhase.FIGHT and _tut_turn_used:
 				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
@@ -1918,37 +2015,112 @@ func _enter_3d_room(theme_arg: String, seed_val: int = -1) -> void:
 
 func _handle_enter_door(args: Array) -> void:
 	var doors: Array = _current_room_spec.get("doors", [])
-	if doors.is_empty():
-		_enter_3d_room("")
-		return
+	var available_walls: Array[String] = []
+	for d in doors:
+		var w := str(d.get("wall", "")).to_lower()
+		if w == "back":
+			w = "forward"
+		if not w.is_empty():
+			available_walls.append(w)
+
 	if args.is_empty():
-		var opts: Array[String] = []
-		for i in range(doors.size()):
-			var d: Dictionary = doors[i]
-			opts.append("%d:%s (%s)" % [i + 1, str(d.get("wall", "")), str(d.get("label", ""))])
-		_append_log("[color=yellow]usage: @enter <back|left|right|1-%d> -> %s[/color]" % [doors.size(), ", ".join(opts)])
+		var wall_list := ", ".join(available_walls) if not available_walls.is_empty() else "forward"
+		_append_log("[color=yellow]usage: enter <forward|left|right> (doors here: %s)[/color]" % wall_list)
 		return
 
-	var q := str(args[0]).to_lower()
+	var q := str(args[0]).strip_edges().to_lower()
+	if q == "front" or q == "back" or q == "f":
+		q = "forward"
+	elif q == "l":
+		q = "left"
+	elif q == "r":
+		q = "right"
+
 	var chosen: Dictionary = {}
-	if q.is_valid_int():
+	if q == "next" or q == "n":
+		for d in doors:
+			if not bool(d.get("locked", false)):
+				chosen = d
+				break
+		if chosen.is_empty() and not doors.is_empty():
+			chosen = doors[0]
+	elif q.is_valid_int():
 		var idx := int(q) - 1
 		if idx >= 0 and idx < doors.size():
 			chosen = doors[idx]
 	else:
 		for d in doors:
 			var wall := str(d.get("wall", "")).to_lower()
+			var norm_wall := "forward" if wall == "back" else wall
 			var tgt := str(d.get("target_theme", "")).to_lower()
-			if wall == q or tgt.contains(q):
+			if norm_wall == q or wall == q or tgt.contains(q):
 				chosen = d
 				break
 
-	if chosen.is_empty():
-		_append_log("[color=red]no door matching '%s'[/color]" % q)
+	if not doors.is_empty() and chosen.is_empty():
+		_append_log("[color=red]No door on the %s wall. (Doors here: %s)[/color]" % [q, ", ".join(available_walls)])
 		return
-	if bool(chosen.get("locked", false)):
+	if not chosen.is_empty() and bool(chosen.get("locked", false)):
 		AudioManager.play_sfx("door_locked")
-		_append_log("[color=red]%s[/color]" % str(chosen.get("label", "LOCKED")))
+		_append_log("[color=red]That door is locked.[/color]")
+		return
+
+	var cur_room: RoomData = RunState.get_current_room()
+	if cur_room != null:
+		var res := GameplayLoop._handle_enter_next(RunState, cur_room)
+		if not bool(res.get("ok", false)):
+			for l in res.get("lines", []):
+				_append_log(l)
+			return
+		var chosen_wall := str(chosen.get("wall", "forward")).to_lower()
+		var door_style := str(chosen.get("style", ""))
+		var s3d := get_tree().root.find_child("RoomStage3D", true, false)
+		AudioManager.play_sfx("door_open", 0.04)
+		if s3d != null and s3d.has_method("play_door_open_anim"):
+			s3d.play_door_open_anim(chosen_wall, 0.45)
+
+		var open_flat := bool(res.get("open_flat", false))
+		var dest := str(res.get("dest_label", "NEXT ROOM"))
+		var out_lines: Array = res.get("lines", [])
+		var launch_door_boss := bool(res.get("launch_door_boss", false))
+		var launch_bsod := bool(res.get("launch_bsod", false))
+
+		var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
+		current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
+
+		var do_transition := func() -> void:
+			if open_flat:
+				for l in out_lines:
+					_append_log(l)
+				RunState.save_profile()
+				var flat := _ensure_flat_hub_overlay()
+				if flat != null:
+					flat.enter_flat()
+				return
+			_play_room_transition_tablet(dest, func() -> void:
+				_apply_current_run_room_3d()
+				RunState.save_profile()
+				for l in out_lines:
+					_append_log(l)
+				if launch_door_boss:
+					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+					_spawn_stage3d_boss("door_boss")
+					for dl in DoorBossChase.format_room(RunState.active_door_boss):
+						_append_log(dl)
+					_redraw()
+				elif launch_bsod:
+					_door_prev_music = AudioManager.get_current_track() if not AudioManager.get_current_track().is_empty() else "explore"
+					_spawn_stage3d_boss("win95_bsod")
+					var bsod := _ensure_bsod_desktop_app()
+					if bsod != null:
+						bsod.start_boss()
+			, door_style)
+
+		if is_inside_tree():
+			var t := get_tree().create_timer(0.42)
+			t.timeout.connect(do_transition)
+		else:
+			do_transition.call()
 		return
 
 	AudioManager.stop_music()
@@ -2317,7 +2489,7 @@ func _redraw_bios() -> void:
 		else:
 			tab_parts.append("[color=#7aa2f7]%d:%s[/color]" % [i + 1, BIOS_TABS[i]])
 	out.append("  ".join(tab_parts))
-	out.append("[color=#3b5998]------------------------------------------------[/color]")
+	out.append("")
 
 	if _bios_tab == 0:
 		var rows := [
@@ -2350,11 +2522,9 @@ func _redraw_bios() -> void:
 		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
 		out.append("[color=#c0d6ff]Team          :[/color] GlossaSquad")
 		out.append("[color=#9ab4e8]With great help from Antigravity[/color]")
-		out.append("[color=#c0d6ff]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=#7289da][u]https://discord.gg/DSCk7Wz4P[/u][/color][/url]")
+		out.append("[color=#c0d6ff]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=#7289da][u]OwO[/u][/color][/url]")
 
-	out.append("[color=#3b5998]------------------------------------------------[/color]")
-	out.append("[color=#7aa2f7]Tab/1-4:Page  Up/Dn:Row  Lt/Rt:Adjust  Esc:Exit[/color][/left]")
-	log_output.text = "\n".join(out)
+	log_output.text = "\n".join(out) + "[/left]"
 
 func adjust_font_size(delta: int) -> void:
 	_font_size = clampi(_font_size + delta, MIN_FONT_SIZE, MAX_FONT_SIZE)
@@ -2739,7 +2909,7 @@ func _enter_disclaimer() -> void:
 		return
 	var bg := ColorRect.new()
 	bg.name = "DisclaimerOverlay"
-	bg.color = Color(0.047, 0.055, 0.051, 1.0)
+	bg.color = Color(0, 0, 0, 1)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	bg.z_index = 4096

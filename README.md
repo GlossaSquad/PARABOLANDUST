@@ -23,4 +23,4 @@ Anyone is welcome, but please without hate.
 
 # Acknowledgements
 
-Discord: https://discord.gg/DSCk7Wz4P
+Discord: [OwO](https://discord.gg/DSCk7Wz4P)

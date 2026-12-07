@@ -141,14 +141,6 @@ func _build_bios_ui() -> void:
 	_body_box.add_theme_constant_override("separation", 10)
 	main_v.add_child(_body_box)
 
-	var sep3 := ColorRect.new()
-	sep3.custom_minimum_size = Vector2(0, 2)
-	sep3.color = Color(0.70, 0.78, 0.90)
-	main_v.add_child(sep3)
-
-	_footer_lbl = _make_label("Tab: Switch Page | Up/Down: Select | Left/Right: Adjust | Esc/F10: Save & Exit", 12, Color(0.78, 0.86, 0.96), HORIZONTAL_ALIGNMENT_CENTER)
-	main_v.add_child(_footer_lbl)
-
 
 func _rebuild_tab() -> void:
 	for ch in _body_box.get_children():
@@ -243,7 +235,7 @@ func _build_credits_tab() -> void:
 	ds_row.add_theme_constant_override("separation", 6)
 	ds_row.add_child(_make_label("Discord:", 13, Color(0.85, 0.90, 0.96), HORIZONTAL_ALIGNMENT_LEFT))
 	var ds_link := LinkButton.new()
-	ds_link.text = "https://discord.gg/DSCk7Wz4P"
+	ds_link.text = "OwO"
 	ds_link.uri = "https://discord.gg/DSCk7Wz4P"
 	ds_link.add_theme_font_override("font", _font)
 	ds_link.add_theme_font_size_override("font_size", 13)

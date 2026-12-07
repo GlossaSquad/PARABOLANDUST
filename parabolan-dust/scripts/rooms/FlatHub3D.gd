@@ -25,6 +25,12 @@ var _bob_time: float = 0.0
 var _step_cooldown: float = 0.0
 var _flicker_t: float = 0.0
 var _last_prop_top_y: float = 0.0
+var _last_prop_world_aabb: AABB = AABB()
+var _last_spawned_node: Node3D = null
+var _laptop_screen_mat: StandardMaterial3D = null
+var _hover_outline_mat: StandardMaterial3D = null
+var _outlined_node: Node3D = null
+var _last_outline_id: String = ""
 var _done_tasks: Dictionary = {}
 var _interactables: Array[Dictionary] = [] # { id, label, pos, radius }
 var _colliders: Array[Rect2] = [] # XZ footprints (x, z, w, d)
@@ -328,13 +334,19 @@ func _build_furniture_and_interactables() -> void:
 	_spawn_fitted_prop(SHARED_MODELS + "wall_clock.glb", Vector3(0.0, 2.40, -3.22), Vector3(0, 0, 0), 0.36, 0.40)
 
 	# --- Kitchenette (West alcove, behind partition) ---
-	if not _spawn_fitted_prop(FLAT_MODELS + "fridge.glb", Vector3(-3.28, 0.0, -2.62), Vector3(0, 90, 0), 1.90, 0.90):
+	var fridge_node: Node3D = null
+	if _spawn_fitted_prop(FLAT_MODELS + "fridge.glb", Vector3(-3.28, 0.0, -2.62), Vector3(0, 90, 0), 1.90, 0.90):
+		fridge_node = _last_spawned_node
+	else:
 		_build_detailed_retro_fridge(Vector3(-3.28, 0.0, -2.62))
 	_add_xz_collider(Vector3(-3.28, 0.0, -2.62), Vector2(0.92, 0.90))
 
 	_spawn_fitted_prop(FLAT_MODELS + "electric_stove.glb", Vector3(-3.30, 0.0, -1.45), Vector3(0, 90, 0), 0.92, 0.88)
 	var stove_top := _last_prop_top_y
-	_spawn_fitted_prop(FLAT_MODELS + "pot_enamel_01.glb", Vector3(-3.28, stove_top - 0.015, -1.42), Vector3(0, 35, 0), 0.24, 0.32, false)
+	var coffee_node: Node3D = null
+	if _spawn_fitted_prop(FLAT_MODELS + "pot_enamel_01.glb", Vector3(-3.28, stove_top - 0.015, -1.42), Vector3(0, 35, 0), 0.28, 0.36, false):
+		coffee_node = _last_spawned_node
+	var coffee_pos := Vector3(-3.28, stove_top + 0.14, -1.42)
 	_spawn_fitted_prop(FLAT_MODELS + "painted_wooden_cabinet.glb", Vector3(-3.30, 0.0, -0.25), Vector3(0, 90, 0), 0.92, 1.15)
 	var cab_top := _last_prop_top_y
 	_spawn_fitted_prop(SHARED_MODELS + "russian_food_cans_01.glb", Vector3(-3.24, cab_top - 0.01, -0.35), Vector3(0, 20, 0), 0.16, 0.35, false)
@@ -358,13 +370,33 @@ func _build_furniture_and_interactables() -> void:
 
 	_spawn_fitted_prop(FLAT_MODELS + "hanging_picture_frame_01.glb", Vector3(-0.65, 1.62, 3.22), Vector3(0, 180, 0), 0.68, 0.92, false)
 
-	# --- Work Table (South-East): ONLY the laptop rests flush on the tabletop ---
-	_spawn_fitted_prop(SHARED_MODELS + "WoodenTable_01.glb", Vector3(1.68, 0.0, 2.62), Vector3(0, 0, 0), 0.78, 1.45)
+	# --- Work Table (South-East, 2x bigger): laptop rests flush on the tabletop with live game screen ---
+	_spawn_fitted_prop(SHARED_MODELS + "WoodenTable_01.glb", Vector3(1.52, 0.0, 2.55), Vector3(0, 0, 0), 1.08, 2.90)
 	var desk_top := _last_prop_top_y
-	_add_xz_collider(Vector3(1.68, 0.0, 2.62), Vector2(1.48, 0.90))
-	_spawn_fitted_prop(SHARED_MODELS + "WoodenChair_01.glb", Vector3(1.56, 0.0, 1.85), Vector3(0, 16, 0), 0.88, 0.62)
-	_add_xz_collider(Vector3(1.56, 0.0, 1.85), Vector2(0.55, 0.55))
-	_spawn_fitted_prop(SHARED_MODELS + "classic_laptop.glb", Vector3(1.66, desk_top - 0.025, 2.58), Vector3(0, 176, 0), 0.30, 0.44, false)
+	_add_xz_collider(Vector3(1.52, 0.0, 2.55), Vector2(2.40, 1.30))
+	_spawn_fitted_prop(SHARED_MODELS + "WoodenChair_01.glb", Vector3(1.52, 0.0, 1.62), Vector3(0, 16, 0), 1.30, 1.24)
+	_add_xz_collider(Vector3(1.52, 0.0, 1.62), Vector2(0.85, 0.85))
+	var laptop_node: Node3D = null
+	if _spawn_fitted_prop(SHARED_MODELS + "classic_laptop.glb", Vector3(1.52, desk_top - 0.02, 2.48), Vector3(0, 180, 0), 0.36, 0.52, false):
+		laptop_node = _last_spawned_node
+	var laptop_aabb := _last_prop_world_aabb
+	if laptop_aabb.size.length() < 0.05:
+		laptop_aabb = AABB(Vector3(1.24, desk_top - 0.02, 2.24), Vector3(0.56, 0.38, 0.48))
+
+	# Live game state screen overlay on the open laptop lid
+	var scr_quad := MeshInstance3D.new()
+	scr_quad.name = "LaptopLiveScreen"
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.42, 0.27)
+	scr_quad.mesh = qm
+	_laptop_screen_mat = StandardMaterial3D.new()
+	_laptop_screen_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_laptop_screen_mat.albedo_color = Color(0.95, 1.0, 0.95)
+	_laptop_screen_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	scr_quad.material_override = _laptop_screen_mat
+	scr_quad.position = Vector3(1.52, desk_top + 0.19, 2.63)
+	scr_quad.rotation_degrees = Vector3(-12.0, 180.0, 0.0)
+	_world_root.add_child(scr_quad)
 
 	# --- Sleeping Corner & Tablet Charger (East Wall) ---
 	_spawn_fitted_prop(FLAT_MODELS + "vintage_day_bed.glb", Vector3(2.85, 0.0, -0.45), Vector3(0, -90, 0), 0.86, 2.10)
@@ -378,7 +410,7 @@ func _build_furniture_and_interactables() -> void:
 	var ns_top := _last_prop_top_y
 	_add_xz_collider(Vector3(3.26, 0.0, 1.62), Vector2(0.76, 0.76))
 	_spawn_fitted_prop(FLAT_MODELS + "alarm_clock_01.glb", Vector3(3.32, ns_top - 0.01, 1.38), Vector3(0, -70, 0), 0.14, 0.18, false)
-	_add_emissive_box(Vector3(3.16, ns_top + 0.015, 1.72), Vector3(0.28, 0.045, 0.22), Color(0.12, 0.18, 0.20), Color(0.16, 0.85, 0.68), 1.45)
+	var charger_node := _add_emissive_box(Vector3(3.16, ns_top + 0.015, 1.72), Vector3(0.28, 0.045, 0.22), Color(0.12, 0.18, 0.20), Color(0.16, 0.85, 0.68), 1.45)
 	_charger_glow = OmniLight3D.new()
 	_charger_glow.position = Vector3(3.04, ns_top + 0.28, 1.72)
 	_charger_glow.light_color = Color(0.22, 0.92, 0.72)
@@ -387,15 +419,26 @@ func _build_furniture_and_interactables() -> void:
 	_world_root.add_child(_charger_glow)
 
 	# Window Plant on the Window Sill (North-East)
-	_spawn_fitted_prop(SHARED_MODELS + "potted_plant_01.glb", Vector3(2.15, 1.00, -3.10), Vector3(0, 20, 0), 0.56, 0.52)
+	var plant_node: Node3D = null
+	if _spawn_fitted_prop(SHARED_MODELS + "potted_plant_01.glb", Vector3(2.15, 1.00, -3.10), Vector3(0, 20, 0), 0.56, 0.52):
+		plant_node = _last_spawned_node
 
 	_interactables = [
-		{"id": "fridge", "label": "Fridge (Eat & Drink: 100% Needs, +10 Max HP)", "pos": Vector3(-2.70, 1.1, -2.62), "radius": 1.95},
-		{"id": "plant", "label": "Window Plant (Water: +2 ATK next loop)", "pos": Vector3(2.15, 1.1, -2.85), "radius": 1.95},
-		{"id": "phone", "label": "Table Laptop (Read Ouroboros Messages)", "pos": Vector3(1.66, 0.8, 2.35), "radius": 2.05},
-		{"id": "charger", "label": "Tablet Charger (Charge: +4 Char Limit)", "pos": Vector3(2.96, 0.9, 1.72), "radius": 1.95},
-		{"id": "front_door", "label": "Front Door (Step Out -> Next Ouroboros Loop)", "pos": Vector3(0.0, 1.1, -3.10), "radius": 1.95},
+		{"id": "fridge", "pos": Vector3(-2.70, 1.1, -2.62), "radius": 2.25, "node": fridge_node},
+		{"id": "coffee", "pos": coffee_pos, "radius": 2.25, "node": coffee_node},
+		{"id": "plant", "pos": Vector3(2.15, 1.2, -2.85), "radius": 2.25, "node": plant_node},
+		{"id": "phone", "pos": Vector3(1.52, desk_top + 0.16, 2.48), "radius": 2.45, "node": laptop_node},
+		{"id": "charger", "pos": Vector3(3.16, ns_top + 0.05, 1.72), "radius": 2.25, "node": charger_node},
+		{"id": "front_door", "pos": Vector3(0.0, 1.1, -3.18), "radius": 2.15, "node": null},
 	]
+
+	# Silhouette outline material applied directly over the hovered object's 3D meshes
+	_hover_outline_mat = StandardMaterial3D.new()
+	_hover_outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hover_outline_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	_hover_outline_mat.grow = true
+	_hover_outline_mat.grow_amount = 0.016
+	_hover_outline_mat.albedo_color = Color(0.25, 1.0, 0.45, 1.0)
 
 func _build_player_controller() -> void:
 	_player = Node3D.new()
@@ -423,6 +466,7 @@ func _build_hud() -> void:
 	_hud_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	_hud_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	_hud_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_hud_lbl.visible = false
 	add_child(_hud_lbl)
 
 	_tasks_lbl = Label.new()
@@ -439,6 +483,7 @@ func _build_hud() -> void:
 	_tasks_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	_tasks_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	_tasks_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_tasks_lbl.visible = false
 	add_child(_tasks_lbl)
 
 	_crosshair_lbl = Label.new()
@@ -469,6 +514,7 @@ func _build_hud() -> void:
 	_msg_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_msg_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	_msg_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_msg_lbl.visible = false
 	add_child(_msg_lbl)
 
 func _strip_embedded_physics(node: Node, cast_shadows: bool = true) -> void:
@@ -516,6 +562,7 @@ func _compute_local_aabb(root: Node3D) -> AABB:
 
 func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target_h: float, max_horiz: float = 99.0, cast_shadows: bool = true) -> bool:
 	_last_prop_top_y = pos.y + target_h
+	_last_spawned_node = null
 	if not ResourceLoader.exists(res_path):
 		return false
 	var packed := load(res_path) as PackedScene
@@ -527,6 +574,7 @@ func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target
 	_strip_embedded_physics(inst, cast_shadows)
 	inst.rotation_degrees = rot_deg
 	_world_root.add_child(inst)
+	_last_spawned_node = inst
 
 	var aabb := _compute_local_aabb(inst)
 	if aabb.size.y > 0.001:
@@ -537,8 +585,10 @@ func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target
 		inst.scale = Vector3(s, s, s)
 		inst.position = Vector3(pos.x, pos.y - aabb.position.y * s, pos.z)
 		_last_prop_top_y = inst.position.y + aabb.end.y * s
+		_last_prop_world_aabb = inst.transform * aabb
 	else:
 		inst.position = pos
+		_last_prop_world_aabb = AABB()
 	return true
 
 func _add_mat_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
@@ -557,13 +607,20 @@ func _add_visual_box(pos: Vector3, sz: Vector3, col: Color, rough: float = 0.85,
 	mat.metallic = metallic
 	_add_mat_box(pos, sz, mat)
 
-func _add_emissive_box(pos: Vector3, sz: Vector3, col: Color, emit_col: Color, energy: float) -> void:
+func _add_emissive_box(pos: Vector3, sz: Vector3, col: Color, emit_col: Color, energy: float) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = emit_col
 	mat.emission_energy_multiplier = energy
-	_add_mat_box(pos, sz, mat)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	_world_root.add_child(mi)
+	return mi
 
 func _add_xz_collider(center: Vector3, xz_size: Vector2) -> void:
 	_colliders.append(Rect2(center.x - xz_size.x * 0.5, center.z - xz_size.y * 0.5, xz_size.x, xz_size.y))
@@ -606,7 +663,17 @@ func _refresh_tasks_hud() -> void:
 	var f_mark := "[x]" if _done_tasks.has("fridge") else "[ ]"
 	var p_mark := "[x]" if _done_tasks.has("plant") else "[ ]"
 	var c_mark := "[x]" if _done_tasks.has("charger") else "[ ]"
-	_tasks_lbl.text = "%s Fridge (+HP/Needs)\n%s Plant (+2 ATK)\n%s Charger (+4 Limit)\n[?] Table Laptop\n[>] Front Door\n[Bksp] Back to Terminal" % [f_mark, p_mark, c_mark]
+	_tasks_lbl.text = "%s Fridge (+HP/Needs)\n%s Plant (+2 ATK)\n%s Charger (+4 Limit)\n[>] Click Laptop -> Return" % [f_mark, p_mark, c_mark]
+
+func _sync_laptop_live_screen() -> void:
+	if _laptop_screen_mat == null or not is_inside_tree():
+		return
+	var r3d_vp := get_tree().root.find_child("Room3DViewport", true, false) as SubViewport
+	var tab_vp := get_tree().root.find_child("Tablet3DViewport", true, false) as SubViewport
+	if r3d_vp != null and r3d_vp.get_texture() != null:
+		_laptop_screen_mat.albedo_texture = r3d_vp.get_texture()
+	elif tab_vp != null and tab_vp.get_texture() != null:
+		_laptop_screen_mat.albedo_texture = tab_vp.get_texture()
 
 func enter_flat() -> void:
 	_ensure_built()
@@ -618,20 +685,24 @@ func enter_flat() -> void:
 		_apply_full_rect(_vp_cont)
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Keep Tablet3DContainer on top during smooth put-away if it's a sibling, then FlatHub3D fills underneath
 	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control if is_inside_tree() else null
 	move_to_front()
 	if tab_cont != null and tab_cont.get_parent() == get_parent():
 		tab_cont.move_to_front()
+	# Wake up right beside the laptop desk with clear room ahead (-Z)
 	if _player != null:
-		_player.position = Vector3(0.0, 0.0, 0.15)
+		_player.position = Vector3(1.52, 0.0, 1.02)
 	if _cam != null:
 		_cam.make_current()
 	_yaw = 0.0
-	_pitch = -4.0
+	_pitch = -6.0
 	_bob_time = 0.0
+	_set_node_outline(_outlined_node, false)
+	_outlined_node = null
+	_last_outline_id = ""
 	_done_tasks.clear()
 	_refresh_tasks_hud()
+	_sync_laptop_live_screen()
 	_toggle_world_overlays(true)
 	if _vp_cont != null:
 		if _vp_cont.is_inside_tree():
@@ -644,13 +715,9 @@ func enter_flat() -> void:
 	var outcome := str(rs.last_loop_outcome) if rs else "first_boot"
 	if _msg_lbl != null:
 		if outcome == "final_boss_victory":
-			_msg_lbl.text = "DEMO COMPLETE! You cleared the Final Boss (Loop #%d). Check the laptop or step out the Front Door for Loop #%d!" % [loop_n, loop_n + 1]
-		elif outcome == "pause_escape":
-			_msg_lbl.text = "You slipped off the pause tape... Freeroam Flat (WASD/Arrows: Walk | Mouse: Look | Front Door: Return)."
-		elif loop_n >= 2:
-			_msg_lbl.text = "Welcome back home (Loop #%d — the apartment remembers you). Check the Table Laptop for a new memory log." % loop_n
+			_msg_lbl.text = "DEMO COMPLETE (Loop #%d). Click the laptop to dive back in." % loop_n
 		else:
-			_msg_lbl.text = "Welcome home (Loop #%d). WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Front Door: Next Loop." % loop_n
+			_msg_lbl.text = "You wake up in your flat in front of your laptop. Click the laptop to return to the game."
 	var am := _get_am()
 	if am and am.has_method("play_music"):
 		am.play_music("flat_ambient", 0.5, true)
@@ -666,72 +733,126 @@ func exit_flat() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_toggle_world_overlays(false)
 	var rs := _get_rs()
-	if rs:
+	if rs and str(rs.last_loop_outcome) != "pause_escape":
 		rs.loop_count = int(rs.loop_count) + 1
 	flat_exited.emit()
 
 func _nearest_interactable() -> Dictionary:
-	if _player == null:
+	if _player == null or _cam == null:
 		return {}
 	var best: Dictionary = {}
-	var best_d := 999.0
-	var pp := _player.position
+	var best_score := -1.0
+	var cam_pos := _cam.global_position
+	var cam_fwd := -_cam.global_transform.basis.z.normalized()
 	for it in _interactables:
 		var p: Vector3 = it["pos"]
-		var max_r := float(it.get("radius", 1.95))
-		var d := Vector2(pp.x - p.x, pp.z - p.z).length()
-		if d < max_r and d < best_d:
-			best_d = d
+		var max_r := float(it.get("radius", 2.25))
+		var to_obj := p - cam_pos
+		var dist := to_obj.length()
+		if dist > max_r or dist < 0.05:
+			continue
+		var align := cam_fwd.dot(to_obj / dist)
+		if align < 0.72:
+			continue
+		var score := align - dist * 0.06
+		if score > best_score:
+			best_score = score
 			best = it
 	return best
+
+func _set_node_outline(node: Node, enabled: bool) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.material_override is BaseMaterial3D:
+				(mi.material_override as BaseMaterial3D).next_pass = _hover_outline_mat if enabled else null
+			elif mi.mesh != null:
+				for s_idx in range(mi.mesh.get_surface_count()):
+					var m := mi.get_active_material(s_idx)
+					if m is BaseMaterial3D:
+						(m as BaseMaterial3D).next_pass = _hover_outline_mat if enabled else null
+		for ch in n.get_children():
+			stack.append(ch)
+
+func _update_hover_outline(it: Dictionary) -> void:
+	var target_node: Node3D = it.get("node", null) as Node3D if not it.is_empty() else null
+	if target_node == _outlined_node:
+		return
+	_set_node_outline(_outlined_node, false)
+	_outlined_node = target_node
+	_set_node_outline(_outlined_node, true)
+
+func _spawn_item_feedback_text(world_pos: Vector3, msg: String, col: Color = Color(0.35, 1.0, 0.55)) -> void:
+	if _world_root == null or msg.is_empty():
+		return
+	var lbl := Label3D.new()
+	lbl.text = msg
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.font_size = 28
+	lbl.pixel_size = 0.0045
+	lbl.modulate = col
+	lbl.outline_size = 6
+	lbl.outline_modulate = Color(0.0, 0.0, 0.0, 0.85)
+	var font := load("res://assets/fonts/consolab.ttf") as Font
+	if font != null:
+		lbl.font = font
+	lbl.position = world_pos + Vector3(0.0, 0.42, 0.0)
+	_world_root.add_child(lbl)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y + 0.28, 2.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.7).set_delay(1.7)
+	tw.tween_property(lbl, "outline_modulate:a", 0.0, 0.7).set_delay(1.7)
+	tw.chain().tween_callback(lbl.queue_free)
 
 func _interact_with(it: Dictionary) -> void:
 	if it.is_empty():
 		return
 	var id := str(it["id"])
+	var pos: Vector3 = it.get("pos", Vector3.ZERO)
 	var rs := _get_rs()
 	var am := _get_am()
 	if id == "front_door":
-		if am: am.play_sfx("door_open", 0.04)
-		exit_flat()
+		if am: am.play_sfx("door_locked", 0.04)
+		_spawn_item_feedback_text(pos, "Bolted shut. Click the laptop to return.", Color(1.0, 0.85, 0.35))
 		return
 	if id == "phone":
-		if am: am.play_sfx("info_attained", 0.04)
-		var outcome := str(rs.last_loop_outcome) if rs else "first_boot"
-		var loop_n := int(rs.loop_count) if rs else 1
-		if outcome == "final_boss_victory":
-			_msg_lbl.text = "[LAPTOP - DEMO COMPLETE | LOOP #%d]: 'Signal stabilized. Thanks for playing Parabolan Dust! Step out the Front Door for Loop #%d.' " % [loop_n, loop_n + 1]
-		elif outcome == "defeat":
-			_msg_lbl.text = "[LAPTOP - EMMA | LOOP #%d]: 'You collapsed in the halls... please stay home.'  |  [ARP]: 'Your tablet still holds the dust. Try again.'" % loop_n
-		elif loop_n >= 2:
-			_msg_lbl.text = "[LAPTOP - MEMORY LOG #%d]: 'Deja vu detected. The Door Boss & Win95 kernel remember your keystrokes. Prep at Fridge/Plant/Charger.'" % loop_n
-		elif outcome == "victory":
-			_msg_lbl.text = "[LAPTOP - MEOWBERT]: 'Nice clear on Loop #%d! The halls remember you.'" % loop_n
-		else:
-			_msg_lbl.text = "[LAPTOP - ARP]: 'Check the fridge, plant & charger before going out. The front door is unlocked.'"
+		if am: am.play_sfx("key_enter", 0.04)
+		exit_flat()
 		return
 
 	if _done_tasks.has(id):
-		_msg_lbl.text = "Already completed '%s' before this loop." % id
+		_spawn_item_feedback_text(pos, "Already used.", Color(0.75, 0.82, 0.80))
 		return
 	_done_tasks[id] = true
 	_refresh_tasks_hud()
 	if am: am.play_sfx("item_attained", 0.04)
 	match id:
+		"coffee":
+			if rs:
+				rs.coffee = 100
+				rs.hp = mini(int(rs.max_hp), int(rs.hp) + 15)
+				rs.base_atk = int(rs.base_atk) + 1
+			if am: am.play_sfx("heal_med", 0.04)
+			_spawn_item_feedback_text(pos, "Coffee brewed (+15 HP, +1 ATK, COF 100%)")
 		"fridge":
 			if rs:
 				rs.max_hp = int(rs.max_hp) + 10
 				rs.hp = int(rs.max_hp)
 				rs.feed_and_hydrate(100, 100)
-			_msg_lbl.text = "Ate & drank from the fridge! Hunger/Thirst 100%, +10 Max HP for next loop."
+			_spawn_item_feedback_text(pos, "Ate & drank (+10 Max HP)")
 		"plant":
 			if rs:
 				rs.base_atk = int(rs.base_atk) + 2
-			_msg_lbl.text = "Watered the window plant. Feeling steady (+2 ATK for next loop)."
+			_spawn_item_feedback_text(pos, "Plant watered (+2 ATK)")
 		"charger":
 			if rs:
 				rs.char_limit = int(rs.char_limit) + 4
-			_msg_lbl.text = "Charged the 3D tablet! (+4 Char Limit for next loop)."
+			_spawn_item_feedback_text(pos, "Tablet charged (+4 chars)")
 
 func _resolve_xz_collisions(pos: Vector2) -> Vector2:
 	var half_w := ROOM_W * 0.5 - PLAYER_RADIUS
@@ -842,11 +963,14 @@ func _process(delta: float) -> void:
 	_cam.rotation_degrees = Vector3(_pitch, _yaw, 0.0)
 
 	var near := _nearest_interactable()
+	_update_hover_outline(near)
 	if not near.is_empty():
-		_hud_lbl.text = "[E / Click] %s" % str(near["label"])
 		if _crosshair_lbl:
-			_crosshair_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.65))
+			_crosshair_lbl.text = "●"
+			_crosshair_lbl.add_theme_font_size_override("font_size", 20)
+			_crosshair_lbl.add_theme_color_override("font_color", Color(0.25, 1.0, 0.45))
 	else:
-		_hud_lbl.text = "SMALL FLAT (HOME HUB) | WASD/Arrows: Walk | Mouse: Look | E/Click: Use | Bksp: Exit"
 		if _crosshair_lbl:
-			_crosshair_lbl.add_theme_color_override("font_color", Color(0.85, 0.90, 0.88, 0.65))
+			_crosshair_lbl.text = "+"
+			_crosshair_lbl.add_theme_font_size_override("font_size", 16)
+			_crosshair_lbl.add_theme_color_override("font_color", Color(0.85, 0.90, 0.88, 0.55))

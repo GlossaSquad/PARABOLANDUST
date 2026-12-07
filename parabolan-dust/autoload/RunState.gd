@@ -21,6 +21,7 @@ var char_limit: int = 30 # Locked: initial 30 non-space characters
 var end_turn_keyword: String = ";" # Locked: ";" by default, player-configurable
 var hunger: int = 100 # 0..100; <=25 switches BG music to starving track
 var thirst: int = 100 # 0..100; <=25 switches BG music to starving track
+var coffee: int = 100 # 0..100; drains per room, <=30 reduces char limit by 4 until you brew coffee in the flat
 var loop_count: int = 1
 var last_loop_outcome: String = "first_boot"
 
@@ -79,6 +80,18 @@ var taught_battle_codes: Array[String] = []
 
 # Per-run tablet back scratchpad & discovered commands (current writings archive at 20% opacity on new runs)
 var discovered_commands: Array[String] = []
+var run_unique_commands: Array[Dictionary] = []
+
+const UNIQUE_RUN_COMMAND_POOL: Array[Dictionary] = [
+	{"verb": "pulse", "cmd": "pulse", "desc": "feels like a shockwave that steadies your guard"},
+	{"verb": "siphon", "cmd": "siphon", "desc": "seems to pull a little warmth back out of a hit"},
+	{"verb": "surge", "cmd": "surge", "desc": "burns hot and reckless — might sting to use"},
+	{"verb": "mirror", "cmd": "mirror", "desc": "shimmers like glass ready to throw a blow back"},
+	{"verb": "vortex", "cmd": "vortex", "desc": "whirls wide — might catch everything in the room"},
+	{"verb": "static", "cmd": "static", "desc": "crackles with a static that lingers"},
+	{"verb": "void", "cmd": "void", "desc": "feels sharp enough to slip right past heavy armor"},
+	{"verb": "echo", "cmd": "echo", "desc": "leaves a second strike ringing behind it"},
+]
 var tablet_back_notes: Array[String] = [""]
 var tablet_back_strokes: Array = [] # Array of Array[Vector2] freehand scratches on back of tablet
 var tablet_back_archived_notes: Array[String] = []
@@ -400,6 +413,7 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	hp = max_hp
 	hunger = 100
 	thirst = 100
+	coffee = 100
 	char_limit = 30
 	char_limit_override = 0
 	inventory_codes.clear()
@@ -631,7 +645,77 @@ func pregenerate_whole_run(seed_override: int = -1) -> void:
 	all_floors[1] = _build_floor_rooms(1, 6, rng)
 	all_floors[2] = _build_floor_rooms(2, 7, rng)
 	all_floors[3] = _build_endgame_rooms(rng)
+	_generate_run_unique_commands(rng)
 	generate_floor(1)
+
+func _generate_run_unique_commands(rng: RandomNumberGenerator) -> void:
+	run_unique_commands.clear()
+	var pool := UNIQUE_RUN_COMMAND_POOL.duplicate()
+	for i in range(mini(3, pool.size())):
+		var pick_idx := rng.randi_range(0, pool.size() - 1)
+		run_unique_commands.append(pool[pick_idx])
+		pool.remove_at(pick_idx)
+
+func has_run_unique_command(cmd_verb: String) -> bool:
+	var v := cmd_verb.strip_edges().to_lower()
+	for uc in run_unique_commands:
+		if str(uc.get("verb", "")) == v:
+			return true
+	return false
+
+func get_run_unique_command_def(cmd_verb: String) -> Dictionary:
+	var v := cmd_verb.strip_edges().to_lower()
+	for uc in run_unique_commands:
+		if str(uc.get("verb", "")) == v:
+			return uc
+	return {}
+
+func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
+	if room == null or run_unique_commands.is_empty():
+		return {}
+	var pid := prop_id.strip_edges().to_lower()
+	if pid.is_empty() or pid == "note" or pid == "clue" or pid == "wall":
+		return {}
+	var props: Array[String] = []
+	for p in room.prop_placements:
+		var p_name := str(p.get("prop_id", "")).strip_edges().to_lower()
+		if not p_name.is_empty() and not props.has(p_name):
+			props.append(p_name)
+	var idx := props.find(pid)
+	if idx < 0:
+		return {}
+	# First prop in SPAWN or matching hash slot in other rooms holds a run-unique command
+	if room.room_type == RoomData.RoomType.SPAWN and idx == 0:
+		return run_unique_commands[0]
+	var h := absi(hash("%d_%d_%s" % [run_seed, room.room_index, pid]))
+	if (h % 3) == 0:
+		return run_unique_commands[h % run_unique_commands.size()]
+	return {}
+
+func get_next_fight_note_hint(room: RoomData) -> Dictionary:
+	var floor_rooms: Array = all_floors.get(current_floor, [])
+	var start_idx: int = room.room_index + 1 if room != null else current_room_idx + 1
+	for i in range(start_idx, floor_rooms.size()):
+		var r: RoomData = floor_rooms[i] as RoomData
+		if r != null and not r.completed and (r.room_type == RoomData.RoomType.ACTION_FIGHT or r.room_type == RoomData.RoomType.BOSS or r.room_type == RoomData.RoomType.FINAL_BOSS):
+			match r.enemy_id:
+				"fluffy_rabbit":
+					return {"cmd": "foc | atk", "text": "You sense something jumpy ahead — a plain swing feels risky. Chaining 'foc | atk' might break its poise, or maybe 'talk' could calm it."}
+				"static_hound":
+					return {"cmd": "foc | atk", "text": "Something heavy waits ahead; a lone strike might bounce off. Chaining with 'foc | atk' feels right — or try 'talk'."}
+				"syntax_leech":
+					return {"cmd": "def", "text": "The air ahead feels cramped, like something gnaws at your words. Guarding with 'def' might clear your head, or try 'talk'."}
+				"flag_jammer":
+					return {"cmd": "brk", "text": "Something ahead seems to mimic and jam repeated words. Mixing in 'brk' or clearing the buffer with 'clear' might slip past it."}
+				"rhythm_phantom":
+					return {"cmd": "fnf", "text": "You hear a faint beat down the hall... 'fnf' might match its rhythm."}
+				"rust_warden":
+					return {"cmd": "atk | foc | def", "text": "Heavy iron hums ahead — you sense a specific chained order like 'atk | foc | def' could crack it."}
+				"null_auditor":
+					return {"cmd": "swp", "text": "Something ahead hates certain letters. Watch your keys, and maybe try 'swp'."}
+				_:
+					return {"cmd": "foc | atk", "text": "You sense chaining commands with '|' like 'foc | atk' hits much harder."}
+	return {"cmd": "foc | atk", "text": "You sense some foes are weak to chained moves like 'foc | atk' or 'brk'."}
 
 func _theme_hint_for_room(rtype: int) -> String:
 	match rtype:
@@ -673,17 +757,25 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 		if idx == second_fight_idx:
 			flow[idx] = RoomData.RoomType.ACTION_FIGHT
 		else:
+			var prev_has_char := (idx > 0 and (flow[idx - 1] == RoomData.RoomType.ACTION_DIALOG or flow[idx - 1] == RoomData.RoomType.SHOP))
+			var next_is_shop := (idx == room_count - 3) # room_count - 2 is SHOP (has meowbert)
+			var allow_dialog := (not prev_has_char) and (not next_is_shop)
 			var pick: int
-			if floor_idx == 1 and not guaranteed_dialog_placed:
+			if floor_idx == 1 and not guaranteed_dialog_placed and allow_dialog:
 				pick = RoomData.RoomType.ACTION_DIALOG
 				guaranteed_dialog_placed = true
 			else:
 				var candidates: Array[int] = []
 				for cand in non_fight_pool:
+					if cand == RoomData.RoomType.ACTION_DIALOG and not allow_dialog:
+						continue
 					if not used_non_fights.has(cand):
 						candidates.append(cand)
 				if candidates.is_empty():
-					candidates = non_fight_pool.duplicate()
+					for cand in non_fight_pool:
+						if cand == RoomData.RoomType.ACTION_DIALOG and not allow_dialog:
+							continue
+						candidates.append(cand)
 				pick = candidates[rng.randi_range(0, candidates.size() - 1)]
 			used_non_fights.append(pick)
 			flow[idx] = pick
@@ -829,7 +921,10 @@ func has_passive_tag(tag: String) -> bool:
 	return false
 
 func get_effective_char_limit() -> int:
-	return char_limit_override if char_limit_override > 0 else char_limit
+	var base_lim := char_limit_override if char_limit_override > 0 else char_limit
+	if coffee <= 30:
+		return maxi(12, base_lim - 4)
+	return base_lim
 
 func begin_player_turn() -> Array[String]:
 	var notes: Array[String] = []
@@ -884,7 +979,8 @@ func enter_room(room_idx: int) -> void:
 	turn_locked_verbs.clear()
 	turn_double_cost_verbs.clear()
 	clickbait_used_in_room = false
-	# Hunger/Thirst survival drain frozen for demo (see docs/specs/cut_for_demo_ideas.md)
+	# Drain coffee need as you push deeper through rooms (brew coffee in the flat to restore)
+	coffee = maxi(0, coffee - 14)
 	var room := get_current_room()
 	if room != null:
 		_init_room_state(room)
@@ -923,15 +1019,27 @@ func _init_room_state(room: RoomData) -> void:
 		if ids_to_spawn.is_empty() and not room.enemy_id.is_empty():
 			ids_to_spawn.append(room.enemy_id)
 		var is_final := (room.room_type == RoomData.RoomType.FINAL_BOSS)
+		var code_counts: Dictionary = {}
 		for idx in range(ids_to_spawn.size()):
 			var eid: String = ids_to_spawn[idx]
 			var e = GameDB.enemies.get(eid, null)
 			if e != null:
+				var words: PackedStringArray = str(e.display_name_key).strip_edges().to_lower().split(" ", false)
+				var prefix := ""
+				for w in words:
+					if not w.is_empty():
+						prefix += w.substr(0, 1)
+				if prefix.length() < 2:
+					prefix = eid.substr(0, mini(2, eid.length())).to_lower()
+				var cnum: int = int(code_counts.get(prefix, 0)) + 1
+				code_counts[prefix] = cnum
+				var target_code := "%s%d" % [prefix, cnum]
 				# Rebalanced HP (+60% for multi-action turns) & final boss scaling
 				var scaled_hp := int(round(float(e.max_hp) * 1.6)) + (45 if is_final and idx == 0 else 0)
 				var scaled_atk: int = int(e.base_atk) + (4 if is_final and idx == 0 else 0)
 				combat_enemies.append({
 					"id": eid,
+					"code": target_code,
 					"name": e.display_name_key,
 					"hp": scaled_hp,
 					"max_hp": scaled_hp,

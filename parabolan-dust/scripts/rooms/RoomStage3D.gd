@@ -99,7 +99,7 @@ var _last_validation: Dictionary = {}
 var _last_filled_ids: Dictionary = {}
 var _last_sight_rays: Array = []
 var _last_all_slots: Array = []
-const MAX_YAW_DEG: float = 28.0
+const MAX_YAW_DEG: float = 36.0
 const BASE_PITCH_DEG: float = -8.0
 const MAX_PITCH_OFFSET: float = 5.0
 const HEAD_TURN_DAMPING: float = 2.2
@@ -711,10 +711,15 @@ func _spawn_door(door: Dictionary) -> void:
 	_add_arch_box(root, Vector3(0.0, 0.015, 0.07), Vector3(1.34, 0.03, 0.22), frame_mat, false)
 	_add_arch_box(root, Vector3(0.0, 1.10, -0.02), Vector3(1.12, 2.18, 0.04), recess_mat, false)
 
-	# Recessed 3D door leaf + paneled relief + matching door PNG face
-	_add_arch_box(root, Vector3(0.0, 1.09, 0.03), Vector3(1.06, 2.12, 0.08), leaf_mat, true)
-	_add_arch_box(root, Vector3(0.0, 1.56, 0.075), Vector3(0.72, 0.72, 0.025), panel_mat, false)
-	_add_arch_box(root, Vector3(0.0, 0.62, 0.075), Vector3(0.72, 0.68, 0.025), panel_mat, false)
+	# Hinged 3D door leaf + paneled relief + matching door PNG face (swings open on enter)
+	var hinge := Node3D.new()
+	hinge.name = "DoorHinge"
+	hinge.position = Vector3(-0.53, 0.0, 0.03)
+	root.add_child(hinge)
+
+	_add_arch_box(hinge, Vector3(0.53, 1.09, 0.0), Vector3(1.06, 2.12, 0.08), leaf_mat, true)
+	_add_arch_box(hinge, Vector3(0.53, 1.56, 0.045), Vector3(0.72, 0.72, 0.025), panel_mat, false)
+	_add_arch_box(hinge, Vector3(0.53, 0.62, 0.045), Vector3(0.72, 0.68, 0.025), panel_mat, false)
 	var door_tex_path := get_door_png_path(style)
 	if _path_exists(door_tex_path):
 		var dtex := _load_enemy_tex_safe(door_tex_path)
@@ -731,9 +736,9 @@ func _spawn_door(door: Dictionary) -> void:
 			dmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 			dmat.roughness = 0.78
 			dquad.material_override = dmat
-			dquad.position = Vector3(0.0, 1.09, 0.088)
+			dquad.position = Vector3(0.53, 1.09, 0.058)
 			dquad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(dquad)
+			hinge.add_child(dquad)
 
 	# Hardware: handle / shutter bar
 	var detail_mat := StandardMaterial3D.new()
@@ -741,9 +746,9 @@ func _spawn_door(door: Dictionary) -> void:
 	detail_mat.metallic = 0.82
 	detail_mat.roughness = 0.30
 	if style == "shop_shutter":
-		_add_arch_box(root, Vector3(0.0, 0.28, 0.10), Vector3(0.96, 0.06, 0.05), detail_mat, false)
+		_add_arch_box(hinge, Vector3(0.53, 0.28, 0.07), Vector3(0.96, 0.06, 0.05), detail_mat, false)
 	else:
-		_add_arch_box(root, Vector3(0.38, 1.02, 0.10), Vector3(0.14, 0.05, 0.06), detail_mat, false)
+		_add_arch_box(hinge, Vector3(0.91, 1.02, 0.07), Vector3(0.14, 0.05, 0.06), detail_mat, false)
 
 	# Status indicator light mounted above doorframe lintel
 	var bulb_col := Color(0.95, 0.22, 0.20) if is_locked else Color(0.28, 0.92, 0.56)
@@ -764,6 +769,29 @@ func _spawn_door(door: Dictionary) -> void:
 			plank.rotation.z = rot_z
 
 	props_root.add_child(root)
+
+
+func play_door_open_anim(wall: String, duration: float = 0.45) -> void:
+	var w := wall.strip_edges().to_lower()
+	if w == "back" or w == "front" or w == "next":
+		w = "forward"
+	var target_yaw := 0.0
+	if w == "left":
+		target_yaw = 54.0
+	elif w == "right":
+		target_yaw = -54.0
+	var door_node: Node3D = null
+	if props_root != null:
+		door_node = props_root.get_node_or_null("Door_" + w) as Node3D
+		if door_node == null and w == "forward":
+			door_node = props_root.get_node_or_null("Door_back") as Node3D
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if cam != null:
+		tw.tween_property(cam, "rotation_degrees:y", target_yaw, duration * 0.75)
+	if door_node != null:
+		var hinge := door_node.get_node_or_null("DoorHinge") as Node3D
+		if hinge != null:
+			tw.tween_property(hinge, "rotation_degrees:y", -78.0, duration)
 
 
 func _spawn_wall_decal(wd: Dictionary) -> void:
@@ -1426,17 +1454,16 @@ func update_npc_attitude(npc_id: String, attitude: int) -> void:
 	if _npc_id == npc_id.to_lower() and _npc_billboard != null and is_instance_valid(_npc_billboard):
 		_apply_npc_visual_state(npc_id, attitude)
 
-func play_npc_talk(duration: float = 0.95) -> void:
+func play_npc_talk(duration: float = 0.45) -> void:
 	if _npc_billboard != null and is_instance_valid(_npc_billboard) and not _npc_talk_frames.is_empty():
-		var talk_dur := maxf(duration, 0.35)
+		var talk_dur := clampf(duration, 0.20, 0.45)
 		var talk_p := _npc_talk_frames[0]
 		var idle_p := _npc_idle_path if not _npc_idle_path.is_empty() else talk_p
-		var count := maxi(4, int(round(talk_dur / 0.085)))
+		var count := maxi(2, int(round(talk_dur / 0.10)))
 		var flap_seq: Array[String] = []
 		for fi in range(count):
 			flap_seq.append(talk_p if (fi % 2 == 0) else idle_p)
 		flap_seq.append(idle_p)
 		_npc_billboard.play_oneshot(flap_seq, 11.8, _npc_pixel_h, 0.0)
-		_npc_talk_sfx_left = talk_dur
-		_npc_talk_sfx_cd = 0.15
+		_npc_talk_sfx_left = 0.0
 		_play_npc_voice_blip()

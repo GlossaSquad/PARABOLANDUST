@@ -533,20 +533,20 @@ static func _can_place_floor(placements: Array[Dictionary], doors: Array[Diction
 
 static func _generate_doors(theme_id: String, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var all_themes := THEMES.keys()
-	# Exact wall planes: BackWall z=-2.5, LeftWall x=-5.5, RightWall x=5.5
-	var slots := [
-		{"wall": "back", "x": 0.0, "z": -2.47, "rot_y": 0.0},
-		{"wall": "left", "x": -5.47, "z": -0.35, "rot_y": PI * 0.5},
-		{"wall": "right", "x": 5.47, "z": -0.35, "rot_y": -PI * 0.5},
+	# Exact wall planes: ForwardWall z=-2.5, LeftWall x=-5.5, RightWall x=5.5
+	# Place side doors at z=-1.55 so both left and right doors are clearly visible from RoomCamera
+	var chosen_slots: Array[Dictionary] = [
+		{"wall": "forward", "x": 0.0, "z": -2.47, "rot_y": 0.0},
+		{"wall": "left", "x": -5.47, "z": -1.55, "rot_y": PI * 0.5},
+		{"wall": "right", "x": 5.47, "z": -1.55, "rot_y": -PI * 0.5},
 	]
-	var door_count := rng.randi_range(2, 3)
+
 	var doors: Array[Dictionary] = []
-	for i in range(door_count):
-		var sl: Dictionary = slots[i]
+	for i in range(chosen_slots.size()):
+		var sl: Dictionary = chosen_slots[i]
 		var target_theme: String = str(all_themes[rng.randi_range(0, all_themes.size() - 1)])
 		var dstyle: Dictionary = DOOR_STYLES.get(target_theme, DOOR_STYLES["liminal_office"])
-		var is_locked := (i == 2 and rng.randf() < 0.4)
-		var label_prefix := "LOCKED" if is_locked else "EXIT"
+		var is_locked := false
 		var short_name := target_theme.replace("_", " ").to_upper()
 		doors.append({
 			"wall": sl["wall"],
@@ -554,10 +554,10 @@ static func _generate_doors(theme_id: String, rng: RandomNumberGenerator) -> Arr
 			"z": sl["z"],
 			"rot_y": sl["rot_y"],
 			"target_theme": target_theme,
-			"style": "locked_vault" if is_locked else str(dstyle["style"]),
-			"color": Color(0.28, 0.14, 0.14) if is_locked else dstyle["color"],
+			"style": str(dstyle["style"]),
+			"color": dstyle["color"],
 			"frame_color": dstyle["frame"],
-			"label": "%s: %s" % [label_prefix, short_name],
+			"label": "EXIT: %s" % short_name,
 			"locked": is_locked,
 		})
 	return doors

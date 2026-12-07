@@ -119,6 +119,8 @@ const SFX_CLIPS: Dictionary = {
 	"voice_nyanbert": "res://assets/audio/sfx/nyanbert speaks.ogg",
 }
 
+const MUSIC_MASTER_SCALE: float = 0.25
+
 const SFX_VOLUME_SCALE: Dictionary = {
 	"key_type": 0.22,
 	"key_enter": 0.25,
@@ -127,6 +129,15 @@ const SFX_VOLUME_SCALE: Dictionary = {
 	"tablet_flip": 0.35,
 	"tablet_zoom": 0.30,
 	"dvd_bounce": 0.22,
+	"voice_duo_1": 0.35,
+	"voice_duo_2": 0.35,
+	"voice_nyanbert": 0.35,
+}
+
+const SFX_MAX_DURATION: Dictionary = {
+	"voice_duo_1": 0.14,
+	"voice_duo_2": 0.14,
+	"voice_nyanbert": 0.14,
 }
 
 var _music_a: AudioStreamPlayer
@@ -185,8 +196,18 @@ func set_bpm_override(bpm: float) -> void:
 	_last_beat_idx = -1
 
 func _ready() -> void:
-	var music_bus := "Music" if AudioServer.get_bus_index("Music") >= 0 else "Master"
+	var music_bus_idx := AudioServer.get_bus_index("Music")
+	var music_bus := "Music" if music_bus_idx >= 0 else "Master"
 	var sfx_bus := "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	if music_bus_idx >= 0:
+		var comp := AudioEffectCompressor.new()
+		comp.threshold = -18.0
+		comp.ratio = 4.0
+		comp.attack_us = 20.0
+		comp.release_ms = 180.0
+		comp.gain = 0.0
+		AudioServer.add_bus_effect(music_bus_idx, comp)
+		set_music_volume(_music_volume_linear)
 
 	_music_a = AudioStreamPlayer.new()
 	_music_a.name = "MusicA"
@@ -257,7 +278,8 @@ func play_music(track_id: String, crossfade_sec: float = 1.2, loop_track: bool =
 	var tw := create_tween().set_parallel(true)
 	_music_tween = tw
 	tw.tween_method(func(w: float) -> void:
-		var vol := maxf(_music_volume_linear, 0.0001)
+		var bus_exists := AudioServer.get_bus_index("Music") >= 0
+		var vol := 1.0 if bus_exists else maxf(_music_volume_linear * MUSIC_MASTER_SCALE, 0.0001)
 		old_player.volume_db = linear_to_db(maxf(sqrt(1.0 - w) * vol, 0.0001))
 		new_player.volume_db = linear_to_db(maxf(sqrt(w) * vol, 0.0001))
 	, 0.0, 1.0, crossfade_sec)
@@ -377,10 +399,14 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 	player.volume_db = linear_to_db(maxf(_sfx_volume_linear * scale, 0.0001))
 	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
 	player.play()
-	if max_duration > 0.0:
+	var eff_max_dur := max_duration
+	if SFX_MAX_DURATION.has(sfx_id):
+		var cap := float(SFX_MAX_DURATION[sfx_id])
+		eff_max_dur = cap if eff_max_dur <= 0.0 else minf(eff_max_dur, cap)
+	if eff_max_dur > 0.0:
 		var token := Time.get_ticks_msec()
 		player.set_meta("clip_token", token)
-		var t := get_tree().create_timer(max_duration)
+		var t := get_tree().create_timer(eff_max_dur)
 		t.timeout.connect(func() -> void:
 			if is_instance_valid(player) and int(player.get_meta("clip_token", 0)) == token:
 				player.stop()
@@ -389,11 +415,12 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 
 func set_music_volume(linear_0_to_1: float) -> void:
 	_music_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)
+	var scaled := maxf(_music_volume_linear * MUSIC_MASTER_SCALE, 0.0001)
 	var idx := AudioServer.get_bus_index("Music")
 	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(_music_volume_linear, 0.0001)))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(scaled))
 	elif _music_a and _music_a.playing:
-		_music_a.volume_db = linear_to_db(maxf(_music_volume_linear, 0.0001))
+		_music_a.volume_db = linear_to_db(scaled)
 
 func set_sfx_volume(linear_0_to_1: float) -> void:
 	_sfx_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)

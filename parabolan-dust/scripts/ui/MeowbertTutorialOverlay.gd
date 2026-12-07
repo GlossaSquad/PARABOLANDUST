@@ -86,8 +86,8 @@ func _build_ui() -> void:
 	_speech_panel.anchor_bottom = 0.0
 	_speech_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pill := StyleBoxFlat.new()
-	pill.bg_color = Color(0.03, 0.04, 0.06, 0.72)
-	pill.set_corner_radius_all(6)
+	pill.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	pill.set_corner_radius_all(0)
 	pill.content_margin_left = 10.0
 	pill.content_margin_right = 10.0
 	pill.content_margin_top = 6.0
