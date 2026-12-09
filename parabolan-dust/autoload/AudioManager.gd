@@ -78,10 +78,10 @@ const SFX_CLIPS: Dictionary = {
 	"take_damage": "res://assets/audio/sfx/hurtem.ogg",
 	"heartbeat": "res://assets/audio/sfx/heartbeat(fatsrr and fstr).ogg",
 	"verge_of_death": "res://assets/audio/sfx/onvergeofdeath.ogg",
-	"defend_block": "",                                         # PLACEHOLDER: shield / defend
-	"enemy_death": "",                                          # PLACEHOLDER: enemy defeated
-	"player_death": "",                                         # PLACEHOLDER: loop reset / death
-	"bsod_crash": "",                                           # PLACEHOLDER: Win95 BSOD trigger
+	"defend_block": "res://assets/audio/sfx/terminteraction.ogg",
+	"enemy_death": "res://assets/audio/sfx/NICCCCCCCCESHOT.ogg",
+	"player_death": "res://assets/audio/sfx/turningoffthepc.ogg",
+	"bsod_crash": "res://assets/audio/sfx/skillisue.ogg",
 
 	# --- Items, Pickups & Shop ---
 	"item_attained": "res://assets/audio/sfx/item_attained.ogg",
@@ -91,14 +91,14 @@ const SFX_CLIPS: Dictionary = {
 	"heal_med": "res://assets/audio/sfx/heal.ogg",
 	"bomb_explode": "res://assets/audio/sfx/BOOOOM.ogg",
 	"info_attained": "res://assets/audio/sfx/thiswasagoodtalk(infoattained).ogg",
-	"shop_buy": "",                                             # PLACEHOLDER: purchase chime
+	"shop_buy": "res://assets/audio/sfx/oohhhhshiine.ogg",
 
 	# --- Rooms & Doors ---
 	"door_open": "res://assets/audio/sfx/doorssss.ogg",
 	"room_enter": "res://assets/audio/sfx/doorssss.ogg",
 	"boss_door_wake": "res://assets/audio/sfx/doorssss.ogg",    # Boss Door ambush hook
 	"footstep": "res://assets/audio/sfx/footstep.ogg",
-	"door_locked": "",                                          # PLACEHOLDER: locked door rattle
+	"door_locked": "res://assets/audio/sfx/skillisue.ogg",
 
 	# --- PC State, Terminal & Tablet UI ---
 	"pc_boot": "res://assets/audio/sfx/startup.ogg",
@@ -111,7 +111,7 @@ const SFX_CLIPS: Dictionary = {
 	"menu_select": "res://assets/audio/sfx/terminteraction.ogg",
 	"dvd_bounce": "res://assets/audio/sfx/terminteraction.ogg",
 	"tablet_flip": "res://assets/audio/sfx/tabletrotatert.ogg",
-	"tablet_zoom": "",                                          # PLACEHOLDER: Ctrl +/-
+	"tablet_zoom": "res://assets/audio/sfx/tabletwriting.ogg",
 
 	# --- Character Voices ---
 	"voice_duo_1": "res://assets/audio/sfx/duo1.ogg",

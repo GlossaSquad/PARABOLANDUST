@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="ParabolanDust"
-config/version="0.1.5-demo"
+config/version="0.1.6-demo"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://assets/logos/logo.png"

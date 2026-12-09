@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0gfiagjoys1i"
+uid="uid://4fvk87bf0jj1"
 path="res://.godot/imported/CashRegister_01_CashRegister_01_nor_gl.png-654540aaa3ea2993ae342a3445df209e.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "1d26d7b42dd77aff7f05f03561ac6a7a"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://85gvxl3dvbwd"
+uid="uid://ctve6h8xmjfbi"
 path="res://.godot/imported/medical_box_medical_box_metal-medical_box_rough.png-9a920c08c39ec881759ff5f803625127.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "3a75c1c6fbd8da168e6813e80f295c92"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -2355,7 +2355,13 @@ func _redraw() -> void:
 	if _startup_phase == StartupPhase.DVD_SCREENSAVER:
 		log_output.text = ""
 		return
-	if _startup_phase == StartupPhase.INTRO_PLAYING or _room_loading:
+	if _startup_phase == StartupPhase.INTRO_PLAYING:
+		var intro_body := "\n".join(_lines)
+		if not _intro_logo_shown:
+			intro_body += "\n\n[color=#4e6b56][font_size=12][SPACE / ENTER: skip][/font_size][/color]"
+		log_output.text = intro_body
+		return
+	if _room_loading:
 		log_output.text = "\n".join(_lines)
 		return
 	if _death_screen_active:
@@ -2401,7 +2407,13 @@ func _redraw() -> void:
 	var live_line := "[left][color=lime]%s[/color]%s[color=%s][b]%s[/b][/color][color=white]%s[/color][color=%s][b]%s[/b][/color][/left]" % [
 		prompt_str, counter_tag, input_col, left_part, cursor, input_col, right_part
 	]
-	log_output.text = "\n".join(_lines) + "\n" + live_line
+	var starter_hint := ""
+	if _tut_phase == TutPhase.OFF and RunState.loop_count == 1 and RunState.current_floor == 1 and RunState.current_room_idx <= 2:
+		if current_mode == "attack":
+			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: atk | def | foc | use <item> | ; (end turn) | help[/font_size][/color][/left]"
+		else:
+			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: look | inspect | talk | inv | enter forward | help[/font_size][/color][/left]"
+	log_output.text = "\n".join(_lines) + "\n" + live_line + starter_hint
 
 
 func _set_bios_open(open_state: bool) -> void:
@@ -3028,6 +3040,9 @@ func _start_intro_sequence(is_rare: bool) -> void:
 	_intro_beats = IntroSequenceData.RARE_BEATS if is_rare else IntroSequenceData.NORMAL_BEATS
 	AudioManager.play_music(track, 0.25, false)
 	AudioManager.set_music_pitch_scale(1.0)
+	var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
+	if stage3d != null and stage3d.has_method("preload_common_props_async"):
+		stage3d.preload_common_props_async(12)
 	_redraw()
 	_tick_intro(0.0)
 

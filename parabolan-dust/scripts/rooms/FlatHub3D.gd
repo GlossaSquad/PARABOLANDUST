@@ -38,6 +38,7 @@ var _kitchen_spot: SpotLight3D = null
 var _tv_glow: OmniLight3D = null
 var _charger_glow: OmniLight3D = null
 var _prev_vis: Dictionary = {}
+static var _flat_scene_cache: Dictionary = {}
 
 const ROOM_W := 7.6
 const ROOM_D := 6.6
@@ -564,7 +565,11 @@ func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target
 	_last_spawned_node = null
 	if not ResourceLoader.exists(res_path):
 		return false
-	var packed := load(res_path) as PackedScene
+	var packed: PackedScene = _flat_scene_cache.get(res_path, null) as PackedScene
+	if packed == null:
+		packed = load(res_path) as PackedScene
+		if packed != null:
+			_flat_scene_cache[res_path] = packed
 	if packed == null:
 		return false
 	var inst := packed.instantiate() as Node3D

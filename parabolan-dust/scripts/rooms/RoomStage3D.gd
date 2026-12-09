@@ -101,8 +101,10 @@ var _last_sight_rays: Array = []
 var _last_all_slots: Array = []
 var _pending_prop_spawns: Array[Dictionary] = []
 var _prop_clear_zones: Array[Dictionary] = []
+static var _prop_scene_cache: Dictionary = {}
+static var _threaded_requests: Dictionary = {}
 const PROP_SPAWN_BUDGET_MS: int = 8
-const MAX_PROPS_PER_FRAME: int = 2
+const MAX_PROPS_PER_FRAME: int = 3
 const MAX_YAW_DEG: float = 36.0
 const BASE_PITCH_DEG: float = -8.0
 const MAX_PITCH_OFFSET: float = 5.0
@@ -358,6 +360,12 @@ func generate_slot_room(seed_val: int = -1, theme_spec: Dictionary = {}) -> Dict
 
 		for p in fill_res["placements"]:
 			if p is Dictionary:
+				var pid := str(p.get("prop_id", ""))
+				var mp := _resolve_prop_model_path(pid)
+				if mp.is_empty():
+					continue
+				p["_resolved_path"] = mp
+				_request_prop_threaded(mp)
 				_pending_prop_spawns.append(p)
 
 	if debug_draw_slots:
@@ -466,13 +474,63 @@ func _is_mouse_over_tablet() -> bool:
 		return bool(tab.is_mouse_over_tablet())
 	return false
 
+static func _resolve_prop_model_path(prop_id: String) -> String:
+	if prop_id.is_empty():
+		return ""
+	var glb := PROPS_DIR + prop_id + ".glb"
+	if ResourceLoader.exists(glb):
+		return glb
+	var gltf := PROPS_DIR + prop_id + ".gltf"
+	if ResourceLoader.exists(gltf):
+		return gltf
+	return ""
+
+static func _request_prop_threaded(model_path: String) -> void:
+	if model_path.is_empty() or _prop_scene_cache.has(model_path) or _threaded_requests.has(model_path):
+		return
+	var err := ResourceLoader.load_threaded_request(model_path, "PackedScene")
+	if err == OK:
+		_threaded_requests[model_path] = true
+
+func preload_common_props_async(max_count: int = 12) -> void:
+	var items := ItemPool.load_items()
+	var queued := 0
+	for it in items:
+		if queued >= max_count:
+			break
+		var pid := str(it.get("model", ""))
+		var mp := _resolve_prop_model_path(pid)
+		if mp.is_empty() or _prop_scene_cache.has(mp) or _threaded_requests.has(mp):
+			continue
+		_request_prop_threaded(mp)
+		queued += 1
+
+func _try_get_cached_prop_scene(model_path: String) -> PackedScene:
+	if _prop_scene_cache.has(model_path):
+		return _prop_scene_cache[model_path] as PackedScene
+	if _threaded_requests.has(model_path):
+		var st := ResourceLoader.load_threaded_get_status(model_path)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return null
+		_threaded_requests.erase(model_path)
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			var res := ResourceLoader.load_threaded_get(model_path) as PackedScene
+			if res != null:
+				_prop_scene_cache[model_path] = res
+				return res
+	var packed := load(model_path) as PackedScene
+	if packed != null:
+		_prop_scene_cache[model_path] = packed
+	return packed
+
 func _pump_pending_prop_spawns() -> void:
 	if _pending_prop_spawns.is_empty() or props_root == null:
 		return
 	var start_ms := Time.get_ticks_msec()
 	var spawned := 0
-	while not _pending_prop_spawns.is_empty() and spawned < MAX_PROPS_PER_FRAME:
-		var p: Dictionary = _pending_prop_spawns.pop_front()
+	var idx := 0
+	while idx < _pending_prop_spawns.size() and spawned < MAX_PROPS_PER_FRAME:
+		var p: Dictionary = _pending_prop_spawns[idx]
 		var px := float(p.get("x", 0.0))
 		var pz := float(p.get("z", 0.0))
 		var blocked := false
@@ -482,16 +540,23 @@ func _pump_pending_prop_spawns() -> void:
 				blocked = true
 				break
 		if blocked:
+			_pending_prop_spawns.remove_at(idx)
 			continue
 		var prop_id := str(p.get("prop_id", ""))
-		var model_path := PROPS_DIR + prop_id + ".glb"
-		if not ResourceLoader.exists(model_path):
-			model_path = PROPS_DIR + prop_id + ".gltf"
-		if not ResourceLoader.exists(model_path):
+		var model_path := str(p.get("_resolved_path", ""))
+		if model_path.is_empty():
+			model_path = _resolve_prop_model_path(prop_id)
+		if model_path.is_empty():
+			_pending_prop_spawns.remove_at(idx)
 			continue
-		var packed := load(model_path) as PackedScene
+		var packed := _try_get_cached_prop_scene(model_path)
 		if packed == null:
+			if _threaded_requests.has(model_path):
+				idx += 1
+				continue
+			_pending_prop_spawns.remove_at(idx)
 			continue
+		_pending_prop_spawns.remove_at(idx)
 		var inst := packed.instantiate() as Node3D
 		if inst == null:
 			continue

@@ -6,7 +6,7 @@
 /_/    \__,_/_/   \__,_/_.___/\____/_/\__,_/_/ /_/_____/\__,_/____/\__/
 ```
 
-**ParabolanDust** (`v0.1.4-demo`) is a 3D terminal-driven psychological roguelike built in **Godot 4.7** by **GlossaSquad**. Navigate shifting rooms through a handheld 3D tablet, type plain-word or shell-style commands, survive meta-bosses (Win95 BSOD desktop, Door chase, Pencil-on-Paper handwriting, FNF rhythm encounter), and loop back through the Small Flat.
+**ParabolanDust** (`v0.1.6-demo`) is a 3D terminal-driven psychological roguelike built in **Godot 4.7** by **GlossaSquad**. Navigate shifting rooms through a handheld 3D tablet, type plain-word or shell-style commands, survive meta-bosses (Win95 BSOD desktop, Door chase, Pencil-on-Paper handwriting, FNF rhythm encounter), and loop back through the Small Flat.
 
 > **ALL FILES ARE SAFE.** Pre-built Windows and Linux binaries are available in **GitHub Releases**, or pull the repository and run the demo directly.
 
@@ -69,7 +69,7 @@
 
 ## Production & Collaboration
 
-Currently in active development (`v0.1.4-demo`). Core gameplay loop, intro, room generation, 3D doors, flat hub, and boss encounters are playable; visual polish and expanded content are ongoing.
+Currently in active development (`v0.1.6-demo`). Core gameplay loop, intro, room generation, 3D doors, flat hub, and boss encounters are playable; visual polish and expanded content are ongoing.
 
 If you like the idea and hate slop, you are welcome to reach out to collaborate (no AI art is used; AI assists with coding). Anyone is welcome — please keep it constructive.
 
