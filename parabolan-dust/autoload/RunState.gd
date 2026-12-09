@@ -68,6 +68,7 @@ var last_combat_verb: String = ""
 var char_limit_override: int = 0
 var active_used_in_room: Dictionary = {}
 var fs_edits_in_room: int = 0
+var inspect_bonus_used_in_room: bool = false
 var boss_wire_order: Array[String] = []
 var boss_banned_char: String = ""
 var combat_enemies: Array[Dictionary] = []
@@ -80,6 +81,14 @@ var active_door_boss: Dictionary = {}
 var story_clues: Dictionary = {} # clue_id -> true
 var phone_answers: Dictionary = {} # question_id -> answer_key
 var read_dialogue_ids: Array[String] = []
+var ed_reunited: bool = false
+var ed_merge_ruined: bool = false
+var emma_rejections: int = 0
+var emma_calls_declined: int = 0
+var emma_boss_losses: int = 0
+
+func should_trigger_emma_final_boss() -> bool:
+	return emma_rejections >= 2 or (emma_rejections >= 1 and emma_calls_declined >= 1) or ed_reunited
 
 # Free-time zone inspection & persistent cross-floor NPC state
 var inspected_rooms: Dictionary = {} # "F1-R0" -> Array[String] of inspected targets
@@ -448,6 +457,9 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	combat_enemies.clear()
 	player_parry_active = false
 	fs_edits_in_room = 0
+	inspect_bonus_used_in_room = false
+	if not ed_reunited:
+		ed_merge_ruined = false
 	active_door_minigame.clear()
 	active_door_boss.clear()
 	discovered_commands.clear()
@@ -545,6 +557,11 @@ func save_profile() -> bool:
 		"fast_tablet_mode": fast_tablet_mode,
 		"tutorial_completed": tutorial_completed,
 		"tutorial_machine_id": tutorial_machine_id,
+		"ed_reunited": ed_reunited,
+		"ed_merge_ruined": ed_merge_ruined,
+		"emma_rejections": emma_rejections,
+		"emma_calls_declined": emma_calls_declined,
+		"emma_boss_losses": emma_boss_losses,
 		"completed_rooms": _serialize_completed_rooms(),
 	}
 	var f := FileAccess.open(_get_save_path(), FileAccess.WRITE)
@@ -597,6 +614,11 @@ func load_profile() -> bool:
 			discovered_commands.append(sdc)
 	_apply_tablet_back_dict(d)
 	fast_tablet_mode = bool(d.get("fast_tablet_mode", false))
+	ed_reunited = bool(d.get("ed_reunited", false))
+	ed_merge_ruined = bool(d.get("ed_merge_ruined", false))
+	emma_rejections = int(d.get("emma_rejections", 0))
+	emma_calls_declined = int(d.get("emma_calls_declined", 0))
+	emma_boss_losses = int(d.get("emma_boss_losses", 0))
 	tutorial_completed = bool(d.get("tutorial_completed", false))
 	tutorial_machine_id = str(d.get("tutorial_machine_id", tutorial_machine_id)).strip_edges()
 	if tutorial_completed and tutorial_machine_id.is_empty():
@@ -1035,6 +1057,7 @@ func _init_room_state(room: RoomData) -> void:
 	turn_double_cost_verbs.clear()
 	active_used_in_room.clear()
 	fs_edits_in_room = 0
+	inspect_bonus_used_in_room = false
 	active_door_minigame.clear()
 	boss_wire_order.clear()
 	boss_banned_char = ""

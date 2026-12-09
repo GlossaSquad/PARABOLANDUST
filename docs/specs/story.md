@@ -1,17 +1,33 @@
 # Story & World Specification (`story.md`)
 
-> **Status:** Active spec.
+> **Status:** Locked canon (Rounds 1–3 finalized 2026-12-09).
 
-## Locked Premise
-- **Setting:** **Nowhereland**, an unreal, dark, humorous world trapped in an **Ouroboros loop**.
-- **Logs:** All world text, character speech, and enemy intents are presented as **Logs**.
-- **Demo Arc (Lost Pair + Motherly Figure):**
-  - Full story array: **10 scenes per character + 5 collaborative scenes** where characters appear together, indexed by `scene_count` and filtered by the **5-state attitude** (which can skip scenes).
-  - Talking offers branching tradeoffs (**item vs. info vs. story line**).
-  - Repeated loops advance their story milestones until the Motherly Figure finale unlocks.
-  - Loop endings (death, boss victory, secret entrance) include Hero + Purveyor commentary and world changes.
+## Core Premise (Two Layers)
+- **Surface Myth vs. Real Truth:** Keep the Normal Intro **as-is** (deliberate unreliable-narrator misdirection). In truth, **he actually did nothing awful**—he came to Nowhere looking for **Parabolan Dust** not so others would forget him, but so **he could forget everything himself**.
+- **Hidden Meta-Frame:** You are a **tester playing this game**, hiding at your PC in a dim late-night apartment (`FlatHub3D`) because you don't want to talk to your parents or go outside.
+- **Presentation:** All world text, character speech, and enemy intents appear as terminal **Logs** on the handheld 3D tablet.
 
-## Open Questions
-- Opening Intro script (before Floor 1 Spawn).
-- Exact 3 milestones connecting Lost Pair A, Lost Pair B, and Motherly Figure.
-- Demo Cliffhanger ending text.
+## Locked Family Allegory & Cast
+- **Nyanbert / Meowbert (= You — Subtle, Never Explicitly Revealed):** Always with you (tutorial + shop). Never admits who he is; players piece it together subtly as he mirrors you and quietly nudges you to **go outside**.
+- **Emma (= Mom — Unkillable Demo Final Boss):** Searches for you and begs you to come home. Plays weak at first to manipulate you; if rejected at earlier meetups, **she simply leaves** until the Final Boss room.
+- **Arp + Gio → Ed (= Dad — Split Persona):**
+  - **Arp:** Soft, calm, terrified of Emma, never blames her; sent by Emma to find you while secretly searching for Gio.
+  - **Gio:** Fast-thinking, restless, always in Nowhere, blames himself for not standing up to Emma, sometimes pities Arp.
+  - **Ed:** Unified father formed when Arp and Gio reunite and remember everything.
+
+## Locked Demo Milestones & Exact In-Game Beats
+1. **Flat Phone Calls (`FlatHub3D`):**
+   - The flat phone rings with calls from **anyone** (**Mom**, **Dad**, or a **Friend**) using everyday generic phrases and a simple reply/decline choice—keeping the flat grounded and ambiguous rather than telegraphing the twist early.
+   - Turning down/ignoring Emma's calls counts toward her Final Boss breakdown.
+2. **The Arp + Gio → Ed Silence Puzzle:**
+   - When Arp and Gio meet in a shared room, dialogue choices appear to tempt you to interrupt.
+   - **If you type/choose anything**, you ruin the transformation and they both leave.
+   - **Stay silent (do not type for ~10–12 seconds)** while they talk → they find the right place, merge into **Ed**, and remember everything.
+3. **Emma's Final Boss Sequence:**
+   - Earlier meetups: rejecting her makes her **just leave** until the Final Boss room.
+   - Final Boss room: **you hear Emma**, **`combat_urgent` (`WHAT ARE YOUWAINTINFOOOOR.ogg`)** kicks in, she confronts you in dialog about **never noticing her / ignoring her**, and the **unwinnable fight** starts.
+   - You try to fight and **lose a few times** while she notices you failing (she is too strong to kill).
+4. **Demo Ending — Rage-Quit PC → Shaking Front Door:**
+   - You **rage-quit the game** and **stand up from your PC** (animated stand-up into `FlatHub3D`).
+   - In the quiet flat, you **hear heavy stomps and knocks** and **turn toward the front door**—the **3D front door visibly shakes** with each knock.
+   - **END OF DEMO.**

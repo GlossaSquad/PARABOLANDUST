@@ -16,9 +16,9 @@ const TEX_OPEN := "res://assets/pngs/nyanbert/open.png"
 const TEX_PAW := "res://assets/pngs/nyanbert/paw.png"
 
 const INTRO_LINES: Array[String] = [
-	"Oh! Look who finally woke up on the floor...",
-	"Name's Meowbert. Everything down here runs on this tablet.",
-	"Here — catch! Let's get you ready before the halls eat you."
+	"Hey. You've been out cold on the linoleum for a while.",
+	"I'm Meowbert. Down here, if you can't type it on this slab, it doesn't happen.",
+	"Catch. Let's make sure you can actually use the thing before you walk out that door."
 ]
 
 var _stage: int = Stage.INACTIVE

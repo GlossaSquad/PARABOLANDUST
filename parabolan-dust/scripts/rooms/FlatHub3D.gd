@@ -38,7 +38,22 @@ var _kitchen_spot: SpotLight3D = null
 var _tv_glow: OmniLight3D = null
 var _charger_glow: OmniLight3D = null
 var _prev_vis: Dictionary = {}
+var _standing_up: bool = false
+var _standup_tween: Tween = null
+var _front_door_node: Node3D = null
+var _front_door_base_pos: Vector3 = Vector3.ZERO
+var _call_active: bool = false
+var _current_caller: Dictionary = {}
+var _ending_active: bool = false
+var _ending_overlay: ColorRect = null
 static var _flat_scene_cache: Dictionary = {}
+static var _flat_tex_cache: Dictionary = {}
+
+const FLAT_CALLERS: Array[Dictionary] = [
+	{"id": "mom", "name": "Mom", "ring": "Incoming call: Mom  ([1] Answer  |  [2] Decline)", "answer": "Mom: 'Hey, are you awake? You haven't picked up all week. Just checking in.'", "decline": "Call declined. (Mom)"},
+	{"id": "dad", "name": "Dad", "ring": "Incoming call: Dad  ([1] Answer  |  [2] Decline)", "answer": "Dad: 'Hey kid. Nothing urgent, just wanted to hear your voice. Get some sleep.'", "decline": "Call declined. (Dad)"},
+	{"id": "friend", "name": "Friend", "ring": "Incoming call: Sam  ([1] Answer  |  [2] Decline)", "answer": "Sam: 'Yo, you still alive? We're grabbing coffee later if you actually leave the house.'", "decline": "Call declined. (Sam)"},
+]
 
 const ROOM_W := 7.6
 const ROOM_D := 6.6
@@ -183,16 +198,21 @@ func _build_flat_scene() -> void:
 func _load_tex_safe(res_path: String) -> Texture2D:
 	if res_path.is_empty():
 		return null
+	if _flat_tex_cache.has(res_path):
+		return _flat_tex_cache[res_path]
 	if ResourceLoader.exists(res_path):
 		var t := load(res_path) as Texture2D
 		if t != null:
+			_flat_tex_cache[res_path] = t
 			return t
 	var abs_p := ProjectSettings.globalize_path(res_path)
 	if FileAccess.file_exists(abs_p):
 		var img := Image.load_from_file(abs_p)
 		if img != null:
 			img.generate_mipmaps()
-			return ImageTexture.create_from_image(img)
+			var itex := ImageTexture.create_from_image(img)
+			_flat_tex_cache[res_path] = itex
+			return itex
 	return null
 
 func _make_pbr_mat(diff_path: String, rough_path: String, tint: Color, uv_scale: Vector3, rough_val: float = 0.86, metallic: float = 0.0) -> StandardMaterial3D:
@@ -254,7 +274,11 @@ func _build_architecture() -> void:
 	_add_xz_collider(Vector3(-1.42, 0.0, -2.08), Vector2(0.22, 2.42))
 
 	# Front Door assembly on North wall (uses downloaded flat/apartment_door.glb if present, else detailed paneled door)
-	if not _spawn_fitted_prop(FLAT_MODELS + "apartment_door.glb", Vector3(0.0, 0.0, -hd + 0.06), Vector3(0, 0, 0), 2.22, 1.3):
+	if _spawn_fitted_prop(FLAT_MODELS + "apartment_door.glb", Vector3(0.0, 0.0, -hd + 0.06), Vector3(0, 0, 0), 2.22, 1.3):
+		_front_door_node = _last_spawned_node
+		if _front_door_node != null:
+			_front_door_base_pos = _front_door_node.position
+	else:
 		_build_detailed_front_door(Vector3(0.0, 0.0, -hd + 0.04))
 
 	# Recessed Night Window on North-East wall with wooden mullions + foggy outside void
@@ -270,7 +294,9 @@ func _build_detailed_front_door(pos: Vector3) -> void:
 	_add_visual_box(pos + Vector3(0.56, 1.12, 0.02), Vector3(0.10, 2.24, 0.10), frame_col, 0.72)
 	_add_visual_box(pos + Vector3(0.0, 2.21, 0.02), Vector3(1.22, 0.10, 0.10), frame_col, 0.72)
 	# Door slab + upper/lower recessed trim panels
-	_add_visual_box(pos + Vector3(0.0, 1.09, 0.02), Vector3(1.02, 2.16, 0.06), door_col, 0.68)
+	var door_slab := _add_visual_box(pos + Vector3(0.0, 1.09, 0.02), Vector3(1.02, 2.16, 0.06), door_col, 0.68)
+	_front_door_node = door_slab
+	_front_door_base_pos = door_slab.position
 	_add_visual_box(pos + Vector3(0.0, 1.56, 0.055), Vector3(0.68, 0.74, 0.02), panel_col, 0.74)
 	_add_visual_box(pos + Vector3(0.0, 0.62, 0.055), Vector3(0.68, 0.70, 0.02), panel_col, 0.74)
 	# Brass knob, deadbolt, peephole, metal threshold & worn doormat
@@ -595,7 +621,7 @@ func _spawn_fitted_prop(res_path: String, pos: Vector3, rot_deg: Vector3, target
 		_last_prop_world_aabb = AABB()
 	return true
 
-func _add_mat_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
+func _add_mat_box(pos: Vector3, sz: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
@@ -603,13 +629,14 @@ func _add_mat_box(pos: Vector3, sz: Vector3, mat: Material) -> void:
 	mi.material_override = mat
 	mi.position = pos
 	_world_root.add_child(mi)
+	return mi
 
-func _add_visual_box(pos: Vector3, sz: Vector3, col: Color, rough: float = 0.85, metallic: float = 0.0) -> void:
+func _add_visual_box(pos: Vector3, sz: Vector3, col: Color, rough: float = 0.85, metallic: float = 0.0) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.roughness = rough
 	mat.metallic = metallic
-	_add_mat_box(pos, sz, mat)
+	return _add_mat_box(pos, sz, mat)
 
 func _add_emissive_box(pos: Vector3, sz: Vector3, col: Color, emit_col: Color, energy: float) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
@@ -721,15 +748,148 @@ func enter_flat() -> void:
 		if outcome == "final_boss_victory":
 			_msg_lbl.text = "DEMO COMPLETE (Loop #%d). Click the laptop to dive back in." % loop_n
 		else:
-			_msg_lbl.text = "You wake up in your flat in front of your laptop. Click the laptop to return to the game."
+			_msg_lbl.text = "You push back from your PC. Click the laptop to go back in."
+	_ending_active = false
+	if _ending_overlay != null and is_instance_valid(_ending_overlay):
+		_ending_overlay.visible = false
+	_start_flat_phone_call()
+	_play_stand_up_from_pc()
 	var am := _get_am()
 	if am and am.has_method("play_music"):
 		am.play_music("flat_ambient", 0.5, true)
+
+func _start_flat_phone_call() -> void:
+	_call_active = true
+	var rs := _get_rs()
+	var idx := (int(rs.loop_count) if rs != null else 0) % FLAT_CALLERS.size()
+	_current_caller = FLAT_CALLERS[idx]
+	if _msg_lbl != null:
+		_msg_lbl.text = str(_current_caller.get("ring", "Phone is ringing..."))
+
+func _resolve_flat_phone_call(answered: bool) -> void:
+	if not _call_active:
+		return
+	_call_active = false
+	var cid := str(_current_caller.get("id", ""))
+	var rs := _get_rs()
+	if not answered and cid == "mom" and rs != null:
+		rs.emma_calls_declined = int(rs.get("emma_calls_declined")) + 1
+		if rs.has_method("save_profile"):
+			rs.save_profile()
+	if _msg_lbl != null:
+		_msg_lbl.text = str(_current_caller.get("answer" if answered else "decline", ""))
+	var am := _get_am()
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("key_enter" if answered else "bad_command", 0.04)
+
+func _shake_front_door() -> void:
+	if _front_door_node == null or not is_instance_valid(_front_door_node):
+		return
+	var base := _front_door_base_pos
+	var tw := create_tween()
+	tw.tween_property(_front_door_node, "position", base + Vector3(0.0, 0.0, 0.06), 0.05)
+	tw.tween_property(_front_door_node, "position", base + Vector3(0.0, 0.0, -0.02), 0.06)
+	tw.tween_property(_front_door_node, "position", base + Vector3(0.0, 0.0, 0.03), 0.05)
+	tw.tween_property(_front_door_node, "position", base, 0.07)
+
+func enter_flat_demo_ending() -> void:
+	enter_flat()
+	_call_active = false
+	_ending_active = true
+	var am := _get_am()
+	if am and am.has_method("stop_music"):
+		am.stop_music()
+	if _msg_lbl != null:
+		_msg_lbl.text = "You slam the laptop shut and push away from the desk."
+	var tw := create_tween()
+	tw.tween_interval(1.45)
+	# Heavy approaching stomps outside the apartment door
+	for _i in range(3):
+		tw.tween_callback(func() -> void:
+			var a := _get_am()
+			if a and a.has_method("play_sfx"):
+				a.play_sfx("footstep", 0.02, 0.0, 1.35)
+		)
+		tw.tween_interval(0.52)
+	# Turn camera directly toward the North front door
+	tw.tween_callback(func() -> void:
+		_standing_up = true
+		if _msg_lbl != null:
+			_msg_lbl.text = "..."
+	)
+	if _cam != null:
+		var door_target := Vector3(0.0, 1.25, -ROOM_D * 0.5 + 0.06)
+		if _front_door_node != null and is_instance_valid(_front_door_node):
+			door_target = Vector3(_front_door_node.position.x, 1.25, _front_door_node.position.z)
+		var cam_world := (_player.position if _player != null else Vector3.ZERO) + Vector3(0.0, EYE_HEIGHT, 0.0)
+		var to_door := (door_target - cam_world).normalized()
+		var target_yaw := rad_to_deg(atan2(-to_door.x, -to_door.z))
+		var target_pitch := rad_to_deg(asin(clampf(to_door.y, -0.95, 0.95)))
+		tw.tween_property(_cam, "rotation_degrees", Vector3(target_pitch, target_yaw, 0.0), 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# Three loud knocks with visible 3D front-door shake
+	for _k in range(3):
+		tw.tween_callback(func() -> void:
+			_shake_front_door()
+			var a := _get_am()
+			if a and a.has_method("play_sfx"):
+				a.play_sfx("door_open", 0.02, 0.22, 1.5)
+		)
+		tw.tween_interval(0.42)
+	tw.tween_interval(0.55)
+	tw.tween_callback(_show_demo_end_card)
+
+func _show_demo_end_card() -> void:
+	if _ending_overlay == null or not is_instance_valid(_ending_overlay):
+		_ending_overlay = ColorRect.new()
+		_ending_overlay.name = "DemoEndOverlay"
+		_ending_overlay.color = Color(0.0, 0.0, 0.0, 1.0)
+		_apply_full_rect(_ending_overlay)
+		var lbl := Label.new()
+		lbl.text = "PARABOLAN DUST\n\nEND OF DEMO\n\n[Press ENTER or ESC to return]"
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_apply_full_rect(lbl)
+		var font := load("res://assets/fonts/consolab.ttf") as Font
+		if font != null:
+			lbl.add_theme_font_override("font", font)
+		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.add_theme_color_override("font_color", Color(0.75, 0.95, 0.80))
+		_ending_overlay.add_child(lbl)
+		add_child(_ending_overlay)
+	_ending_overlay.visible = true
+	_ending_overlay.move_to_front()
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _play_stand_up_from_pc() -> void:
+	if _cam == null:
+		return
+	if _standup_tween != null and _standup_tween.is_valid():
+		_standup_tween.kill()
+	_standing_up = true
+	_cam.position = Vector3(0.0, 1.06, 1.06)
+	_cam.rotation_degrees = Vector3(-14.0, 180.0, -2.5)
+	var tw := create_tween()
+	_standup_tween = tw
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_cam, "position", Vector3(0.08, 1.36, 0.56), 0.42)
+	tw.parallel().tween_property(_cam, "rotation_degrees", Vector3(-10.0, 145.0, 2.2), 0.42)
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(_cam, "position", Vector3(0.0, EYE_HEIGHT, 0.0), 0.88)
+	tw.parallel().tween_property(_cam, "rotation_degrees", Vector3(_pitch, _yaw, 0.0), 0.88)
+	tw.tween_callback(func() -> void:
+		_standing_up = false
+		if _cam != null:
+			_cam.position = Vector3(0.0, EYE_HEIGHT, 0.0)
+			_cam.rotation_degrees = Vector3(_pitch, _yaw, 0.0)
+	)
 
 func exit_flat() -> void:
 	if not _active:
 		return
 	_active = false
+	_standing_up = false
+	if _standup_tween != null and _standup_tween.is_valid():
+		_standup_tween.kill()
 	visible = false
 	if _vp != null:
 		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -907,6 +1067,25 @@ func step_movement(move_input: Vector2, delta: float) -> bool:
 func _input(event: InputEvent) -> void:
 	if not _active:
 		return
+	if _ending_active:
+		if event is InputEventKey and event.pressed and not event.echo:
+			var ek := event as InputEventKey
+			if _ending_overlay != null and _ending_overlay.visible and ek.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_SPACE]:
+				_ending_active = false
+				_ending_overlay.visible = false
+				exit_flat()
+		get_viewport().set_input_as_handled()
+		return
+	if _call_active and event is InputEventKey and event.pressed and not event.echo:
+		var ck := event as InputEventKey
+		if ck.keycode == KEY_1:
+			_resolve_flat_phone_call(true)
+			get_viewport().set_input_as_handled()
+			return
+		elif ck.keycode == KEY_2:
+			_resolve_flat_phone_call(false)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -941,6 +1120,9 @@ func _process(delta: float) -> void:
 		_kitchen_spot.light_energy = 2.4 * dip * (0.97 + 0.03 * sin(_flicker_t * 28.0))
 	if _tv_glow != null:
 		_tv_glow.light_energy = 0.42 + 0.07 * sin(_flicker_t * 11.5)
+
+	if _standing_up:
+		return
 
 	var move_in := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):

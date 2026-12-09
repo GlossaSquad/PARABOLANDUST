@@ -202,6 +202,9 @@ func is_mouse_over_tablet() -> bool:
 	return absf(hit.x) <= 0.88 and absf(hit.y) <= 0.50
 
 func _process(delta: float) -> void:
+	var svp := get_viewport() as SubViewport
+	if svp != null and svp.render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		return
 	_time += delta
 	if not tablet_pivot:
 		return
@@ -350,16 +353,26 @@ func _notification(what: int) -> void:
 		_alt_down = false
 		_alt_chord_used = false
 
+var _cached_tablet_cont: Control = null
+var _cached_terminal_ui: Node = null
+
+func _get_terminal_ui() -> Node:
+	if _cached_terminal_ui == null or not is_instance_valid(_cached_terminal_ui):
+		_cached_terminal_ui = terminal_viewport.get_node_or_null("TerminalUI") if terminal_viewport else null
+	return _cached_terminal_ui
+
 func _is_tablet_shown() -> bool:
-	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
-	return cont != null and cont.visible
+	if _cached_tablet_cont == null or not is_instance_valid(_cached_tablet_cont):
+		if is_inside_tree():
+			_cached_tablet_cont = get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	return _cached_tablet_cont != null and _cached_tablet_cont.visible
 
 func _is_startup_active() -> bool:
-	var term := terminal_viewport.get_node_or_null("TerminalUI") if terminal_viewport else null
+	var term := _get_terminal_ui()
 	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
 
 func _is_bsod_active() -> bool:
-	var term := terminal_viewport.get_node_or_null("TerminalUI") if terminal_viewport else null
+	var term := _get_terminal_ui()
 	if term == null:
 		return false
 	var bsod := term.get("_bsod_desktop_app") as Control

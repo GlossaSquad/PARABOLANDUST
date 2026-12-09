@@ -468,10 +468,14 @@ func play_wakeup_from_floor(duration: float = 2.2) -> void:
 		camera_locked = false
 	)
 
+var _cached_tablet3d: Node = null
+
 func _is_mouse_over_tablet() -> bool:
-	var tab := get_tree().root.find_child("Tablet3D", true, false)
-	if tab != null and tab.has_method("is_mouse_over_tablet"):
-		return bool(tab.is_mouse_over_tablet())
+	if _cached_tablet3d == null or not is_instance_valid(_cached_tablet3d):
+		if is_inside_tree():
+			_cached_tablet3d = get_tree().root.find_child("Tablet3D", true, false)
+	if _cached_tablet3d != null and _cached_tablet3d.has_method("is_mouse_over_tablet"):
+		return bool(_cached_tablet3d.is_mouse_over_tablet())
 	return false
 
 static func _resolve_prop_model_path(prop_id: String) -> String:
@@ -576,6 +580,9 @@ func _pump_pending_prop_spawns() -> void:
 
 func _process(delta: float) -> void:
 	if not visible or cam == null:
+		return
+	var svp := get_viewport() as SubViewport
+	if svp != null and svp.render_target_update_mode == SubViewport.UPDATE_DISABLED:
 		return
 	_pump_pending_prop_spawns()
 	if not camera_locked and not _is_mouse_over_tablet():

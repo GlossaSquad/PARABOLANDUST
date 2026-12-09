@@ -76,9 +76,9 @@ static func format_intro(state: Dictionary) -> Array[String]:
 		]
 	return [
 		"[color=aqua]== LOCKED DOOR: DEPRESSED DOOR ==[/color]",
-		"[color=aqua]Door:[/color] '...why even open? People only walk through me and leave...'",
+		"[color=aqua]Door:[/color] 'Why bother opening? People just walk through me and leave.'",
 		_format_hope_bar(int(state.get("hope", 12)), int(state.get("target", HOPE_TARGET)), int(state.get("turns_left", 4))),
-		"[color=gray]Comfort the door with hopeful words to reach %d/%d Hope before turns run out — if you fail, the door deletes itself.[/color]" % [int(state.get("target", HOPE_TARGET)), int(state.get("target", HOPE_TARGET))]
+		"[color=gray]Say something kind to reach %d/%d Hope before turns run out, or it deletes itself.[/color]" % [int(state.get("target", HOPE_TARGET)), int(state.get("target", HOPE_TARGET))]
 	]
 
 static func process_input(run_state: Node, state: Dictionary, raw_input: String) -> Dictionary:
@@ -126,7 +126,7 @@ static func _process_simon(run_state: Node, state: Dictionary, raw: String) -> D
 	var lines: Array[String] = ["[color=red][BUZZ] Wrong sequence! The lock shocks you for -5 HP.[/color]"]
 	if run_state != null:
 		run_state.hp = maxi(1, int(run_state.hp) - 5)
-		lines.append("[color=yellow]HP: %d/%d — Try again:[/color]" % [int(run_state.hp), int(run_state.max_hp)])
+		lines.append("[color=yellow]HP: %d/%d. Try again:[/color]" % [int(run_state.hp), int(run_state.max_hp)])
 	var colored: Array[String] = []
 	for tok in expected:
 		var t := str(tok)
@@ -184,15 +184,15 @@ static func _process_depressed(run_state: Node, state: Dictionary, raw: String) 
 		state["unlocked"] = true
 		if run_state != null:
 			run_state.add_pickup("coins", 5)
-		lines.append("[color=lime]Door smiles warmly: 'I feel ready to open again. Thank you!' (+5 coins) [UNLOCKED!][/color]")
+		lines.append("[color=lime]Door creaks open: 'Okay. Maybe I can stay on the hinges a little longer.' (+5 coins) [UNLOCKED][/color]")
 		return {"ok": true, "unlocked": true, "deleted": false, "cancelled": false, "lines": lines}
 
 	if hope <= 0 or turns_left <= 0:
 		state["deleted"] = true
 		state["unlocked"] = true
-		lines.append("[color=red]Door whispers: '...nobody needs a door anyway.'[/color]")
-		lines.append("[color=orange][SYSTEM] rm -f /room/exit_door — The door deleted itself from existence. Only an empty frame remains.[/color]")
-		lines.append("[color=lime][EXIT OPEN] You can walk straight through the empty frame (no softlock).[/color]")
+		lines.append("[color=red]Door mutters: 'Nobody needs a door anyway.'[/color]")
+		lines.append("[color=orange][SYSTEM] rm -f /room/exit_door (only an empty frame remains).[/color]")
+		lines.append("[color=lime][EXIT OPEN] You can walk right through the empty frame.[/color]")
 		return {"ok": false, "unlocked": true, "deleted": true, "cancelled": false, "lines": lines}
 
 	return {"ok": delta > 0, "unlocked": false, "deleted": false, "cancelled": false, "lines": lines}

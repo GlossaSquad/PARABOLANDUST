@@ -16,7 +16,7 @@ const RoomStage3DScript = preload("res://scripts/rooms/RoomStage3D.gd")
 const RoomBillboard2DScript = preload("res://scripts/rooms/RoomBillboard2D.gd")
 const VhsPauseOverlayScript = preload("res://scripts/ui/VhsPauseOverlay.gd")
 
-## Headless Consistency Check Suite (CHK-CODE-01..23) for Parabolan Dust.
+## Headless Consistency Check Suite (CHK-CODE-01..25) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
 
 var failures: Array[String] = []
@@ -394,12 +394,98 @@ func _process(_delta: float) -> bool:
 			rs3.tutorial_completed = prev_done
 			rs3.tutorial_machine_id = prev_mid
 
+		# CHK-CODE-24: Story canon beats (Ed silence merge, Emma final boss trigger, silent unknown cmds, numbered inspect)
+		var em_cmd := CommandParser.parse_command("@edmerge", 30, ";")
+		if not em_cmd["ok"] or em_cmd["type"] != "free" or em_cmd["verb"] != "@edmerge":
+			failures.append("CHK-CODE-24 failed: '@edmerge' must parse as free command")
+		if rs3 != null:
+			rs3.reset_run(true)
+			var bad_world := GameplayLoop.execute_action(rs3, CommandParser.parse_command("nonexistentxyz", 30, ";"))
+			if not bool(bad_world.get("silent", false)) or not bad_world.get("lines", ["x"]).is_empty():
+				failures.append("CHK-CODE-24 failed: unknown world action must fail silently with empty lines")
+			var cur_insp: RoomData = rs3.get_current_room()
+			if cur_insp != null:
+				var insp_n := GameplayLoop._handle_inspect(rs3, cur_insp, "n")
+				if not bool(insp_n.get("ok", false)):
+					failures.append("CHK-CODE-24 failed: 'inspect n' shortcut must resolve note")
+			rs3.ed_reunited = false
+			rs3.ed_merge_ruined = false
+			rs3.emma_rejections = 0
+			rs3.emma_calls_declined = 0
+			if rs3.should_trigger_emma_final_boss():
+				failures.append("CHK-CODE-24 failed: Emma final boss must not trigger with 0 rejections/calls/reunion")
+			rs3.emma_rejections = 1
+			rs3.emma_calls_declined = 1
+			if not rs3.should_trigger_emma_final_boss():
+				failures.append("CHK-CODE-24 failed: Emma final boss must trigger with 1 rejection + 1 declined call")
+			rs3.emma_rejections = 0
+			rs3.emma_calls_declined = 0
+			rs3.ed_reunited = true
+			if not rs3.should_trigger_emma_final_boss():
+				failures.append("CHK-CODE-24 failed: Emma final boss must trigger when ed_reunited is true")
+			# Organic launch_ed_merge trigger when both meetup_arp and meetup_gio clues exist
+			rs3.ed_reunited = false
+			rs3.ed_merge_ruined = false
+			rs3.story_clues["meetup_arp"] = true
+			rs3.story_clues["meetup_gio"] = true
+			var r_prev: RoomData = rs3.get_current_room()
+			if r_prev != null and not r_prev.open_exits.is_empty():
+				r_prev.completed = true
+				var next_i: int = r_prev.open_exits[0]
+				var r_next: RoomData = rs3.floor_rooms[next_i]
+				r_next.room_type = RoomData.RoomType.ACTION_DIALOG
+				r_next.completed = false
+				r_next.character_ids = ["arp"]
+				var ent_ed := GameplayLoop._handle_enter_next(rs3, r_prev)
+				if not bool(ent_ed.get("launch_ed_merge", false)) or r_next.character_ids != ["arp", "gio"]:
+					failures.append("CHK-CODE-24 failed: entering Arp/Gio dialog with both clues must trigger launch_ed_merge")
+			# Organic launch_emma_boss trigger when entering FINAL_BOSS with condition met
+			rs3.generate_floor(3)
+			rs3.ed_reunited = true
+			var ans_r: RoomData = rs3.get_current_room()
+			if ans_r != null:
+				ans_r.completed = true
+				ans_r.event_resolved = true
+				var ent_emma := GameplayLoop._handle_enter_next(rs3, ans_r)
+				if not bool(ent_emma.get("launch_emma_boss", false)):
+					failures.append("CHK-CODE-24 failed: entering FINAL_BOSS with Emma condition met must trigger launch_emma_boss")
+
+		# CHK-CODE-25: Combat inspect +3 char tactical edge (1/room), Arp/Gio breadcrumb, and 'st -m' memory summary
+		if rs3 != null:
+			rs3.reset_run(true)
+			rs3.debug_spawn_enemy("fluffy_rabbit")
+			var fight_r: RoomData = rs3.get_current_room()
+			if fight_r != null:
+				fight_r.completed = false
+				var chars_before: int = int(rs3.turn_chars_remaining)
+				var insp1 := GameplayLoop._handle_inspect(rs3, fight_r, "n")
+				if not bool(insp1.get("ok", false)) or int(rs3.turn_chars_remaining) != chars_before + 3:
+					failures.append("CHK-CODE-25 failed: first combat inspect must grant +3 turn_chars_remaining")
+				var insp2 := GameplayLoop._handle_inspect(rs3, fight_r, "n")
+				if not bool(insp2.get("ok", false)) or int(rs3.turn_chars_remaining) != chars_before + 3:
+					failures.append("CHK-CODE-25 failed: second combat inspect in same room must not stack +3 chars")
+			rs3.reset_run(true)
+			rs3.ed_reunited = false
+			rs3.story_clues["meetup_arp"] = true
+			rs3.debug_spawn_dialog("gio")
+			var gio_r: RoomData = rs3.get_current_room()
+			if gio_r != null:
+				var gio_rep := GameplayLoop._handle_dialog_reply(rs3, gio_r, "1")
+				var joined_gio := "\n".join(gio_rep.get("lines", []))
+				if joined_gio.find("stay quiet") < 0:
+					failures.append("CHK-CODE-25 failed: Gio story reply with meetup_arp clue must include silence breadcrumb")
+			if term != null:
+				var before_lines: int = term._lines.size()
+				term._execute_free_command("st", ["-m"])
+				if term._lines.size() <= before_lines or "\n".join(term._lines.slice(before_lines)).find("MEMORY") < 0:
+					failures.append("CHK-CODE-25 failed: 'st -m' must output cross-loop MEMORY summary")
+
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..23)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..25)")
 			quit(0)
 		else:
 			for f in failures:

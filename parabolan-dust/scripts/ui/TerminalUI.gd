@@ -40,6 +40,7 @@ var _input_buf: String = ""
 var _cursor_pos: int = 0
 var _cmd_history: Array[String] = []
 var _hist_idx: int = -1
+var _starter_hint_cmds: int = 0
 var _cursor_timer: float = 0.0
 var _cursor_on: bool = true
 var _font_size: int = 18
@@ -69,6 +70,11 @@ var _dialog_menu_row: int = 0
 var _dialog_menu_header: Array[String] = []
 var _dialog_menu_options: Array[Dictionary] = []
 var _dialog_menu_is_tutorial: bool = false
+var _ed_merge_active: bool = false
+var _ed_merge_elapsed: float = 0.0
+var _ed_merge_stage: int = 0
+var _emma_boss_active: bool = false
+var _emma_boss_attempts: int = 0
 var _idle_seconds: float = 0.0
 var _owo_active: bool = false
 var _owo_blink_timer: float = 0.0
@@ -176,7 +182,8 @@ func _process(delta: float) -> void:
 	if _cursor_timer >= 0.45:
 		_cursor_timer = 0.0
 		_cursor_on = not _cursor_on
-		if not _bios_open and _startup_phase == StartupPhase.NONE:
+		var flat_open := (_flat_hub_overlay != null and is_instance_valid(_flat_hub_overlay) and _flat_hub_overlay.has_method("is_flat_active") and bool(_flat_hub_overlay.is_flat_active()))
+		if not _bios_open and _startup_phase == StartupPhase.NONE and not flat_open:
 			_redraw()
 	if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
 		_disclaimer_elapsed += delta
@@ -195,6 +202,8 @@ func _process(delta: float) -> void:
 			_sel_redraw_accum = 0.0
 			_redraw()
 	elif _startup_phase == StartupPhase.NONE and not _bios_open:
+		if _ed_merge_active:
+			_tick_ed_merge(delta)
 		_tick_idle_owo(delta)
 
 func _is_any_modal_active() -> bool:
@@ -513,6 +522,20 @@ func _submit_current() -> void:
 		_append_log("[color=gray]exit cancelled.[/color]")
 		return
 
+	if _ed_merge_active:
+		_input_buf = ""
+		_cursor_pos = 0
+		_ruin_ed_merge()
+		return
+
+	if _emma_boss_active:
+		var emma_in := raw_text.strip_edges()
+		_lines.append("[color=red]user$>[/color][b]%s[/b]" % _escape_bbcode(emma_in))
+		_input_buf = ""
+		_cursor_pos = 0
+		_handle_emma_boss_input(emma_in)
+		return
+
 	if not RunState.active_door_boss.is_empty():
 		var chase_in := raw_text.strip_edges()
 		_lines.append("[color=red]chase>[/color][b]%s[/b]" % _escape_bbcode(chase_in))
@@ -579,6 +602,8 @@ func _submit_current() -> void:
 					var out_lines: Array = enter_res.get("lines", [])
 					var launch_door_boss := bool(enter_res.get("launch_door_boss", false))
 					var launch_bsod := bool(enter_res.get("launch_bsod", false))
+					var launch_emma_boss := bool(enter_res.get("launch_emma_boss", false))
+					var launch_ed_merge := bool(enter_res.get("launch_ed_merge", false))
 					_play_room_transition_tablet(dest, func() -> void:
 						_apply_current_run_room_3d()
 						RunState.save_profile()
@@ -596,6 +621,10 @@ func _submit_current() -> void:
 							var bsod := _ensure_bsod_desktop_app()
 							if bsod != null:
 								bsod.start_boss()
+						elif launch_emma_boss:
+							_start_emma_final_boss()
+						elif launch_ed_merge:
+							_start_ed_merge_scene()
 					)
 				else:
 					for ol in enter_res.get("lines", []):
@@ -733,9 +762,22 @@ func _submit_current() -> void:
 				_append_log("[color=red][BLOCKED] Needs %d chars, only %d left. Enter %s to end turn.[/color]" % [cmd_cost, RunState.turn_chars_remaining, RunState.end_turn_keyword])
 			else:
 				var res := GameplayLoop.execute_action(RunState, parsed)
-				if res.get("bad", false):
+				if bool(res.get("silent", false)):
+					if not _lines.is_empty():
+						_lines.pop_back()
+					if res.get("bad", false) and not is_free_zone:
+						AudioManager.play_sfx("bad_command")
+						if RunState.has_passive_tag("nullify_bad_cmd_once") and not RunState.clickbait_used_in_room:
+							RunState.clickbait_used_in_room = true
+							_append_log("[color=#6e8f76][?] clickbait absorbed bad command[/color]")
+						else:
+							RunState.turn_action_used = true
+							RunState.turn_chars_remaining = 0
+							_append_log("[color=#996666][?] unknown command — turn lost (type %s)[/color]" % RunState.end_turn_keyword)
+				elif res.get("bad", false):
 					_handle_bad_command(str(res["lines"][0]) if not res["lines"].is_empty() else "Invalid action.")
 				else:
+					_starter_hint_cmds += 1
 					_maybe_announce_new_cmd(trimmed_cmd)
 					var mem_notes: Array[String] = []
 					if res.get("ok", false):
@@ -774,6 +816,8 @@ func _submit_current() -> void:
 						var out_lines: Array = res.get("lines", [])
 						var launch_door_boss := bool(res.get("launch_door_boss", false))
 						var launch_bsod := bool(res.get("launch_bsod", false))
+						var launch_emma_boss := bool(res.get("launch_emma_boss", false))
+						var launch_ed_merge := bool(res.get("launch_ed_merge", false))
 						_play_room_transition_tablet(dest, func() -> void:
 							_apply_current_run_room_3d()
 							RunState.save_profile()
@@ -791,6 +835,10 @@ func _submit_current() -> void:
 								var bsod := _ensure_bsod_desktop_app()
 								if bsod != null:
 									bsod.start_boss()
+							elif launch_emma_boss:
+								_start_emma_final_boss()
+							elif launch_ed_merge:
+								_start_ed_merge_scene()
 						)
 					else:
 						if not RunState.active_door_minigame.is_empty():
@@ -1074,13 +1122,13 @@ func _on_tutorial_tablet_handed_over() -> void:
 	_tutorial_sub_done = false
 	_lines.clear()
 	AudioManager.play_music("shop_nyanbert", 0.5, true)
-	_meow_say("Alright, look around first — type look, then inspect note.")
+	_meow_say("First, see what's in the room. Type look, then inspect n (or inspect note).")
 
 func _on_tutorial_tablet_back_changed() -> void:
 	if _tut_phase == TutPhase.BACK and RunState.has_current_tablet_back_writing():
 		_tut_phase = TutPhase.EXIT
 		_tutorial_sub_done = false
-		_meow_say("You're all set. Type enter forward whenever you're ready to head in.")
+		_meow_say("Alright, you know enough to survive. Type enter forward when you want out.")
 		_redraw()
 
 func _enter_tutorial_gear(prefix: String = "") -> void:
@@ -1095,7 +1143,7 @@ func _enter_tutorial_gear(prefix: String = "") -> void:
 	if int(RunState.pickup_counts.get("bmb", 0)) <= 0:
 		RunState.add_pickup("bmb", 1)
 	_append_log("[color=lime]+item: oil[/color] | [color=aqua]+pickup: med, bmb[/color]")
-	_meow_say("%sCatch — I tossed you an oil can, a medkit, and a bomb. All items are used with use <item>. Check inv, then type st -i." % prefix)
+	_meow_say("%sHere, take an oil can, a medkit, and a bomb. Items fire with use <item>. Open inv, then st -i." % prefix)
 
 func _enter_tutorial_fight() -> void:
 	_tut_phase = TutPhase.FIGHT
@@ -1112,19 +1160,19 @@ func _enter_tutorial_fight() -> void:
 	AudioManager.play_music("combat_first", 0.35, true)
 	_lines.clear()
 	_append_log("[color=red]Meowbert (%d/%d HP | ATK %d)[/color]" % [_tut_meow_hp, _tut_meow_max_hp, _tut_meow_atk])
-	_meow_say("Now fight me for real! In battle you get 30 chars per turn — chain with | or use -i oil, then type ; to end turn.")
+	_meow_say("Spar with me. You get 30 characters a turn. Chain moves with |, toss in -i oil, then send ; to end your turn.")
 
 func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 	if _tut_turn_used:
 		AudioManager.play_sfx("bad_command")
 		_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
-		_meow_say("One move per turn in a fight! Hit ; so I can swing back.")
+		_meow_say("Already moved this turn. Send ; so I can swing back.")
 		return
 	var segs: Array = parsed.get("segments", [])
 	if segs.size() > 3:
 		AudioManager.play_sfx("bad_command")
 		_append_log("[color=red]Max 3 pipe stages allowed.[/color]")
-		_meow_say("At most 3 stages with | per move — try foc | atk -i oil.")
+		_meow_say("Three pipe stages max. Try foc | atk -i oil.")
 		return
 	var total_dmg := 0
 	var mult := 1.0
@@ -1134,7 +1182,7 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 			AudioManager.play_sfx("bad_command")
 			_append_log("[color=red]Wrong mode sigil (expected '$').[/color]")
 			_tut_turn_used = true
-			_meow_say("Wrong sigil! In fights use $, and mistakes eat your turn — hit ;.")
+			_meow_say("Wrong sigil. Fights take $, and typos cost your turn. Send ;.")
 			return
 		var verb := raw_verb.substr(1) if raw_verb.begins_with("$") else raw_verb
 		var tokens: Array = seg.get("tokens", [])
@@ -1173,10 +1221,11 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 					AudioManager.play_sfx("bomb_explode", 0.04)
 					total_dmg += 30
 			_:
+				if not _lines.is_empty():
+					_lines.pop_back()
 				AudioManager.play_sfx("bad_command")
-				_append_log("[color=red]Unknown combat verb '%s'.[/color]" % verb)
 				_tut_turn_used = true
-				_meow_say("Careful — bad commands eat your turn! Press ; to continue.")
+				_meow_say("Bad command eats your turn. Send ; to keep going.")
 				return
 	var final_dmg := int(round(float(total_dmg) * mult))
 	if final_dmg > 0:
@@ -1195,14 +1244,14 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 	if _tut_meow_hp <= 0:
 		_on_tutorial_meowbert_defeated()
 	elif _tut_fight_turn == 1:
-		_meow_say("Ow! Your move is spent — press ; to end your turn.")
+		_meow_say("Ow. Turn's spent. Send ; to pass it over.")
 	else:
-		_meow_say("Good hit! Press ; to end turn.")
+		_meow_say("Clean hit. Send ; to end your turn.")
 
 func _handle_tutorial_fight_end_turn() -> void:
 	if not _tut_turn_used:
 		AudioManager.play_sfx("bad_command")
-		_meow_say("Make a move first — like foc | atk -i oil — before hitting ;!")
+		_meow_say("Throw something first, like foc | atk -i oil, then hit ;.")
 		return
 	_tut_turn_used = false
 	_tut_fight_turn += 1
@@ -1218,9 +1267,9 @@ func _handle_tutorial_fight_end_turn() -> void:
 		s3d_m.play_meowbert_attack()
 	_append_log("[color=red]Meowbert swipes for %d DMG (blocked %d) -> HP %d/%d[/color]" % [taken, blocked, RunState.hp, RunState.max_hp])
 	if _tut_fight_turn == 2:
-		_meow_say("My turn! Now hit me back — try foc | atk, def to block, or use bmb!")
+		_meow_say("My swing. Hit back with foc | atk, def, or use bmb.")
 	else:
-		_meow_say("Still standing (%d HP left) — finish me off!" % _tut_meow_hp)
+		_meow_say("Still upright with %d HP. Finish me off." % _tut_meow_hp)
 
 func _on_tutorial_meowbert_defeated() -> void:
 	AudioManager.play_sfx("item_attained")
@@ -1230,13 +1279,13 @@ func _on_tutorial_meowbert_defeated() -> void:
 	_tutorial_sub_done = false
 	if not _tut_damage_taken:
 		_tut_phase = TutPhase.BACK
-		_meow_say("Whoa, you got me good — not even a scratch! Remember, all items are used with use <item>. Press Alt to flip the tablet and write/draw on the back, or run note <text>.")
+		_meow_say("Okay, didn't even scratch you. Press Alt to flip the slab and scratch a note on the back, or type note <text>.")
 	else:
 		RunState.hp = mini(RunState.hp, maxi(15, RunState.max_hp - 15))
 		if int(RunState.pickup_counts.get("med", 0)) <= 0:
 			RunState.add_pickup("med", 1)
 		_tut_phase = TutPhase.HEAL
-		_meow_say("Okay, okay — you got me! All items are used with use <item>. Patch yourself up with use med.")
+		_meow_say("Alright, alright, I yield. Patch yourself up with use med.")
 
 func _advance_tablet_tutorial(cmd_raw: String) -> void:
 	if _tut_phase == TutPhase.OFF:
@@ -1248,10 +1297,10 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 				_tut_phase = TutPhase.TALK
 				_tutorial_sub_done = false
 				current_mode = "dialog"
-				_meow_say("Want to chat? Type talk, then pick with the arrow keys.")
+				_meow_say("Got questions? Type talk and pick with the arrow keys.")
 			elif not _tutorial_sub_done and (low.begins_with("*look") or low == "look"):
 				_tutorial_sub_done = true
-				_meow_say("Good eye! Now check that note with inspect note.")
+				_meow_say("There it is. Check the note with inspect n.")
 		TutPhase.TALK:
 			if low == "skip":
 				_enter_tutorial_gear("")
@@ -1260,10 +1309,10 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 				_enter_tutorial_fight()
 			elif not _tut_gear_info_shown and (low.begins_with("st -i") or low.begins_with("st -e")):
 				_tut_gear_info_shown = true
-				_meow_say("That's your info — HP, ATK, char limit, coins, and coffee. All items are used with use <item>. Type ready when you're ready to fight!")
+				_meow_say("That's your readout: HP, ATK, char budget, coins, coffee. Type ready when you want to spar.")
 			elif not _tutorial_sub_done and (low == "inv" or low == "inventar" or low.begins_with("cat")):
 				_tutorial_sub_done = true
-				_meow_say("Nice bag. Now check your stats with st -i.")
+				_meow_say("Got it. Now check your stats with st -i.")
 		TutPhase.FIGHT:
 			if low == "skip":
 				_on_tutorial_meowbert_defeated()
@@ -1271,11 +1320,11 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 			if low == "skip" or low.begins_with("*use") or low.begins_with("use"):
 				_tut_phase = TutPhase.BACK
 				_tutorial_sub_done = false
-				_meow_say("Much better! One last thing: press Alt to flip the tablet and draw or type on the back — or run note <text>. Careful, anything back there stays forever and fades to 20% on future runs. Try it!")
+				_meow_say("Better. One last trick: hit Alt to flip the slab and scribble on the back, or run note <text>. Anything back there sticks forever, faded to 20% on future runs.")
 		TutPhase.BACK:
 			if low == "skip":
 				_tut_phase = TutPhase.EXIT
-				_meow_say("You're all set. Type enter forward whenever you're ready to head in.")
+				_meow_say("Alright, you know enough to survive. Type enter forward when you want out.")
 		TutPhase.EXIT:
 			if low.begins_with("*enter") or low.begins_with("enter") or low == "skip":
 				_tut_phase = TutPhase.OFF
@@ -1686,15 +1735,19 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						_spawn_stage3d_boss("pencil_boss")
 						_append_log("[color=yellow][PAPER WARDEN] Your 3D tablet was stolen! Write commands by hand on paper![/color]")
 						pb.start_boss()
+				"emma", "mom":
+					_start_emma_final_boss()
 				_:
-					_append_log("[color=yellow]usage: @boss <door | bsod | pencil>[/color]")
+					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma>[/color]")
+		"@edmerge":
+			_start_ed_merge_scene()
 		"@flat":
 			var flat := _ensure_flat_hub_overlay()
 			if flat != null:
 				_append_log("[color=aqua]Returning to your small flat (WASD + Mouse, E to interact)...[/color]")
 				flat.enter_flat()
 		"s":
-			_append_log("s, st [-i|-e], inv, ls [/room|/inv], cat </room/...|code>, worm <path> <key> <±1..3>, *look, *inspect <target>, bios, @flip, @quit")
+			_append_log("s, st [-i|-e|-m], inv, ls [/room|/inv], cat </room/...|code>, worm <path> <key> <±1..3>, *look, *inspect <target>, bios, @flip, @quit")
 		"ls":
 			var target_dir := str(args[0]) if not args.is_empty() else "/"
 			var ls_res := WorldFilesystem.list_dir(RunState, target_dir)
@@ -1714,6 +1767,21 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			elif args.has("-e"):
 				for l in GameplayLoop.describe_room(RunState, true):
 					_append_log(l)
+			elif args.has("-m"):
+				var words_str := ", ".join(RunState.discovered_commands) if not RunState.discovered_commands.is_empty() else "none yet"
+				var clue_keys: Array[String] = []
+				for ck in RunState.story_clues.keys():
+					clue_keys.append(str(ck))
+				var clues_str := ", ".join(clue_keys) if not clue_keys.is_empty() else "none yet"
+				var ed_lbl := "REUNITED" if RunState.ed_reunited else ("INTERRUPTED (retry next loop)" if RunState.ed_merge_ruined else "SEARCHING")
+				var rel_parts: Array[String] = []
+				for nid in ["arp", "gio", "emma"]:
+					var nst: Dictionary = RunState.get_npc_state(nid)
+					rel_parts.append("%s:%s" % [str(nst.get("name", nid)), RunState.get_npc_attitude_label(int(nst.get("attitude", 0)))])
+				_append_log("[color=aqua]== LOOP #%d MEMORY ==[/color]" % RunState.loop_count)
+				_append_log("[color=lime]Words:[/color] %s" % words_str)
+				_append_log("[color=yellow]Clues (%d):[/color] %s" % [clue_keys.size(), clues_str])
+				_append_log("[color=aqua]Faces:[/color] %s | Ed: %s" % [" | ".join(rel_parts), ed_lbl])
 			else:
 				_append_log("HP %d/%d" % [RunState.hp, RunState.max_hp])
 		"inv", "inventar":
@@ -1743,10 +1811,16 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					_append_log("[color=red]%s[/color] (HP:%d ATK:%d) — %s" % [en.display_name_key, en.max_hp, en.base_atk, en.rule_description_key])
 				elif verb == "inspect":
 					var ires := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*inspect", "tokens": args}]})
-					for l in ires.get("lines", []):
-						_append_log(l)
+					if bool(ires.get("silent", false)):
+						if not _lines.is_empty():
+							_lines.pop_back()
+					else:
+						_starter_hint_cmds += 1
+						for l in ires.get("lines", []):
+							_append_log(l)
 				else:
-					_append_log("[color=red]unknown code '%s'[/color]" % q)
+					if not _lines.is_empty():
+						_lines.pop_back()
 		"use", "*use":
 			var target_code := ""
 			for a in args:
@@ -1759,7 +1833,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			elif _tut_phase == TutPhase.FIGHT and _tut_turn_used:
 				AudioManager.play_sfx("bad_command")
 				_append_log("[color=red]action used. enter %s to end turn.[/color]" % RunState.end_turn_keyword)
-				_meow_say("One move per turn in a fight! Hit ; so I can swing back.")
+				_meow_say("Already moved this turn. Send ; so I can swing back.")
 			else:
 				var res := RunState.use_pickup(target_code)
 				var ok := bool(res.get("ok", false))
@@ -1783,7 +1857,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					if _tut_meow_hp <= 0:
 						_on_tutorial_meowbert_defeated()
 					else:
-						_meow_say("Boom! Your move is spent — press ; to end your turn.")
+						_meow_say("Boom. Turn's spent, send ; to pass it over.")
 		"set", "aspect", "@aspect":
 			var mode := ""
 			if (verb == "aspect" or verb == "@aspect") and args.size() >= 1:
@@ -2112,6 +2186,8 @@ func _handle_enter_door(args: Array) -> void:
 		var out_lines: Array = res.get("lines", [])
 		var launch_door_boss := bool(res.get("launch_door_boss", false))
 		var launch_bsod := bool(res.get("launch_bsod", false))
+		var launch_emma_boss := bool(res.get("launch_emma_boss", false))
+		var launch_ed_merge := bool(res.get("launch_ed_merge", false))
 
 		var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
 		current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
@@ -2142,6 +2218,10 @@ func _handle_enter_door(args: Array) -> void:
 					var bsod := _ensure_bsod_desktop_app()
 					if bsod != null:
 						bsod.start_boss()
+				elif launch_emma_boss:
+					_start_emma_final_boss()
+				elif launch_ed_merge:
+					_start_ed_merge_scene()
 			, door_style)
 
 		if is_inside_tree():
@@ -2331,11 +2411,23 @@ func _play_room_transition_tablet(_dest_label: String, on_midpoint: Callable, do
 	)
 
 
+var _redraw_queued: bool = false
+
+func _queue_redraw() -> void:
+	if _redraw_queued:
+		return
+	_redraw_queued = true
+	call_deferred("_flush_redraw")
+
+func _flush_redraw() -> void:
+	_redraw_queued = false
+	_redraw()
+
 func _append_log(bbcode: String) -> void:
 	_lines.append(bbcode)
 	if _lines.size() > 80:
 		_lines = _lines.slice(_lines.size() - 80)
-	_redraw()
+	_queue_redraw()
 
 func _redraw() -> void:
 	if not log_output:
@@ -2408,7 +2500,7 @@ func _redraw() -> void:
 		prompt_str, counter_tag, input_col, left_part, cursor, input_col, right_part
 	]
 	var starter_hint := ""
-	if _tut_phase == TutPhase.OFF and RunState.loop_count == 1 and RunState.current_floor == 1 and RunState.current_room_idx <= 2:
+	if _tut_phase == TutPhase.OFF and _starter_hint_cmds < 4 and RunState.loop_count == 1 and RunState.current_floor == 1 and RunState.current_room_idx <= 2:
 		if current_mode == "attack":
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: atk | def | foc | use <item> | ; (end turn) | help[/font_size][/color][/left]"
 		else:
@@ -3347,3 +3439,112 @@ func _handle_startup_input(k: InputEventKey) -> void:
 			KEY_5:
 				AudioManager.play_sfx("menu_select", 0.03, 0.12)
 				_activate_startup_menu(4)
+
+
+func _start_ed_merge_scene() -> void:
+	_ed_merge_active = true
+	_ed_merge_elapsed = 0.0
+	_ed_merge_stage = -1
+	current_mode = "dialog"
+	AudioManager.play_music("dialog_duo_loneliness", 0.5, true)
+	_append_log("[color=aqua]Arp and Gio stop dead in the middle of the hall, staring at each other.[/color]")
+	_append_log("[color=aqua]Arp:[/color] 'Wait. You're wearing my coat.'")
+	_append_log("[color=aqua]Gio:[/color] 'No, you're wearing mine. Don't start apologizing again.'")
+	_append_log("[color=#5a7a62](they aren't looking at you...)[/color]")
+	_redraw()
+
+
+func _tick_ed_merge(delta: float) -> void:
+	_ed_merge_elapsed += delta
+	if _ed_merge_stage == -1 and _ed_merge_elapsed >= 1.5:
+		_ed_merge_stage = 0
+		_append_log("[color=gray]  1) Tell Arp to calm down[/color]")
+		_append_log("[color=gray]  2) Back up Gio[/color]")
+		_append_log("[color=gray]  3) Tell both of them to stop[/color]")
+		_redraw()
+	elif _ed_merge_stage == 0 and _ed_merge_elapsed >= 4.0:
+		_ed_merge_stage = 1
+		_append_log("[color=aqua]Arp:[/color] 'I kept telling myself she didn't mean it. You ran so I wouldn't have to.'")
+		_redraw()
+	elif _ed_merge_stage == 1 and _ed_merge_elapsed >= 7.5:
+		_ed_merge_stage = 2
+		_append_log("[color=aqua]Gio:[/color] 'I didn't leave you there on purpose. I just couldn't stand up to her.'")
+		_redraw()
+	elif _ed_merge_stage == 2 and _ed_merge_elapsed >= 11.0:
+		_ed_merge_stage = 3
+		_ed_merge_active = false
+		RunState.ed_reunited = true
+		RunState.ed_merge_ruined = false
+		RunState.record_story_clue("ed_reunited")
+		var cur_r: RoomData = RunState.get_current_room()
+		if cur_r != null and cur_r.room_type == RoomData.RoomType.ACTION_DIALOG:
+			cur_r.completed = true
+		RunState.save_profile()
+		AudioManager.play_sfx("info_attained", 0.03)
+		_append_log("[color=lime]Neither of them moves. The static between them clears.[/color]")
+		_append_log("[color=aqua]Ed:[/color] 'I remember the kitchen light now. I remember you. Thank you for letting us finish.'")
+		_append_log("[color=gray]Type enter next when you're ready.[/color]")
+		_redraw()
+
+
+func _ruin_ed_merge() -> void:
+	_ed_merge_active = false
+	RunState.ed_merge_ruined = true
+	var cur_r: RoomData = RunState.get_current_room()
+	if cur_r != null and cur_r.room_type == RoomData.RoomType.ACTION_DIALOG:
+		cur_r.completed = true
+	RunState.save_profile()
+	AudioManager.play_sfx("bad_command", 0.04)
+	_append_log("[color=yellow]Both of them flinch as you cut in.[/color]")
+	_append_log("[color=aqua]Gio:[/color] 'Forget it. Bad idea.'")
+	_append_log("[color=aqua]Arp:[/color] 'Sorry. I shouldn't have stopped.'")
+	_append_log("[color=gray]They walk out through opposite doors. The moment is gone.[/color]")
+	_redraw()
+
+
+func _start_emma_final_boss() -> void:
+	_emma_boss_active = true
+	_emma_boss_attempts = 0
+	current_mode = "attack"
+	var s3d := get_tree().root.find_child("RoomStage3D", true, false)
+	if s3d != null and s3d.has_method("spawn_npc"):
+		s3d.spawn_npc("emma", -2)
+	AudioManager.play_music("combat_urgent", 0.25, true)
+	_append_log("[color=red]Footsteps echo down the corridor before the door even opens.[/color]")
+	_append_log("[color=red]Emma:[/color] 'You didn't pick up. You never look at me. You just sit in front of that screen.'")
+	_append_log("[color=red]Emma:[/color] 'Even Ed stopped listening. There's nobody left to keep safe except you.'")
+	_append_log("[color=red]EMMA (??? / ??? HP | TOO STRONG)[/color]")
+	_append_log("[color=gray]Type a combat command (or quit to leave the PC).[/color]")
+	_redraw()
+
+
+func _handle_emma_boss_input(raw_in: String) -> void:
+	var low := raw_in.strip_edges().to_lower()
+	if low in ["quit", "exit", "@quit", "@exit", "q:", "run", "leave"]:
+		_trigger_emma_rage_quit_ending()
+		return
+	_emma_boss_attempts += 1
+	RunState.emma_boss_losses += 1
+	AudioManager.play_sfx("take_damage", 0.04)
+	RunState.hp = maxi(1, RunState.hp - 34)
+	if _emma_boss_attempts == 1:
+		_append_log("[color=red]Your command bounces off. Emma doesn't even flinch. (-34 HP | %d/%d)[/color]" % [RunState.hp, RunState.max_hp])
+		_append_log("[color=red]Emma:[/color] 'Really? Typing at me? You can't delete me.'")
+	elif _emma_boss_attempts == 2:
+		_append_log("[color=red]Zero damage. The screen flickers hard. (-34 HP | %d/%d)[/color]" % [RunState.hp, RunState.max_hp])
+		_append_log("[color=red]Emma:[/color] 'You're losing and you still won't look up. Look at yourself.'")
+		_append_log("[color=yellow]She's too strong. Type quit (or hit enter again) to get up from the PC.[/color]")
+	else:
+		_trigger_emma_rage_quit_ending()
+		return
+	_redraw()
+
+
+func _trigger_emma_rage_quit_ending() -> void:
+	_emma_boss_active = false
+	RunState.save_profile()
+	AudioManager.play_sfx("pc_shutdown", 0.0)
+	var flat := _ensure_flat_hub_overlay()
+	if flat != null and flat.has_method("enter_flat_demo_ending"):
+		flat.enter_flat_demo_ending()
+

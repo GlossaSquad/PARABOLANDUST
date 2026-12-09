@@ -41,7 +41,7 @@ static func _roll_room(state: Dictionary) -> void:
 
 	var safe_clues := [
 		"A cool, steady breeze slips under the %s door.",
-		"The %s doorway hums softly with clean static — no footsteps.",
+		"The %s doorway hums with clean static. No footsteps.",
 		"Light leaks cleanly around the %s doorframe.",
 	]
 	var trap_clues := [
@@ -96,13 +96,13 @@ static func process_input(run_state: Node, state: Dictionary, raw: String) -> Di
 
 	if cmd == "seal":
 		if bool(state.get("sealed_once", false)):
-			return {"ok": false, "done": false, "won": false, "lines": ["[color=yellow]No time to seal twice — pick an exit now![/color]"]}
+			return {"ok": false, "done": false, "won": false, "lines": ["[color=yellow]No time to seal twice. Pick an exit.[/color]"]}
 		var target := str(tokens[1]) if tokens.size() >= 2 else ""
 		if not (target in DIRS):
 			return {"ok": false, "done": false, "won": false, "lines": ["Usage: seal <left|center|right>"]}
 		state["sealed_once"] = true
 		if target == str(state["boss_dir"]):
-			return {"ok": true, "done": false, "won": false, "lines": ["[color=lime]You jammed the %s door! The Door Boss slams into it — pick your exit![/color]" % target.to_upper()]}
+			return {"ok": true, "done": false, "won": false, "lines": ["[color=lime]You jammed the %s door. Something slams into it. Pick your exit.[/color]" % target.to_upper()]}
 		return {"ok": true, "done": false, "won": false, "lines": ["[color=gray]Sealed %s, but the knocking didn't stop! Pick an exit![/color]" % target.to_upper()]}
 
 	var dir := cmd

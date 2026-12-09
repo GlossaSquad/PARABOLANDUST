@@ -229,7 +229,7 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 			var res: Dictionary = run_state.use_pickup(pcode)
 			return {"ok": res.get("ok", false), "bad": not res.get("ok", false), "lines": [str(res.get("msg", ""))]}
 		_:
-			return {"ok": false, "bad": true, "lines": ["Unknown action '%s' for current room." % first_verb]}
+			return {"ok": false, "bad": true, "silent": true, "lines": []}
 
 static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array) -> Dictionary:
 	var db := _get_game_db(run_state)
@@ -435,7 +435,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 							total_dmg += run_state.base_atk + 5
 							lines.append("[color=#ff66cc]Echo! ATK + 5 DMG.[/color]")
 				else:
-					return {"ok": false, "bad": true, "lines": ["Unknown combat verb '%s'." % verb]}
+					return {"ok": false, "bad": true, "silent": true, "lines": []}
 
 	if not stage_verbs.is_empty():
 		run_state.last_combat_verb = stage_verbs[stage_verbs.size() - 1]
@@ -782,7 +782,15 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 		var next_room: RoomData = run_state.get_current_room()
 		var launch_door_boss := (next_room != null and next_room.room_type == RoomData.RoomType.BOSS and next_room.floor_index == 1 and not next_room.completed)
 		var launch_bsod := (next_room != null and next_room.room_type == RoomData.RoomType.BOSS and next_room.floor_index == 2 and not next_room.completed)
-		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
+		var launch_emma_boss := (next_room != null and next_room.room_type == RoomData.RoomType.FINAL_BOSS and not next_room.completed and run_state.has_method("should_trigger_emma_final_boss") and bool(run_state.should_trigger_emma_final_boss()))
+		var launch_ed_merge := false
+		if next_room != null and next_room.room_type == RoomData.RoomType.ACTION_DIALOG and not next_room.completed:
+			if not bool(run_state.get("ed_reunited")) and not bool(run_state.get("ed_merge_ruined")):
+				var has_pair_clues: bool = run_state.story_clues.has("meetup_arp") and run_state.story_clues.has("meetup_gio")
+				if has_pair_clues and (next_room.character_ids.has("arp") or next_room.character_ids.has("gio")):
+					next_room.character_ids = ["arp", "gio"]
+					launch_ed_merge = true
+		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
 	if room.room_type == RoomData.RoomType.BOSS:
 		if run_state.current_floor == 1:
 			run_state.generate_floor(2)
@@ -803,19 +811,25 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 		}
 	return {"ok": false, "bad": false, "lines": ["No exits available."]}
 
-static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
-	var lines: Array[String] = []
-
-	var targets: Array[String] = []
+static func get_room_inspect_entries(room: RoomData) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var idx := 1
 	for cid in room.character_ids:
-		targets.append(cid)
+		entries.append({"code": str(idx), "id": str(cid), "kind": "npc"})
+		idx += 1
 	var seen_props: Dictionary = {}
 	for p in room.prop_placements:
 		var pid := str(p.get("prop_id", "")).strip_edges()
 		if not pid.is_empty() and not seen_props.has(pid):
 			seen_props[pid] = true
-			targets.append(pid)
-	targets.append("note")
+			entries.append({"code": str(idx), "id": pid, "kind": "prop"})
+			idx += 1
+	entries.append({"code": "n", "id": "note", "kind": "note"})
+	return entries
+
+static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
+	var lines: Array[String] = []
+	var entries := get_room_inspect_entries(room)
 
 	if not room.character_ids.is_empty():
 		var npc_labels: Array[String] = []
@@ -825,11 +839,14 @@ static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 		lines.append("[color=aqua]Present: %s[/color]" % ", ".join(npc_labels))
 
 	var colored_targets: Array[String] = []
-	for t in targets:
-		if run_state.has_inspected_target(room, t):
-			colored_targets.append("[color=#6ee7b7]%s[/color]" % t)
+	for e in entries:
+		var code := str(e["code"])
+		var tid := str(e["id"])
+		var label := "[%s] %s" % [code, tid]
+		if run_state.has_inspected_target(room, tid):
+			colored_targets.append("[color=#6ee7b7]%s[/color]" % label)
 		else:
-			colored_targets.append("[color=#ffd54f]%s[/color]" % t)
+			colored_targets.append("[color=#ffd54f]%s[/color]" % label)
 	lines.append("[color=gray]Inspectable:[/color] %s" % ", ".join(colored_targets))
 	return {"ok": true, "free_action": true, "lines": lines}
 
@@ -837,6 +854,20 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 	var norm := target.strip_edges().to_lower()
 	if norm.is_empty():
 		return _handle_look(run_state, room)
+
+	var entries := get_room_inspect_entries(room)
+	var resolved_id := ""
+	for e in entries:
+		if norm == str(e["code"]).to_lower() or norm == str(e["id"]).to_lower():
+			resolved_id = str(e["id"])
+			break
+	if resolved_id.is_empty():
+		for e in entries:
+			if str(e["id"]).to_lower().begins_with(norm):
+				resolved_id = str(e["id"])
+				break
+	if not resolved_id.is_empty():
+		norm = resolved_id.to_lower()
 
 	# Check NPCs in this room
 	for cid in room.character_ids:
@@ -868,7 +899,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 			break
 
 	if not prop_found:
-		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=yellow]Nothing matching '%s' to inspect. Try *look.[/color]" % target]}
+		return {"ok": false, "bad": false, "free_action": true, "silent": true, "lines": []}
 
 	var out: Array[String] = []
 	if norm == "note" or norm == "clue" or norm == "wall":
@@ -891,6 +922,11 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 		run_state.mark_inspected_target(room, "__bonus__")
 		run_state.add_pickup("coins", 2)
 		out.append("[color=lime]Found 2 stray coins tucked behind it! (Coins: %d)[/color]" % run_state.money)
+	var is_active_fight := (not room.completed and (room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS))
+	if is_active_fight and not bool(run_state.get("inspect_bonus_used_in_room")):
+		run_state.inspect_bonus_used_in_room = true
+		run_state.turn_chars_remaining += 3
+		out.append("[color=lime][TACTICAL EDGE] Reading the room clears your head (+3 chars this turn: %d left).[/color]" % run_state.turn_chars_remaining)
 	run_state.mark_inspected_target(room, norm)
 	return {"ok": true, "free_action": true, "lines": out}
 
@@ -904,7 +940,7 @@ static func get_npc_dialog_choices(npc_id: String) -> Array[Dictionary]:
 			]
 		"emma":
 			return [
-				{"id": "1", "label": "I can't go back yet."},
+				{"id": "1", "label": "Go away. I'm not coming home."},
 				{"id": "2", "label": "Tell me how to survive these halls."},
 				{"id": "3", "label": "Do you have any supplies?"},
 			]
@@ -973,19 +1009,30 @@ static func _handle_dialog_talk(run_state: Node, room: RoomData) -> Dictionary:
 	var lines: Array[String] = []
 
 	if room.room_type == RoomData.RoomType.SHOP:
-		lines.append("[color=aqua]%s:[/color] 'Browse as long as you like. buy <1-5|code> or enter next when ready.'" % npc_name)
+		if int(run_state.loop_count) >= 2:
+			lines.append("[color=aqua]%s:[/color] 'Still down here? Take your time. Maybe step outside for air later. buy <1-5|code> or enter next.'" % npc_name)
+		else:
+			lines.append("[color=aqua]%s:[/color] 'Take your time. Type buy <1-5|code>, or enter next when you're done.'" % npc_name)
 		return {"ok": true, "free_action": true, "lines": lines}
 
 	if sc > 0:
-		lines.append("[color=aqua]%s:[/color] 'You came back...'" % npc_name)
+		match npc_id:
+			"arp":
+				lines.append("[color=aqua]Arp:[/color] 'Oh, it's you again. Don't worry, I didn't tell her you were here.'")
+			"emma":
+				lines.append("[color=aqua]Emma:[/color] 'Still wandering? My legs are tired, sweetheart. Just come home.'")
+			"gio":
+				lines.append("[color=aqua]Gio:[/color] 'Back again? Good. Means she didn't talk you into staying.'")
+			_:
+				lines.append("[color=aqua]%s:[/color] 'You came back.'" % npc_name)
 	else:
 		match npc_id:
 			"arp":
-				lines.append("[color=aqua]Arp:[/color] 'Quiet... she might hear us. Are you looking for the dust too?'")
+				lines.append("[color=aqua]Arp:[/color] 'Keep your voice down, she checks this hall. Have you seen a guy who looks like me? Faster, louder?'")
 			"emma":
-				lines.append("[color=aqua]Emma:[/color] 'There you are. Why keep wandering these halls when you could come home?'")
+				lines.append("[color=aqua]Emma:[/color] 'There you are. Why keep chasing dust in the dark when you could just come home with me?'")
 			"gio":
-				lines.append("[color=aqua]Gio:[/color] 'Keep moving. Stand still too long in Nowhere and it writes over you.'")
+				lines.append("[color=aqua]Gio:[/color] 'Keep moving. I sat still once and let someone break me in half. Don't make the same mistake.'")
 			_:
 				lines.append("[color=aqua]%s:[/color] 'The halls shift, but people remember.'" % npc_name)
 
@@ -1014,7 +1061,20 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 			run_state.record_story_clue("meetup_" + npc_id)
 			run_state.mark_dialogue_read("dlg_%s_story" % npc_id)
 			room.completed = true
-			lines.append("[color=lime]%s warms up to you. [CLUE SAVED: meetup_%s] (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), npc_id, run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])
+			match npc_id:
+				"arp":
+					lines.append("[color=aqua]Arp:[/color] 'She sent me to find you, really. I just... I keep hoping I'll run into him first. She doesn't mean to hurt anyone.'")
+					if run_state.story_clues.has("meetup_gio") and not bool(run_state.get("ed_reunited")):
+						lines.append("[color=#5a7a62](That coat matches Gio's. If they end up in the same hall, maybe let them talk...)[/color]")
+				"emma":
+					run_state.emma_rejections += 1
+					lines.append("[color=aqua]Emma:[/color] 'Fine. Push me away again. I'll wait until you're done hiding.'")
+					lines.append("[color=gray]Emma turns and leaves the room.[/color]")
+				"gio":
+					lines.append("[color=aqua]Gio:[/color] 'Yeah, well, if you see Arp, tell him to stop apologizing for her. That mess was on me for not walking out sooner.'")
+					if run_state.story_clues.has("meetup_arp") and not bool(run_state.get("ed_reunited")):
+						lines.append("[color=#5a7a62](Arp was looking for him. Next hall they share, stay quiet and watch...)[/color]")
+			lines.append("[color=lime]%s remembers that. [CLUE: meetup_%s] (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), npc_id, run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])
 		"2", "info", "code":
 			var code_hint := ""
 			var code_sense := ""
@@ -1022,12 +1082,12 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 			for uc in run_state.run_unique_commands:
 				pool.append({"cmd": str(uc.get("cmd", "")), "sense": str(uc.get("desc", ""))})
 			pool.append_array([
-				{"cmd": "pry", "sense": "feels like a stance that throws a blow right back"},
-				{"cmd": "drn", "sense": "seems to pull a little warmth back from a hit"},
-				{"cmd": "hex", "sense": "leaves a lingering static on whatever it touches"},
-				{"cmd": "ovd", "sense": "borrows extra typing room now, though next turn feels tighter"},
-				{"cmd": "bld", "sense": "trades a sting of your own health to hit the whole room"},
-				{"cmd": "mhl", "sense": "patches you up — though anything nearby might feel it too"},
+				{"cmd": "pry", "sense": "throws a hit right back"},
+				{"cmd": "drn", "sense": "pulls a little warmth back from a strike"},
+				{"cmd": "hex", "sense": "leaves static clinging to whatever it touches"},
+				{"cmd": "ovd", "sense": "borrows extra typing space now, squeezes next turn"},
+				{"cmd": "bld", "sense": "trades your own health to hit the whole room"},
+				{"cmd": "mhl", "sense": "patches you up, though anything nearby might feel it too"},
 			])
 			for item in pool:
 				var c := str(item.get("cmd", ""))
@@ -1045,13 +1105,20 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 			if run_state.has_method("register_discovered_command"):
 				run_state.register_discovered_command(code_hint)
 			room.completed = true
-			lines.append("[color=#ff66cc][NEW WORD][/color] [color=aqua]%s whispers: 'Try [b]%s[/b] — %s.'[/color]" % [str(st["name"]), code_hint, code_sense])
+			lines.append("[color=#ff66cc][NEW WORD][/color] [color=aqua]%s mutters: 'Try [b]%s[/b]. It %s.'[/color]" % [str(st["name"]), code_hint, code_sense])
 		"3", "supplies", "coins":
 			var att_delta := 0 if npc_id == "arp" else -1
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "supplies", att_delta, "")
 			run_state.add_pickup("coins", 8)
 			room.completed = true
-			lines.append("[color=yellow]%s hands over 8 coins. (Coins: %d)[/color]" % [str(st["name"]), run_state.money])
+			match npc_id:
+				"arp":
+					lines.append("[color=aqua]Arp:[/color] 'Here, take these. I don't need much anyway.'")
+				"emma":
+					lines.append("[color=aqua]Emma:[/color] 'Always taking, never staying. Fine. Spend it well.'")
+				"gio":
+					lines.append("[color=aqua]Gio:[/color] 'Yeah, sure, empty my pockets. Just don't waste it.'")
+			lines.append("[color=yellow]+8 coins (Total: %d)[/color]" % run_state.money)
 		_:
 			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: reply <1|2|3> (or talk)."]}
 
