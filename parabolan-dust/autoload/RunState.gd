@@ -9,6 +9,14 @@ const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGra
 
 const SAVE_PATH := "user://save_profile.json"
 const TUTORIAL_MARKER_PATH := "user://tutorial_machine.json"
+const STANDALONE_SAVE_PATH := "user://parabolan_player_save.json"
+const STANDALONE_TUTORIAL_MARKER_PATH := "user://parabolan_player_tutorial.json"
+
+func _get_save_path() -> String:
+	return STANDALONE_SAVE_PATH if OS.has_feature("standalone") else SAVE_PATH
+
+func _get_tutorial_marker_path() -> String:
+	return STANDALONE_TUTORIAL_MARKER_PATH if OS.has_feature("standalone") else TUTORIAL_MARKER_PATH
 
 ## Terminal & Run State (persists across rooms within a run; resets on loop end).
 ## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
@@ -206,7 +214,7 @@ static func get_machine_fingerprint() -> String:
 	return ("env:" + "|".join(parts)).sha256_text()
 
 func _write_tutorial_marker(machine_id: String) -> bool:
-	var f := FileAccess.open(TUTORIAL_MARKER_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(_get_tutorial_marker_path(), FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify({
@@ -218,9 +226,10 @@ func _write_tutorial_marker(machine_id: String) -> bool:
 	return true
 
 func _read_tutorial_marker() -> Dictionary:
-	if not FileAccess.file_exists(TUTORIAL_MARKER_PATH):
+	var mpath := _get_tutorial_marker_path()
+	if not FileAccess.file_exists(mpath):
 		return {}
-	var f := FileAccess.open(TUTORIAL_MARKER_PATH, FileAccess.READ)
+	var f := FileAccess.open(mpath, FileAccess.READ)
 	if f == null:
 		return {}
 	var raw := f.get_as_text()
@@ -257,9 +266,10 @@ func _load_persistent_tablet_back() -> void:
 	if marker_matched:
 		tutorial_completed = true
 		tutorial_machine_id = cur_id
-	if not FileAccess.file_exists(SAVE_PATH):
+	var spath := _get_save_path()
+	if not FileAccess.file_exists(spath):
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(spath, FileAccess.READ)
 	if f == null:
 		return
 	var raw := f.get_as_text()
@@ -267,6 +277,9 @@ func _load_persistent_tablet_back() -> void:
 	var parsed = JSON.parse_string(raw)
 	if typeof(parsed) == TYPE_DICTIONARY:
 		var pd: Dictionary = parsed
+		var saved_owner := str(pd.get("save_machine_id", "")).strip_edges()
+		if not saved_owner.is_empty() and not cur_id.is_empty() and saved_owner != cur_id:
+			return
 		_apply_tablet_back_dict(pd)
 		if not marker_matched:
 			var saved_mid := str(pd.get("tutorial_machine_id", "")).strip_edges()
@@ -480,15 +493,32 @@ func mark_dialogue_read(dlg_id: String) -> bool:
 	return true
 
 func has_save_profile() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	var spath := _get_save_path()
+	if not FileAccess.file_exists(spath):
+		return false
+	var f := FileAccess.open(spath, FileAccess.READ)
+	if f == null:
+		return false
+	var raw := f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var saved_owner := str((parsed as Dictionary).get("save_machine_id", "")).strip_edges()
+	var cur_id := get_machine_fingerprint()
+	if not saved_owner.is_empty() and not cur_id.is_empty() and saved_owner != cur_id:
+		return false
+	return true
 
 func delete_save_profile() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	var spath := _get_save_path()
+	if FileAccess.file_exists(spath):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(spath))
 
 func save_profile() -> bool:
 	var data := {
 		"version": 1,
+		"save_machine_id": get_machine_fingerprint(),
 		"run_seed": run_seed,
 		"loop_count": loop_count,
 		"last_loop_outcome": last_loop_outcome,
@@ -517,7 +547,7 @@ func save_profile() -> bool:
 		"tutorial_machine_id": tutorial_machine_id,
 		"completed_rooms": _serialize_completed_rooms(),
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(_get_save_path(), FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(data, "\t"))
@@ -527,7 +557,7 @@ func save_profile() -> bool:
 func load_profile() -> bool:
 	if not has_save_profile():
 		return false
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(_get_save_path(), FileAccess.READ)
 	if f == null:
 		return false
 	var raw := f.get_as_text()
