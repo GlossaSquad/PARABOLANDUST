@@ -3447,9 +3447,9 @@ func _start_ed_merge_scene() -> void:
 	_ed_merge_stage = -1
 	current_mode = "dialog"
 	AudioManager.play_music("dialog_duo_loneliness", 0.5, true)
-	_append_log("[color=aqua]Arp and Gio stop dead in the middle of the hall, staring at each other.[/color]")
-	_append_log("[color=aqua]Arp:[/color] 'Wait. You're wearing my coat.'")
-	_append_log("[color=aqua]Gio:[/color] 'No, you're wearing mine. Don't start apologizing again.'")
+	_append_log("[color=aqua]Arp and Gio stop dead in the hall. Same coat. Same scuffed left boot.[/color]")
+	_append_log("[color=aqua]Arp:[/color] 'You took the house key.'")
+	_append_log("[color=aqua]Gio:[/color] 'You kept the pharmacy receipt. Stop apologizing to me.'")
 	_append_log("[color=#5a7a62](they aren't looking at you...)[/color]")
 	_redraw()
 
@@ -3464,11 +3464,11 @@ func _tick_ed_merge(delta: float) -> void:
 		_redraw()
 	elif _ed_merge_stage == 0 and _ed_merge_elapsed >= 4.0:
 		_ed_merge_stage = 1
-		_append_log("[color=aqua]Arp:[/color] 'I kept telling myself she didn't mean it. You ran so I wouldn't have to.'")
+		_append_log("[color=aqua]Arp:[/color] 'I kept telling myself if I stayed quiet enough, the kitchen would stay warm.'")
 		_redraw()
 	elif _ed_merge_stage == 1 and _ed_merge_elapsed >= 7.5:
 		_ed_merge_stage = 2
-		_append_log("[color=aqua]Gio:[/color] 'I didn't leave you there on purpose. I just couldn't stand up to her.'")
+		_append_log("[color=aqua]Gio:[/color] 'I ran because I didn't know how to say no without breaking the plates. I'm sorry I left you there.'")
 		_redraw()
 	elif _ed_merge_stage == 2 and _ed_merge_elapsed >= 11.0:
 		_ed_merge_stage = 3
@@ -3481,8 +3481,8 @@ func _tick_ed_merge(delta: float) -> void:
 			cur_r.completed = true
 		RunState.save_profile()
 		AudioManager.play_sfx("info_attained", 0.03)
-		_append_log("[color=lime]Neither of them moves. The static between them clears.[/color]")
-		_append_log("[color=aqua]Ed:[/color] 'I remember the kitchen light now. I remember you. Thank you for letting us finish.'")
+		_append_log("[color=lime]The hum in the fluorescent tube drops an octave. Two shadows fold into one.[/color]")
+		_append_log("[color=aqua]Ed:[/color] 'Hey, kid. The dust is clearing... I remember the porch light. Go answer the door when you're ready. Don't live in this box forever.'")
 		_append_log("[color=gray]Type enter next when you're ready.[/color]")
 		_redraw()
 
@@ -3495,7 +3495,7 @@ func _ruin_ed_merge() -> void:
 		cur_r.completed = true
 	RunState.save_profile()
 	AudioManager.play_sfx("bad_command", 0.04)
-	_append_log("[color=yellow]Both of them flinch as you cut in.[/color]")
+	_append_log("[color=yellow]Both of them flinch as your keystroke cuts across the hall.[/color]")
 	_append_log("[color=aqua]Gio:[/color] 'Forget it. Bad idea.'")
 	_append_log("[color=aqua]Arp:[/color] 'Sorry. I shouldn't have stopped.'")
 	_append_log("[color=gray]They walk out through opposite doors. The moment is gone.[/color]")
@@ -3510,8 +3510,8 @@ func _start_emma_final_boss() -> void:
 	if s3d != null and s3d.has_method("spawn_npc"):
 		s3d.spawn_npc("emma", -2)
 	AudioManager.play_music("combat_urgent", 0.25, true)
-	_append_log("[color=red]Footsteps echo down the corridor before the door even opens.[/color]")
-	_append_log("[color=red]Emma:[/color] 'You didn't pick up. You never look at me. You just sit in front of that screen.'")
+	_append_log("[color=red]Heavy footsteps echo outside the room before the door even renders.[/color]")
+	_append_log("[color=red]Emma:[/color] 'Three rings and straight to voicemail. You sit in the dark typing commands at ghosts while I'm standing on the other side of the wall.'")
 	_append_log("[color=red]Emma:[/color] 'Even Ed stopped listening. There's nobody left to keep safe except you.'")
 	_append_log("[color=red]EMMA (??? / ??? HP | TOO STRONG)[/color]")
 	_append_log("[color=gray]Type a combat command (or quit to leave the PC).[/color]")
@@ -3529,10 +3529,10 @@ func _handle_emma_boss_input(raw_in: String) -> void:
 	RunState.hp = maxi(1, RunState.hp - 34)
 	if _emma_boss_attempts == 1:
 		_append_log("[color=red]Your command bounces off. Emma doesn't even flinch. (-34 HP | %d/%d)[/color]" % [RunState.hp, RunState.max_hp])
-		_append_log("[color=red]Emma:[/color] 'Really? Typing at me? You can't delete me.'")
+		_append_log("[color=red]Emma:[/color] 'Really? Trying to debug me? You can't backspace a real person.'")
 	elif _emma_boss_attempts == 2:
 		_append_log("[color=red]Zero damage. The screen flickers hard. (-34 HP | %d/%d)[/color]" % [RunState.hp, RunState.max_hp])
-		_append_log("[color=red]Emma:[/color] 'You're losing and you still won't look up. Look at yourself.'")
+		_append_log("[color=red]Emma:[/color] 'Your HP is gone and you're still hitting keys. Look up from the glass.'")
 		_append_log("[color=yellow]She's too strong. Type quit (or hit enter again) to get up from the PC.[/color]")
 	else:
 		_trigger_emma_rage_quit_ending()

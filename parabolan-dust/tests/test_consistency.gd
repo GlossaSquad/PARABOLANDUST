@@ -16,7 +16,7 @@ const RoomStage3DScript = preload("res://scripts/rooms/RoomStage3D.gd")
 const RoomBillboard2DScript = preload("res://scripts/rooms/RoomBillboard2D.gd")
 const VhsPauseOverlayScript = preload("res://scripts/ui/VhsPauseOverlay.gd")
 
-## Headless Consistency Check Suite (CHK-CODE-01..25) for Parabolan Dust.
+## Headless Consistency Check Suite (CHK-CODE-01..26) for Parabolan Dust.
 ## Run with: godot --headless --path D:\PARABOLANDUST\parabolan-dust -s res://tests/test_consistency.gd
 
 var failures: Array[String] = []
@@ -480,12 +480,44 @@ func _process(_delta: float) -> bool:
 				if term._lines.size() <= before_lines or "\n".join(term._lines.slice(before_lines)).find("MEMORY") < 0:
 					failures.append("CHK-CODE-25 failed: 'st -m' must output cross-loop MEMORY summary")
 
+		# CHK-CODE-26: Simple, distinct inspectable prop names & unique descriptions + non-duplicate room props
+		var seen_cat_names: Dictionary = {}
+		for k in GameplayLoop.PROP_INSPECT_CATALOG.keys():
+			var dname: String = str(GameplayLoop.PROP_INSPECT_CATALOG[k]["name"])
+			if dname.is_empty() or dname.find("_") >= 0 or seen_cat_names.has(dname):
+				failures.append("CHK-CODE-26 failed: prop display name '%s' for '%s' is invalid or duplicated" % [dname, str(k)])
+			seen_cat_names[dname] = true
+		var uniq_rng := RandomNumberGenerator.new()
+		uniq_rng.seed = 4242
+		var uniq_props := PropPlacementGenerator.generate_for_room(RoomData.RoomType.SPAWN, uniq_rng, 5)
+		var room_seen: Dictionary = {}
+		for up in uniq_props:
+			var upid := str(up["prop_id"])
+			if room_seen.has(upid):
+				failures.append("CHK-CODE-26 failed: duplicate prop_id '%s' generated in same room" % upid)
+			room_seen[upid] = true
+		if rs3 != null:
+			rs3.reset_run(true)
+			var insp_r: RoomData = rs3.get_current_room()
+			if insp_r != null:
+				insp_r.prop_placements = [{"prop_id": "classic_laptop", "x": -1.5, "z": 1.2, "rot_y": 0.0, "scale": 1.0}, {"prop_id": "WetFloorSign_01", "x": 1.5, "z": 1.2, "rot_y": 0.0, "scale": 1.0}]
+				var entries26 := GameplayLoop.get_room_inspect_entries(insp_r)
+				var names26: Array[String] = []
+				for e26 in entries26:
+					names26.append(str(e26["name"]))
+				if not names26.has("laptop") or not names26.has("sign"):
+					failures.append("CHK-CODE-26 failed: expected simple names 'laptop' and 'sign', got %s" % str(names26))
+				var r_lap := GameplayLoop._handle_inspect(rs3, insp_r, "laptop")
+				var r_sgn := GameplayLoop._handle_inspect(rs3, insp_r, "sign")
+				if not bool(r_lap.get("ok", false)) or not bool(r_sgn.get("ok", false)) or str(r_lap["lines"][0]) == str(r_sgn["lines"][0]):
+					failures.append("CHK-CODE-26 failed: inspecting 'laptop' and 'sign' must succeed with distinct descriptions")
+
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..25)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..26)")
 			quit(0)
 		else:
 			for f in failures:

@@ -811,20 +811,85 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 		}
 	return {"ok": false, "bad": false, "lines": ["No exits available."]}
 
+const PROP_INSPECT_CATALOG: Dictionary = {
+	"classic_laptop": {"name": "laptop", "desc": "Warm plastic shell. The fan whirs softly, cursor blinking on a blank prompt."},
+	"binder_notebook": {"name": "binder", "desc": "Dog-eared ringed binder. Half the pages are covered in crossed-out commands."},
+	"korean_fire_extinguisher_01": {"name": "extinguisher", "desc": "Dented red cylinder. The inspection tag expired years ago."},
+	"wetfloorsign_01": {"name": "sign", "desc": "Yellow caution A-frame. The floor around it is bone dry."},
+	"barrel_01": {"name": "barrel", "desc": "Rusted oil drum. Something sloshes inside when you tap the rim."},
+	"korean_public_payphone_01": {"name": "payphone", "desc": "Wall-mounted payphone. Lifting the receiver plays a slow dial tone."},
+	"desk_lamp_arm_01": {"name": "lamp", "desc": "Gooseneck desk lamp. Its bulb buzzes at the edge of hearing."},
+	"cashregister_01": {"name": "register", "desc": "Old mechanical register. The drawer is jammed shut with yellowed receipts."},
+	"treasure_chest": {"name": "chest", "desc": "Heavy banded chest. Someone already pried the brass clasp loose."},
+	"brass_blowtorch": {"name": "torch", "desc": "Tarnished brass blowtorch. Still smells faintly of kerosene."},
+	"medical_box": {"name": "medbox", "desc": "White tin first-aid box. Mostly empty gauze wrappers inside."},
+	"metal_toolbox": {"name": "toolbox", "desc": "Scratched red toolbox. Rattles with bent wrenches and loose screws."},
+	"vintage_radio_transceiver": {"name": "radio", "desc": "Steel transceiver. The needle drifts between static and a muffled voice."},
+	"old_gas_mask": {"name": "mask", "desc": "Cracked rubber gas mask. One glass lens is fogged from the inside."},
+	"stick_grenade": {"name": "grenade", "desc": "Inert wooden-handled grenade. The cap is rusted solid."},
+	"crowbar_01": {"name": "crowbar", "desc": "Chipped iron crowbar leaning against the wall. Paint flakes on the tip."},
+	"security_camera_01": {"name": "camera", "desc": "Swivel ceiling camera. Its tiny red LED blinks once when you look up."},
+	"can_rusted": {"name": "can", "desc": "Label-less tin can. Edges orange with rust."},
+	"television_01": {"name": "tv", "desc": "Boxy CRT television. Faint snow drifts across the curved glass."},
+	"russian_food_cans_01": {"name": "tins", "desc": "Stacked ration tins. The printed dates have rubbed completely off."},
+	"metal_office_desk": {"name": "desk", "desc": "Cold steel office desk. Keys and coffee rings scarred into the laminate."},
+	"woodentable_01": {"name": "table", "desc": "Wobbly wooden table. One leg is shimmed with a folded flyer."},
+	"schoolchair_01": {"name": "chair", "desc": "Scuffed plastic chair. Someone scratched tally marks under the seat."},
+	"woodenchair_01": {"name": "stool", "desc": "Creaky wooden chair tucked slightly askew."},
+	"potted_plant_01": {"name": "fern", "desc": "Dusty potted fern. The soil is dry, yet the leaves are bright green."},
+	"potted_plant_02": {"name": "plant", "desc": "Overgrown corner plant pushing against the baseboard."},
+	"steel_frame_shelves_01": {"name": "shelves", "desc": "Wire shelving rack lined with unlabeled cardboard boxes."},
+	"standing_chalkboard_01": {"name": "chalkboard", "desc": "Chalkboard wiped almost clean. Only half a diagram remains."},
+	"wall_clock": {"name": "clock", "desc": "Plastic wall clock. The second hand twitches in place without advancing."},
+	"trashbag": {"name": "trashbag", "desc": "Tied black garbage bag. Light as paper when nudged."},
+	"wooden_bookshelf_worn": {"name": "bookshelf", "desc": "Sagging wooden bookshelf packed with blank-spined manuals."},
+	"wooden_crate_01": {"name": "crate", "desc": "Slatted shipping crate stamped with a faded floor number."},
+}
+
+static func get_prop_display_name(prop_id: String) -> String:
+	var key := prop_id.strip_edges().to_lower()
+	if PROP_INSPECT_CATALOG.has(key):
+		return str(PROP_INSPECT_CATALOG[key]["name"])
+	var tail := key.get_file()
+	for suffix in ["_01", "_02", "_03", "_decorated", "_medium", "_large", "_small", "_a", "_b"]:
+		if tail.ends_with(suffix):
+			tail = tail.left(tail.length() - suffix.length())
+	var parts := tail.split("_", false)
+	if not parts.is_empty():
+		return parts[0]
+	return key if not key.is_empty() else "object"
+
+static func get_prop_description(prop_id: String) -> String:
+	var key := prop_id.strip_edges().to_lower()
+	if PROP_INSPECT_CATALOG.has(key):
+		return str(PROP_INSPECT_CATALOG[key]["desc"])
+	return "Quiet fixture left behind in the hall. Faint static hums near it."
+
 static func get_room_inspect_entries(room: RoomData) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
+	var used_names: Dictionary = {}
 	var idx := 1
 	for cid in room.character_ids:
-		entries.append({"code": str(idx), "id": str(cid), "kind": "npc"})
+		var cname := str(cid).strip_edges().to_lower()
+		used_names[cname] = 1
+		entries.append({"code": str(idx), "id": str(cid), "name": cname, "kind": "npc"})
 		idx += 1
 	var seen_props: Dictionary = {}
 	for p in room.prop_placements:
 		var pid := str(p.get("prop_id", "")).strip_edges()
 		if not pid.is_empty() and not seen_props.has(pid):
 			seen_props[pid] = true
-			entries.append({"code": str(idx), "id": pid, "kind": "prop"})
+			var base_name := get_prop_display_name(pid)
+			var unique_name := base_name
+			if used_names.has(base_name):
+				var n := int(used_names[base_name]) + 1
+				used_names[base_name] = n
+				unique_name = "%s%d" % [base_name, n]
+			else:
+				used_names[base_name] = 1
+			entries.append({"code": str(idx), "id": pid, "name": unique_name, "kind": "prop"})
 			idx += 1
-	entries.append({"code": "n", "id": "note", "kind": "note"})
+	entries.append({"code": "n", "id": "note", "name": "note", "kind": "note"})
 	return entries
 
 static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
@@ -842,7 +907,8 @@ static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 	for e in entries:
 		var code := str(e["code"])
 		var tid := str(e["id"])
-		var label := "[%s] %s" % [code, tid]
+		var dname := str(e.get("name", tid))
+		var label := "[%s] %s" % [code, dname]
 		if run_state.has_inspected_target(room, tid):
 			colored_targets.append("[color=#6ee7b7]%s[/color]" % label)
 		else:
@@ -857,14 +923,19 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 
 	var entries := get_room_inspect_entries(room)
 	var resolved_id := ""
+	var resolved_name := ""
 	for e in entries:
-		if norm == str(e["code"]).to_lower() or norm == str(e["id"]).to_lower():
+		if norm == str(e["code"]).to_lower() or norm == str(e.get("name", "")).to_lower() or norm == str(e["id"]).to_lower():
 			resolved_id = str(e["id"])
+			resolved_name = str(e.get("name", resolved_id))
 			break
 	if resolved_id.is_empty():
 		for e in entries:
-			if str(e["id"]).to_lower().begins_with(norm):
+			var ename := str(e.get("name", "")).to_lower()
+			var eid := str(e["id"]).to_lower()
+			if ename.begins_with(norm) or eid.begins_with(norm):
 				resolved_id = str(e["id"])
+				resolved_name = str(e.get("name", resolved_id))
 				break
 	if not resolved_id.is_empty():
 		norm = resolved_id.to_lower()
@@ -907,9 +978,10 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 		var hint_cmd := str(hint.get("cmd", ""))
 		if not hint_cmd.is_empty() and run_state.has_method("register_discovered_command"):
 			run_state.register_discovered_command(hint_cmd)
-		out.append("[color=aqua][INSPECT %s][/color] Note scratched by the frame: \"%s\"" % [norm, str(hint.get("text", ""))])
+		out.append("[color=aqua][INSPECT note][/color] Note scratched by the frame: \"%s\"" % str(hint.get("text", "")))
 	else:
-		out.append("[color=aqua][INSPECT %s][/color] Dusty liminal fixture. Faint static hums beneath it." % norm)
+		var shown_name := resolved_name if not resolved_name.is_empty() else get_prop_display_name(norm)
+		out.append("[color=aqua][INSPECT %s][/color] %s" % [shown_name, get_prop_description(norm)])
 		if run_state.has_method("get_prop_unique_command"):
 			var uc: Dictionary = run_state.get_prop_unique_command(room, norm)
 			if not uc.is_empty():
@@ -1010,29 +1082,39 @@ static func _handle_dialog_talk(run_state: Node, room: RoomData) -> Dictionary:
 
 	if room.room_type == RoomData.RoomType.SHOP:
 		if int(run_state.loop_count) >= 2:
-			lines.append("[color=aqua]%s:[/color] 'Still down here? Take your time. Maybe step outside for air later. buy <1-5|code> or enter next.'" % npc_name)
+			lines.append("[color=aqua]%s:[/color] 'Back on the slab again? That chalky static behind the glass smells nice, sure, but there's actual air outside. buy <1-5|code> or enter next.'" % npc_name)
 		else:
-			lines.append("[color=aqua]%s:[/color] 'Take your time. Type buy <1-5|code>, or enter next when you're done.'" % npc_name)
+			lines.append("[color=aqua]%s:[/color] 'Everything down here runs on thirty characters at a time. Stock up with buy <1-5|code>, or enter next.'" % npc_name)
 		return {"ok": true, "free_action": true, "lines": lines}
 
-	if sc > 0:
+	if sc >= 2:
 		match npc_id:
 			"arp":
-				lines.append("[color=aqua]Arp:[/color] 'Oh, it's you again. Don't worry, I didn't tell her you were here.'")
+				lines.append("[color=aqua]Arp:[/color] 'I found a boot print in the dust that fits my left shoe, except the heel isn't worn down from pacing. He's close. Please don't tell her.'")
 			"emma":
-				lines.append("[color=aqua]Emma:[/color] 'Still wandering? My legs are tired, sweetheart. Just come home.'")
+				lines.append("[color=aqua]Emma:[/color] 'You're just like him. Running down corridors that loop back on themselves so nobody can knock on your door.'")
 			"gio":
-				lines.append("[color=aqua]Gio:[/color] 'Back again? Good. Means she didn't talk you into staying.'")
+				lines.append("[color=aqua]Gio:[/color] 'If you run into a guy who looks like me and flinches when latches click, that's the half that stayed polite. Tell him I'm sorry I left him holding the coat.'")
+			_:
+				lines.append("[color=aqua]%s:[/color] 'You keep coming back.'" % npc_name)
+	elif sc == 1:
+		match npc_id:
+			"arp":
+				lines.append("[color=aqua]Arp:[/color] 'She packed me a thermos before sending me down here. Lukewarm tap water. I still drank it so she wouldn't ask why it was still heavy.'")
+			"emma":
+				lines.append("[color=aqua]Emma:[/color] 'I left three notes on the kitchen table and you didn't even flip the hallway switch. You think this dusty maze is safer than talking to me?'")
+			"gio":
+				lines.append("[color=aqua]Gio:[/color] 'Every time I step through a doorway I check my pocket for keys to a house I don't live in anymore. That's on me. Should've walked out ten years ago.'")
 			_:
 				lines.append("[color=aqua]%s:[/color] 'You came back.'" % npc_name)
 	else:
 		match npc_id:
 			"arp":
-				lines.append("[color=aqua]Arp:[/color] 'Keep your voice down, she checks this hall. Have you seen a guy who looks like me? Faster, louder?'")
+				lines.append("[color=aqua]Arp:[/color] 'Shh. Don't type so loud, the ceiling vents carry keystrokes. Have you seen a guy in my exact coat? Faster than me. Doesn't apologize to furniture.'")
 			"emma":
-				lines.append("[color=aqua]Emma:[/color] 'There you are. Why keep chasing dust in the dark when you could just come home with me?'")
+				lines.append("[color=aqua]Emma:[/color] 'There you are. Your fingers are freezing from that little green screen. Come home. Dinner's still in the microwave.'")
 			"gio":
-				lines.append("[color=aqua]Gio:[/color] 'Keep moving. I sat still once and let someone break me in half. Don't make the same mistake.'")
+				lines.append("[color=aqua]Gio:[/color] 'Keep your cursor moving. Stand still in Nowhere for ten seconds and the wallpaper starts remembering your real name.'")
 			_:
 				lines.append("[color=aqua]%s:[/color] 'The halls shift, but people remember.'" % npc_name)
 
@@ -1063,15 +1145,15 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 			room.completed = true
 			match npc_id:
 				"arp":
-					lines.append("[color=aqua]Arp:[/color] 'She sent me to find you, really. I just... I keep hoping I'll run into him first. She doesn't mean to hurt anyone.'")
+					lines.append("[color=aqua]Arp:[/color] 'People think Parabolan Dust erases you from others. It doesn't. It just shaves a few letters off your own memory until thirty characters is all you can hold.'")
 					if run_state.story_clues.has("meetup_gio") and not bool(run_state.get("ed_reunited")):
 						lines.append("[color=#5a7a62](That coat matches Gio's. If they end up in the same hall, maybe let them talk...)[/color]")
 				"emma":
 					run_state.emma_rejections += 1
-					lines.append("[color=aqua]Emma:[/color] 'Fine. Push me away again. I'll wait until you're done hiding.'")
+					lines.append("[color=aqua]Emma:[/color] 'Fine. Lock the screen between us again. I'll wait until the battery dies.'")
 					lines.append("[color=gray]Emma turns and leaves the room.[/color]")
 				"gio":
-					lines.append("[color=aqua]Gio:[/color] 'Yeah, well, if you see Arp, tell him to stop apologizing for her. That mess was on me for not walking out sooner.'")
+					lines.append("[color=aqua]Gio:[/color] 'Yeah, well, tell Arp to stop apologizing for her. Every time you swallow a word to keep the peace, Nowhere prints another hallway.'")
 					if run_state.story_clues.has("meetup_arp") and not bool(run_state.get("ed_reunited")):
 						lines.append("[color=#5a7a62](Arp was looking for him. Next hall they share, stay quiet and watch...)[/color]")
 			lines.append("[color=lime]%s remembers that. [CLUE: meetup_%s] (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), npc_id, run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])

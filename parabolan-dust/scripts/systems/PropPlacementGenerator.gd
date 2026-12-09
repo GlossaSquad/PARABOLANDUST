@@ -53,6 +53,15 @@ static func generate_for_room(
 	if pool.is_empty() or count <= 0:
 		return placements
 
+	var available: Array = pool.duplicate()
+	# Deterministic Fisher-Yates shuffle so every placed prop in a room is distinct
+	for i in range(available.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = available[i]
+		available[i] = available[j]
+		available[j] = tmp
+	var next_pick := 0
+
 	var max_attempts := count * 20
 	var attempts := 0
 	while placements.size() < count and attempts < max_attempts:
@@ -72,7 +81,8 @@ static func generate_for_room(
 		if too_close:
 			continue
 
-		var prop_id: String = str(pool[rng.randi_range(0, pool.size() - 1)])
+		var prop_id: String = str(available[next_pick % available.size()])
+		next_pick += 1
 		placements.append({
 			"prop_id": prop_id,
 			"x": snappedf(x, 0.01),

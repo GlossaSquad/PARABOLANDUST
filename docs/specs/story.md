@@ -4,6 +4,7 @@
 
 ## Core Premise (Two Layers)
 - **Surface Myth vs. Real Truth:** Keep the Normal Intro **as-is** (deliberate unreliable-narrator misdirection). In truth, **he actually did nothing awful**—he came to Nowhere looking for **Parabolan Dust** not so others would forget him, but so **he could forget everything himself**.
+- **What Parabolan Dust Actually Is (Diegetic Mechanic Hook):** The chalky static that collects behind warm CRT glass and inside forgotten hallway vents. It doesn't erase you from others—it shaves letters off your own memory until **30 characters per turn** is all you can hold. Every swallowed word to avoid real-life conflict prints another corridor in Nowhere.
 - **Hidden Meta-Frame:** You are a **tester playing this game**, hiding at your PC in a dim late-night apartment (`FlatHub3D`) because you don't want to talk to your parents or go outside.
 - **Presentation:** All world text, character speech, and enemy intents appear as terminal **Logs** on the handheld 3D tablet.
 

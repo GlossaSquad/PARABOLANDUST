@@ -50,9 +50,9 @@ static var _flat_scene_cache: Dictionary = {}
 static var _flat_tex_cache: Dictionary = {}
 
 const FLAT_CALLERS: Array[Dictionary] = [
-	{"id": "mom", "name": "Mom", "ring": "Incoming call: Mom  ([1] Answer  |  [2] Decline)", "answer": "Mom: 'Hey, are you awake? You haven't picked up all week. Just checking in.'", "decline": "Call declined. (Mom)"},
-	{"id": "dad", "name": "Dad", "ring": "Incoming call: Dad  ([1] Answer  |  [2] Decline)", "answer": "Dad: 'Hey kid. Nothing urgent, just wanted to hear your voice. Get some sleep.'", "decline": "Call declined. (Dad)"},
-	{"id": "friend", "name": "Friend", "ring": "Incoming call: Sam  ([1] Answer  |  [2] Decline)", "answer": "Sam: 'Yo, you still alive? We're grabbing coffee later if you actually leave the house.'", "decline": "Call declined. (Sam)"},
+	{"id": "mom", "name": "Mom", "ring": "Incoming call: Mom  ([1] Answer  |  [2] Decline)", "answer": "Mom: 'Hey, are you awake? I left soup by the door twenty minutes ago. Don't just stare at your screen all night.'", "decline": "Sent to voicemail. (Mom)"},
+	{"id": "dad", "name": "Dad", "ring": "Incoming call: Dad  ([1] Answer  |  [2] Decline)", "answer": "Dad: 'Hey kid. Found my old winter coat in the hall closet—thought I lost it years ago. Call me back when you get some air.'", "decline": "Sent to voicemail. (Dad)"},
+	{"id": "friend", "name": "Sam", "ring": "Incoming call: Sam  ([1] Answer  |  [2] Decline)", "answer": "Sam: 'Yo, still testing that weird DOS game? You've been online 19 hours straight. Come grab coffee, the sun actually came out.'", "decline": "Sent to voicemail. (Sam)"},
 ]
 
 const ROOM_W := 7.6
