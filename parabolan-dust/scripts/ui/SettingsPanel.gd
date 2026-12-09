@@ -92,9 +92,9 @@ func _build_bios_ui() -> void:
 	_bios_root.offset_bottom = 195.0
 
 	var bg_style := StyleBoxFlat.new()
-	bg_style.bg_color = Color(0.05, 0.11, 0.36, 0.97)
-	bg_style.border_color = Color(0.75, 0.82, 0.92, 1.0)
-	bg_style.set_border_width_all(3)
+	bg_style.bg_color = Color(0.05, 0.07, 0.055, 0.97)
+	bg_style.border_color = Color(0.25, 0.95, 0.35, 1.0)
+	bg_style.set_border_width_all(2)
 	bg_style.set_content_margin_all(12)
 	_bios_root.add_theme_stylebox_override("panel", bg_style)
 	add_child(_bios_root)
@@ -109,7 +109,7 @@ func _build_bios_ui() -> void:
 
 	var sep1 := ColorRect.new()
 	sep1.custom_minimum_size = Vector2(0, 2)
-	sep1.color = Color(0.70, 0.78, 0.90)
+	sep1.color = Color(0.22, 0.72, 0.32)
 	main_v.add_child(sep1)
 
 	# Tab Bar
@@ -289,7 +289,7 @@ func _highlight_rows() -> void:
 	for i in range(_row_panels.size()):
 		var p := _row_panels[i] as PanelContainer
 		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.18, 0.34, 0.72, 0.9) if i == _row_idx else Color(0.06, 0.13, 0.40, 0.5)
+		st.bg_color = Color(0.12, 0.36, 0.18, 0.9) if i == _row_idx else Color(0.05, 0.12, 0.07, 0.5)
 		st.set_content_margin_all(6)
 		p.add_theme_stylebox_override("panel", st)
 

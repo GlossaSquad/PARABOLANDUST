@@ -831,7 +831,6 @@ static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 		else:
 			colored_targets.append("[color=#ffd54f]%s[/color]" % t)
 	lines.append("[color=gray]Inspectable:[/color] %s" % ", ".join(colored_targets))
-	lines.append("[color=gray]Use inspect <target>. [color=#6ee7b7]Green[/color] = already inspected.[/color]")
 	return {"ok": true, "free_action": true, "lines": lines}
 
 static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> Dictionary:

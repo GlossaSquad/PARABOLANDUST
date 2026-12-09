@@ -121,6 +121,11 @@ const SFX_CLIPS: Dictionary = {
 
 const MUSIC_MASTER_SCALE: float = 0.25
 
+const TRACK_VOLUME_MULT: Dictionary = {
+	"intro": 2.6,
+	"rare_intro": 2.6,
+}
+
 const SFX_VOLUME_SCALE: Dictionary = {
 	"key_type": 0.22,
 	"key_enter": 0.25,
@@ -200,13 +205,6 @@ func _ready() -> void:
 	var music_bus := "Music" if music_bus_idx >= 0 else "Master"
 	var sfx_bus := "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
 	if music_bus_idx >= 0:
-		var comp := AudioEffectCompressor.new()
-		comp.threshold = -18.0
-		comp.ratio = 4.0
-		comp.attack_us = 20.0
-		comp.release_ms = 180.0
-		comp.gain = 0.0
-		AudioServer.add_bus_effect(music_bus_idx, comp)
 		set_music_volume(_music_volume_linear)
 
 	_music_a = AudioStreamPlayer.new()
@@ -279,9 +277,10 @@ func play_music(track_id: String, crossfade_sec: float = 1.2, loop_track: bool =
 	_music_tween = tw
 	tw.tween_method(func(w: float) -> void:
 		var bus_exists := AudioServer.get_bus_index("Music") >= 0
-		var vol := 1.0 if bus_exists else maxf(_music_volume_linear * MUSIC_MASTER_SCALE, 0.0001)
-		old_player.volume_db = linear_to_db(maxf(sqrt(1.0 - w) * vol, 0.0001))
-		new_player.volume_db = linear_to_db(maxf(sqrt(w) * vol, 0.0001))
+		var base_vol := 1.0 if bus_exists else maxf(_music_volume_linear * MUSIC_MASTER_SCALE, 0.0001)
+		var new_mult := float(TRACK_VOLUME_MULT.get(track_id, 1.0))
+		old_player.volume_db = linear_to_db(maxf(sqrt(1.0 - w) * base_vol, 0.0001))
+		new_player.volume_db = linear_to_db(maxf(sqrt(w) * base_vol * new_mult, 0.0001))
 	, 0.0, 1.0, crossfade_sec)
 	tw.chain().tween_callback(old_player.stop)
 	_music_a = new_player

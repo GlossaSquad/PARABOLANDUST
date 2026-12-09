@@ -231,8 +231,8 @@ func start_tutorial(allow_skip: bool = false) -> void:
 	if stage3d != null and stage3d.has_method("show_meowbert_in_room"):
 		stage3d.show_meowbert_in_room("close")
 	_speech_panel.visible = false
-	_hint_lbl.visible = true
-	_hint_lbl.text = "Waking up..." + ("  [ESC: Skip]" if _allow_skip else "")
+	_hint_lbl.visible = false
+	_hint_lbl.text = ""
 
 	# Eyelid blink animation: closed -> cracked -> blink shut -> wide open
 	_top_lid.visible = true
@@ -266,7 +266,8 @@ func _show_intro_line(idx: int) -> void:
 	_flap_timer = 0.0
 	_mouth_open = true
 	_set_room_meowbert("open")
-	_hint_lbl.text = "[Click / Space / Enter] Next" + ("  |  [ESC] Skip Tutorial" if _allow_skip else "")
+	_hint_lbl.visible = false
+	_hint_lbl.text = ""
 	_update_speech_text()
 
 func _update_speech_text() -> void:
@@ -289,7 +290,8 @@ func _begin_paw_handoff() -> void:
 	_typing = false
 	_set_room_meowbert("paw")
 	_speech_panel.visible = false
-	_hint_lbl.text = "Meowbert hands you the tablet..."
+	_hint_lbl.visible = false
+	_hint_lbl.text = ""
 
 	var tab := get_tree().root.find_child("Tablet3D", true, false)
 	if tab != null and tab.has_method("play_receive_from_paw"):

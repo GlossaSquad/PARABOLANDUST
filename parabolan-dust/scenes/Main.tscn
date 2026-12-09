@@ -82,7 +82,7 @@ own_world_3d = true
 world_3d = SubResource("World3D_room3d")
 handle_input_locally = false
 size = Vector2i(360, 270)
-render_target_update_mode = 4
+render_target_update_mode = 0
 
 [node name="RoomStage3D" parent="ViewportFrame/GameContainer/Room3DContainer/Room3DViewport" instance=ExtResource("5_room3d")]
 

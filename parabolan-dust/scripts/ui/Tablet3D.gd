@@ -70,6 +70,8 @@ func is_flipped() -> bool:
 	return _is_flipped
 
 func _refresh_tablet_back() -> void:
+	if back_viewport != null:
+		back_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if _is_flipped else SubViewport.UPDATE_ONCE
 	if _back_canvas != null:
 		_back_canvas.queue_redraw()
 	var rs := get_node_or_null("/root/RunState")
@@ -157,6 +159,8 @@ func reset_tablet_state() -> void:
 	if tablet_pivot:
 		tablet_pivot.rotation_degrees.y = 0.0
 		tablet_pivot.position.z = _base_z
+	if back_viewport != null:
+		back_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func toggle_flip() -> void:
 	_is_flipped = not _is_flipped

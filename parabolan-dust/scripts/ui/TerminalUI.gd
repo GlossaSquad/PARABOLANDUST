@@ -32,7 +32,7 @@ enum StartupPhase { NONE, DISCLAIMER, OS_SELECT, INTRO_PLAYING, DVD_SCREENSAVER,
 
 const BIOS_TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES", "CREDITS"]
 const TERM_BG_COLOR := Color(0.08, 0.08, 0.08, 1.0)
-const BIOS_BG_COLOR := Color(0.02, 0.05, 0.16, 1.0)
+const BIOS_BG_COLOR := Color(0.05, 0.07, 0.055, 1.0)
 
 var current_mode: String = "world"
 var _lines: Array[String] = []
@@ -60,6 +60,8 @@ var _tut_meow_max_hp: int = 45
 var _tut_meow_atk: int = 7
 var _tut_turn_used: bool = false
 var _tut_oil_used: bool = false
+var _tut_damage_taken: bool = false
+var _tut_gear_info_shown: bool = false
 var _tut_block: int = 0
 var _tut_fight_turn: int = 0
 var _dialog_menu_active: bool = false
@@ -102,6 +104,8 @@ var _intro_is_rare: bool = false
 var _intro_beats: Array[Dictionary] = []
 var _intro_beat_idx: int = 0
 var _intro_elapsed: float = 0.0
+var _intro_last_music_pos: float = -1.0
+var _intro_music_stall: float = 0.0
 var _intro_logo_shown: bool = false
 var _intro_skip_used: bool = false
 var _intro_speed: float = 1.0
@@ -142,7 +146,7 @@ func _ready() -> void:
 	if RunState.has_signal("tablet_back_changed"):
 		RunState.tablet_back_changed.connect(_on_tutorial_tablet_back_changed)
 	call_deferred("_enter_disclaimer")
-	call_deferred("_preload_flat_hub")
+	call_deferred("_sync_hidden_subviewports")
 
 func _on_log_meta_clicked(meta: Variant) -> void:
 	var url := str(meta)
@@ -154,6 +158,18 @@ func _start_first_boot_flow() -> void:
 
 func _preload_flat_hub() -> void:
 	_ensure_flat_hub_overlay()
+
+func _sync_hidden_subviewports() -> void:
+	if not is_inside_tree():
+		return
+	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as Control
+	var r3d_vp := get_tree().root.find_child("Room3DViewport", true, false) as SubViewport
+	if r3d_cont != null and r3d_vp != null:
+		r3d_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if r3d_cont.visible else SubViewport.UPDATE_DISABLED
+	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	var tab_vp := get_tree().root.find_child("Tablet3DViewport", true, false) as SubViewport
+	if tab_cont != null and tab_vp != null:
+		tab_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if tab_cont.visible else SubViewport.UPDATE_DISABLED
 
 func _process(delta: float) -> void:
 	_cursor_timer += delta
@@ -673,7 +689,7 @@ func _submit_current() -> void:
 					return
 		"action":
 			var low_tut := trimmed_cmd.to_lower()
-			if _tut_phase != TutPhase.OFF and low_tut == "skip":
+			if _tut_phase != TutPhase.OFF and (low_tut == "skip" or (_tut_phase == TutPhase.GEAR and _tut_gear_info_shown and low_tut == "ready")):
 				_advance_tablet_tutorial(trimmed_cmd)
 				_redraw()
 				return
@@ -681,7 +697,7 @@ func _submit_current() -> void:
 				if low_tut.begins_with("#talk") or low_tut == "talk":
 					_tutorial_sub_done = true
 					_open_dialog_menu([
-						"[color=aqua]Meowbert:[/color] 'Pick with [b]Up/Down[/b] and [b]Enter[/b].'",
+						"[color=aqua]Meowbert:[/color] 'Yeah? What's up?'",
 						""
 					], [
 						{"id": "1", "label": "Who are you?"},
@@ -1058,18 +1074,19 @@ func _on_tutorial_tablet_handed_over() -> void:
 	_tutorial_sub_done = false
 	_lines.clear()
 	AudioManager.play_music("shop_nyanbert", 0.5, true)
-	_meow_say("Alright, look around first — type *look, then *inspect note.")
+	_meow_say("Alright, look around first — type look, then inspect note.")
 
 func _on_tutorial_tablet_back_changed() -> void:
 	if _tut_phase == TutPhase.BACK and RunState.has_current_tablet_back_writing():
 		_tut_phase = TutPhase.EXIT
 		_tutorial_sub_done = false
-		_meow_say("You're all set. Type *enter next whenever you're ready to head in.")
+		_meow_say("You're all set. Type enter forward whenever you're ready to head in.")
 		_redraw()
 
 func _enter_tutorial_gear(prefix: String = "") -> void:
 	_tut_phase = TutPhase.GEAR
 	_tutorial_sub_done = false
+	_tut_gear_info_shown = false
 	current_mode = "world"
 	if not RunState.inventory_codes.has("oil"):
 		RunState.add_item("oil")
@@ -1078,7 +1095,7 @@ func _enter_tutorial_gear(prefix: String = "") -> void:
 	if int(RunState.pickup_counts.get("bmb", 0)) <= 0:
 		RunState.add_pickup("bmb", 1)
 	_append_log("[color=lime]+item: oil[/color] | [color=aqua]+pickup: med, bmb[/color]")
-	_meow_say("%sCatch — I tossed you an oil can, a medkit, and a bomb. Check inv, then try a flag: st -i." % prefix)
+	_meow_say("%sCatch — I tossed you an oil can, a medkit, and a bomb. All items are used with use <item>. Check inv, then type st -i." % prefix)
 
 func _enter_tutorial_fight() -> void:
 	_tut_phase = TutPhase.FIGHT
@@ -1088,13 +1105,14 @@ func _enter_tutorial_fight() -> void:
 	_tut_meow_atk = 7
 	_tut_turn_used = false
 	_tut_oil_used = false
+	_tut_damage_taken = false
 	_tut_block = 0
 	_tut_fight_turn = 1
 	current_mode = "attack"
 	AudioManager.play_music("combat_first", 0.35, true)
 	_lines.clear()
-	_append_log("[color=red]SPARRING: Meowbert (%d/%d HP | ATK %d)[/color]" % [_tut_meow_hp, _tut_meow_max_hp, _tut_meow_atk])
-	_meow_say("Now fight me for real! In battle you only get 30 chars and one move per turn — chain with | or add -i oil, then type ; to end turn.")
+	_append_log("[color=red]Meowbert (%d/%d HP | ATK %d)[/color]" % [_tut_meow_hp, _tut_meow_max_hp, _tut_meow_atk])
+	_meow_say("Now fight me for real! In battle you get 30 chars per turn — chain with | or use -i oil, then type ; to end turn.")
 
 func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 	if _tut_turn_used:
@@ -1106,7 +1124,7 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 	if segs.size() > 3:
 		AudioManager.play_sfx("bad_command")
 		_append_log("[color=red]Max 3 pipe stages allowed.[/color]")
-		_meow_say("At most 3 stages with | per move — try $foc | $atk -i oil.")
+		_meow_say("At most 3 stages with | per move — try foc | atk -i oil.")
 		return
 	var total_dmg := 0
 	var mult := 1.0
@@ -1184,13 +1202,15 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 func _handle_tutorial_fight_end_turn() -> void:
 	if not _tut_turn_used:
 		AudioManager.play_sfx("bad_command")
-		_meow_say("Make a move first — like $foc | $atk -i oil — before hitting ;!")
+		_meow_say("Make a move first — like foc | atk -i oil — before hitting ;!")
 		return
 	_tut_turn_used = false
 	_tut_fight_turn += 1
 	var blocked := mini(_tut_meow_atk, _tut_block)
 	_tut_block = maxi(0, _tut_block - blocked)
 	var taken := _tut_meow_atk - blocked
+	if taken > 0:
+		_tut_damage_taken = true
 	RunState.hp = maxi(15, RunState.hp - taken)
 	AudioManager.play_sfx("take_damage")
 	var s3d_m := get_tree().root.find_child("RoomStage3D", true, false)
@@ -1198,21 +1218,25 @@ func _handle_tutorial_fight_end_turn() -> void:
 		s3d_m.play_meowbert_attack()
 	_append_log("[color=red]Meowbert swipes for %d DMG (blocked %d) -> HP %d/%d[/color]" % [taken, blocked, RunState.hp, RunState.max_hp])
 	if _tut_fight_turn == 2:
-		_meow_say("My turn! Now hit me back — try $foc | $atk, $def to block, or $use bmb!")
+		_meow_say("My turn! Now hit me back — try foc | atk, def to block, or use bmb!")
 	else:
 		_meow_say("Still standing (%d HP left) — finish me off!" % _tut_meow_hp)
 
 func _on_tutorial_meowbert_defeated() -> void:
 	AudioManager.play_sfx("item_attained")
 	_append_log("[color=lime]Meowbert defeated![/color]")
-	RunState.hp = mini(RunState.hp, maxi(15, RunState.max_hp - 15))
-	if int(RunState.pickup_counts.get("med", 0)) <= 0:
-		RunState.add_pickup("med", 1)
 	current_mode = "world"
 	AudioManager.play_music("shop_nyanbert", 0.5, true)
-	_tut_phase = TutPhase.HEAL
 	_tutorial_sub_done = false
-	_meow_say("Okay, okay — you got me! You're bruised up though. Patch yourself up with *use med.")
+	if not _tut_damage_taken:
+		_tut_phase = TutPhase.BACK
+		_meow_say("Whoa, you got me good — not even a scratch! Remember, all items are used with use <item>. Press Alt to flip the tablet and write/draw on the back, or run note <text>.")
+	else:
+		RunState.hp = mini(RunState.hp, maxi(15, RunState.max_hp - 15))
+		if int(RunState.pickup_counts.get("med", 0)) <= 0:
+			RunState.add_pickup("med", 1)
+		_tut_phase = TutPhase.HEAL
+		_meow_say("Okay, okay — you got me! All items are used with use <item>. Patch yourself up with use med.")
 
 func _advance_tablet_tutorial(cmd_raw: String) -> void:
 	if _tut_phase == TutPhase.OFF:
@@ -1224,19 +1248,22 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 				_tut_phase = TutPhase.TALK
 				_tutorial_sub_done = false
 				current_mode = "dialog"
-				_meow_say("Want to chat? Type #talk, then pick with the arrow keys.")
+				_meow_say("Want to chat? Type talk, then pick with the arrow keys.")
 			elif not _tutorial_sub_done and (low.begins_with("*look") or low == "look"):
 				_tutorial_sub_done = true
-				_meow_say("Good eye! Now check that note with *inspect note.")
+				_meow_say("Good eye! Now check that note with inspect note.")
 		TutPhase.TALK:
 			if low == "skip":
 				_enter_tutorial_gear("")
 		TutPhase.GEAR:
-			if low == "skip" or low.begins_with("st -i") or low.begins_with("st -e"):
+			if low == "skip" or (_tut_gear_info_shown and low == "ready"):
 				_enter_tutorial_fight()
+			elif not _tut_gear_info_shown and (low.begins_with("st -i") or low.begins_with("st -e")):
+				_tut_gear_info_shown = true
+				_meow_say("That's your info — HP, ATK, char limit, coins, and coffee. All items are used with use <item>. Type ready when you're ready to fight!")
 			elif not _tutorial_sub_done and (low == "inv" or low == "inventar" or low.begins_with("cat")):
 				_tutorial_sub_done = true
-				_meow_say("Nice bag. Now check your stats using a flag: type st -i.")
+				_meow_say("Nice bag. Now check your stats with st -i.")
 		TutPhase.FIGHT:
 			if low == "skip":
 				_on_tutorial_meowbert_defeated()
@@ -1248,7 +1275,7 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 		TutPhase.BACK:
 			if low == "skip":
 				_tut_phase = TutPhase.EXIT
-				_meow_say("You're all set. Type *enter next whenever you're ready to head in.")
+				_meow_say("You're all set. Type enter forward whenever you're ready to head in.")
 		TutPhase.EXIT:
 			if low.begins_with("*enter") or low.begins_with("enter") or low == "skip":
 				_tut_phase = TutPhase.OFF
@@ -1323,6 +1350,7 @@ func _on_flat_hub_exited() -> void:
 	)
 
 func _on_fnf_battle_finished(won: bool, score: int, max_combo: int, accuracy: float) -> void:
+	AudioManager.stop_music()
 	_clear_stage3d_boss()
 	if won:
 		RunState.add_pickup("coins", 20)
@@ -2150,6 +2178,7 @@ func _apply_current_run_room_3d() -> void:
 		stage2d.visible = false
 	if r3d_cont:
 		r3d_cont.visible = true
+	_sync_hidden_subviewports()
 	if stage3d and stage3d.has_method("generate_slot_room"):
 		stage3d.generate_slot_room(hash("F%dR%d" % [room.floor_index, room.room_index]), spec)
 	elif stage3d and stage3d.has_method("apply_room_spec"):
@@ -2338,10 +2367,13 @@ func _redraw() -> void:
 		match _owo_face_mode:
 			"gwg":
 				owo_r.texture = _gwg_tex
+				owo_r.modulate = Color(1.0, 0.84, 0.25, 1.0)
 			"uwu":
 				owo_r.texture = _uwu_tex
+				owo_r.modulate = Color(1.0, 0.52, 0.84, 1.0)
 			_:
 				owo_r.texture = _owo_tex
+				owo_r.modulate = Color(0.28, 1.0, 0.48, 1.0)
 		owo_r.visible = true
 		return
 	if _owo_rect != null:
@@ -2487,7 +2519,7 @@ func _redraw_bios() -> void:
 		if i == _bios_tab:
 			tab_parts.append("[color=yellow][b]%d:*%s*[/b][/color]" % [i + 1, BIOS_TABS[i]])
 		else:
-			tab_parts.append("[color=#7aa2f7]%d:%s[/color]" % [i + 1, BIOS_TABS[i]])
+			tab_parts.append("[color=#2e8b42]%d:%s[/color]" % [i + 1, BIOS_TABS[i]])
 	out.append("  ".join(tab_parts))
 	out.append("")
 
@@ -2500,29 +2532,29 @@ func _redraw_bios() -> void:
 		for i in range(rows.size()):
 			var sel := (i == _bios_row)
 			var pref := "> " if sel else "  "
-			var col := "yellow" if sel else "#c0d6ff"
-			var vcol := "aqua" if sel else "#88b4ff"
+			var col := "yellow" if sel else "#6ee787"
+			var vcol := "#b8ffaa" if sel else "#40f259"
 			out.append("[color=%s]%s%s[/color]  [color=%s][b]%s[/b][/color]" % [col, pref, rows[i][0], vcol, rows[i][1]])
 	elif _bios_tab == 1:
 		var sel := (_bios_row == 0)
-		var col := "yellow" if sel else "#c0d6ff"
-		out.append("[color=%s]%sEnd-Turn Key [/color]  [color=aqua][b]< %s >[/b][/color]" % [col, "> " if sel else "  ", Settings.end_turn_key])
+		var col := "yellow" if sel else "#6ee787"
+		out.append("[color=%s]%sEnd-Turn Key [/color]  [color=#b8ffaa][b]< %s >[/b][/color]" % [col, "> " if sel else "  ", Settings.end_turn_key])
 		out.append("")
-		out.append("[color=#9ab4e8]Copy/Paste : Ctrl+C/Ins | Ctrl+V/Shift+Ins[/color]")
-		out.append("[color=#9ab4e8]Zoom Text  : Ctrl+Shift +/-  | Flip: @flip[/color]")
+		out.append("[color=#40f259]Copy/Paste : Ctrl+C/Ins | Ctrl+V/Shift+Ins[/color]")
+		out.append("[color=#40f259]Zoom Text  : Ctrl+Shift +/-  | Flip: @flip[/color]")
 	elif _bios_tab == 2:
-		out.append("[color=#9ab4e8]Command Aliases (user://settings.cfg):[/color]")
+		out.append("[color=#40f259]Command Aliases (user://settings.cfg):[/color]")
 		for k in Settings.aliases.keys():
-			out.append("  [color=aqua]%s[/color] -> [color=#c0d6ff]%s[/color]" % [str(k), str(Settings.aliases[k])])
+			out.append("  [color=#b8ffaa]%s[/color] -> [color=#6ee787]%s[/color]" % [str(k), str(Settings.aliases[k])])
 	else:
 		var ver := str(ProjectSettings.get_setting("application/config/version", "0.1.1-demo"))
 		out.append("[color=yellow][b]PARABOLAN DUST v%s[/b][/color]" % ver)
 		out.append("")
-		out.append("[color=#c0d6ff]Author        :[/color] [color=aqua][b]Roman Bratchykov[/b][/color]")
-		out.append("[color=#c0d6ff]Engine        :[/color] [color=lime][b]Made with Godot[/b][/color]")
-		out.append("[color=#c0d6ff]Team          :[/color] GlossaSquad")
-		out.append("[color=#9ab4e8]With great help from Antigravity[/color]")
-		out.append("[color=#c0d6ff]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=#7289da][u]OwO[/u][/color][/url]")
+		out.append("[color=#6ee787]Author        :[/color] [color=#b8ffaa][b]Roman Bratchykov[/b][/color]")
+		out.append("[color=#6ee787]Engine        :[/color] [color=#40f259][b]Made with Godot[/b][/color]")
+		out.append("[color=#6ee787]Team          :[/color] GlossaSquad")
+		out.append("[color=#40f259]With great help from Antigravity[/color]")
+		out.append("[color=#6ee787]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=yellow][u]OwO[/u][/color][/url]")
 
 	log_output.text = "\n".join(out) + "[/left]"
 
@@ -2645,6 +2677,7 @@ func _set_tablet_fullscreen(up: bool, instant: bool = false, lower_duration: flo
 				smat.set_shader_parameter("crt_strength", 1.0)
 			if cont:
 				cont.visible = false
+			_sync_hidden_subviewports()
 			return
 		overlay.anchor_left = docked[0]
 		overlay.anchor_top = docked[1]
@@ -2665,12 +2698,14 @@ func _set_tablet_fullscreen(up: bool, instant: bool = false, lower_duration: flo
 		tw.chain().tween_callback(func() -> void:
 			if cont:
 				cont.visible = false
+			_sync_hidden_subviewports()
 		)
 	else:
 		if term_vp:
 			term_vp.size = Vector2i(560, 280)
 		if cont:
 			cont.visible = true
+		_sync_hidden_subviewports()
 		if instant or not overlay.visible:
 			_apply_tablet_container_anchors(cont)
 			overlay.visible = false
@@ -2938,6 +2973,7 @@ func _finish_disclaimer() -> void:
 	var ov := _disclaimer_overlay
 	_disclaimer_overlay = null
 	if ov != null and is_instance_valid(ov):
+		ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var tw := create_tween()
 		tw.tween_property(ov, "modulate:a", 0.0, 0.25)
 		tw.tween_callback(ov.queue_free)
@@ -2978,6 +3014,8 @@ func _start_intro_sequence(is_rare: bool) -> void:
 	_intro_is_rare = is_rare
 	_intro_beat_idx = 0
 	_intro_elapsed = 0.0
+	_intro_last_music_pos = -1.0
+	_intro_music_stall = 0.0
 	_intro_speed = 1.0
 	_intro_sync_hud = false
 	_intro_logo_shown = false
@@ -2996,11 +3034,23 @@ func _start_intro_sequence(is_rare: bool) -> void:
 
 func _get_intro_time() -> float:
 	var music_pos := AudioManager.get_music_position()
-	return music_pos if music_pos > 0.05 else _intro_elapsed
+	if music_pos > 0.05 and _intro_music_stall < 0.35:
+		return maxf(music_pos, _intro_elapsed)
+	return _intro_elapsed
 
 
 func _tick_intro(delta: float) -> void:
 	_intro_elapsed += delta
+	var music_pos := AudioManager.get_music_position()
+	if music_pos > 0.05:
+		if absf(music_pos - _intro_last_music_pos) > 0.005:
+			_intro_last_music_pos = music_pos
+			_intro_music_stall = 0.0
+			_intro_elapsed = maxf(_intro_elapsed, music_pos)
+		else:
+			_intro_music_stall += delta
+	else:
+		_intro_music_stall += delta
 	var t := _get_intro_time()
 	var changed := false
 	while _intro_beat_idx < _intro_beats.size():
@@ -3134,6 +3184,7 @@ func _prepare_menu_backdrop() -> void:
 		stage2d.visible = false
 	if r3d_cont:
 		r3d_cont.visible = true
+	_sync_hidden_subviewports()
 	if stage3d and _current_room_spec.is_empty():
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()

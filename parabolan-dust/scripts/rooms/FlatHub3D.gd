@@ -55,7 +55,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_ALL
 	visible = false
-	_ensure_built()
 
 func _ensure_built() -> void:
 	if _built:

@@ -111,6 +111,10 @@ func stop_battle(won: bool) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var total := maxi(1, _hits + _misses)
 	var acc := float(_hits) / float(total) * 100.0
+	if is_inside_tree():
+		var am := get_tree().root.get_node_or_null("AudioManager")
+		if am != null and am.has_method("stop_music"):
+			am.stop_music()
 	battle_finished.emit(won, _score, _max_combo, acc)
 
 func _input(event: InputEvent) -> void:

@@ -99,6 +99,10 @@ var _last_validation: Dictionary = {}
 var _last_filled_ids: Dictionary = {}
 var _last_sight_rays: Array = []
 var _last_all_slots: Array = []
+var _pending_prop_spawns: Array[Dictionary] = []
+var _prop_clear_zones: Array[Dictionary] = []
+const PROP_SPAWN_BUDGET_MS: int = 8
+const MAX_PROPS_PER_FRAME: int = 2
 const MAX_YAW_DEG: float = 36.0
 const BASE_PITCH_DEG: float = -8.0
 const MAX_PITCH_OFFSET: float = 5.0
@@ -338,8 +342,10 @@ func generate_slot_room(seed_val: int = -1, theme_spec: Dictionary = {}) -> Dict
 	all_slots.append_array(enemy_res["loot_points"])
 	_last_all_slots = all_slots
 
-	# Spawn doors, decals, and placed 3D models into props_root
+	# Spawn doors, decals immediately; queue 3D .glb props across frames so low-end PCs never freeze
 	clear_2d_objects()
+	_pending_prop_spawns.clear()
+	_prop_clear_zones.clear()
 	if props_root != null:
 		for ch in props_root.get_children():
 			ch.queue_free()
@@ -351,28 +357,8 @@ func generate_slot_room(seed_val: int = -1, theme_spec: Dictionary = {}) -> Dict
 			_spawn_wall_decal(wd)
 
 		for p in fill_res["placements"]:
-			var prop_id := str(p.get("prop_id", ""))
-			var model_path := PROPS_DIR + prop_id + ".glb"
-			if not ResourceLoader.exists(model_path):
-				model_path = PROPS_DIR + prop_id + ".gltf"
-			if not ResourceLoader.exists(model_path):
-				continue
-			var packed := load(model_path) as PackedScene
-			if packed == null:
-				continue
-			var inst := packed.instantiate() as Node3D
-			if inst == null:
-				continue
-			inst.name = str(p.get("slot_id", prop_id)).replace("/", "_")
-			inst.position = Vector3(float(p["x"]), float(p["y"]), float(p["z"]))
-			inst.rotation.y = float(p["rot_y"])
-			var s := float(p.get("scale", 1.0))
-			inst.scale = Vector3(s, s, s)
-			_force_pixelated_materials(inst)
-			props_root.add_child(inst)
-			var mount := str(p.get("mount", "floor"))
-			if mount in ["floor", "corner", "surface"]:
-				_ground_instance_to_y(inst, float(p["y"]))
+			if p is Dictionary:
+				_pending_prop_spawns.append(p)
 
 	if debug_draw_slots:
 		_slot_viz.render_slots(_last_all_slots, _last_filled_ids)
@@ -480,9 +466,53 @@ func _is_mouse_over_tablet() -> bool:
 		return bool(tab.is_mouse_over_tablet())
 	return false
 
+func _pump_pending_prop_spawns() -> void:
+	if _pending_prop_spawns.is_empty() or props_root == null:
+		return
+	var start_ms := Time.get_ticks_msec()
+	var spawned := 0
+	while not _pending_prop_spawns.is_empty() and spawned < MAX_PROPS_PER_FRAME:
+		var p: Dictionary = _pending_prop_spawns.pop_front()
+		var px := float(p.get("x", 0.0))
+		var pz := float(p.get("z", 0.0))
+		var blocked := false
+		for z in _prop_clear_zones:
+			var center: Vector2 = z["xz"]
+			if Vector2(px, pz).distance_to(center) < float(z["r"]):
+				blocked = true
+				break
+		if blocked:
+			continue
+		var prop_id := str(p.get("prop_id", ""))
+		var model_path := PROPS_DIR + prop_id + ".glb"
+		if not ResourceLoader.exists(model_path):
+			model_path = PROPS_DIR + prop_id + ".gltf"
+		if not ResourceLoader.exists(model_path):
+			continue
+		var packed := load(model_path) as PackedScene
+		if packed == null:
+			continue
+		var inst := packed.instantiate() as Node3D
+		if inst == null:
+			continue
+		inst.name = str(p.get("slot_id", prop_id)).replace("/", "_")
+		inst.position = Vector3(px, float(p.get("y", 0.0)), pz)
+		inst.rotation.y = float(p.get("rot_y", 0.0))
+		var s := float(p.get("scale", 1.0))
+		inst.scale = Vector3(s, s, s)
+		_force_pixelated_materials(inst)
+		props_root.add_child(inst)
+		var mount := str(p.get("mount", "floor"))
+		if mount in ["floor", "corner", "surface"]:
+			_ground_instance_to_y(inst, float(p.get("y", 0.0)))
+		spawned += 1
+		if Time.get_ticks_msec() - start_ms >= PROP_SPAWN_BUDGET_MS:
+			break
+
 func _process(delta: float) -> void:
 	if not visible or cam == null:
 		return
+	_pump_pending_prop_spawns()
 	if not camera_locked and not _is_mouse_over_tablet():
 		var vp := get_viewport()
 		if vp != null:
@@ -1049,6 +1079,13 @@ func _apply_enemy_mat_recursive(node: Node, mat: Material) -> void:
 
 func _clear_furniture_near_enemy(enemy_xz: Vector2, min_radius: float = 2.15) -> void:
 	clear_2d_objects()
+	_prop_clear_zones.append({"xz": enemy_xz, "r": min_radius})
+	if not _pending_prop_spawns.is_empty():
+		var kept: Array[Dictionary] = []
+		for p in _pending_prop_spawns:
+			if Vector2(float(p.get("x", 0.0)), float(p.get("z", 0.0))).distance_to(enemy_xz) >= min_radius:
+				kept.append(p)
+		_pending_prop_spawns = kept
 	if props_root == null:
 		return
 	for ch in props_root.get_children():
