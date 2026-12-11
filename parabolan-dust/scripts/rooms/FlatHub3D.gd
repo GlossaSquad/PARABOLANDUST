@@ -746,7 +746,7 @@ func enter_flat() -> void:
 	var outcome := str(rs.last_loop_outcome) if rs else "first_boot"
 	if _msg_lbl != null:
 		if outcome == "final_boss_victory":
-			_msg_lbl.text = "DEMO COMPLETE (Loop #%d). Click the laptop to dive back in." % loop_n
+			_msg_lbl.text = "DEMO COMPLETE. Click the laptop to dive back in."
 		else:
 			_msg_lbl.text = "You push back from your PC. Click the laptop to go back in."
 	_ending_active = false

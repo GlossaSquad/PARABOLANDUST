@@ -287,6 +287,20 @@ func play_music(track_id: String, crossfade_sec: float = 1.2, loop_track: bool =
 	_music_b = old_player
 	return true
 
+func is_muted() -> bool:
+	var master_idx := AudioServer.get_bus_index("Master")
+	return AudioServer.is_bus_mute(master_idx) if master_idx >= 0 else false
+
+func set_muted(muted: bool) -> void:
+	var master_idx := AudioServer.get_bus_index("Master")
+	if master_idx >= 0:
+		AudioServer.set_bus_mute(master_idx, muted)
+
+func toggle_mute() -> bool:
+	var next_muted := not is_muted()
+	set_muted(next_muted)
+	return next_muted
+
 func stop_music() -> void:
 	if _music_tween and _music_tween.is_valid():
 		_music_tween.kill()

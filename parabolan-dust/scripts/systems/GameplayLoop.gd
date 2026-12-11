@@ -128,8 +128,7 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 			RoomData.RoomType.SPAWN:
 				room.completed = true
 				if detailed:
-					var loop_hint := " | Loop %d shortcut: sudo skip" % run_state.loop_count if run_state.loop_count > 1 else ""
-					lines.append("[color=gray]Commands: enter next, look, inspect <target>, st -e, inv%s[/color]" % loop_hint)
+					lines.append("[color=gray]Commands: enter next, look, inspect <target>, st -e, inv[/color]")
 
 	if detailed and not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
 		lines.append("[color=yellow]Optional Door (%s): type bonus.[/color]" % room.door_minigame_kind.replace("_", " ").to_upper())
@@ -238,13 +237,19 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 		room.completed = true
 		return {"ok": true, "lines": ["Enemy missing; room cleared."]}
 
-	# Null Auditor: Forbidden Key check
+	# Null Auditor: Forbidden Key check (*use items safely bypass the ban)
 	if e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
 		for seg in segs:
+			var raw_v := _strip_sigil(str(seg.get("verb", "")))
+			if raw_v == "use":
+				continue
 			var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
 			if full_seg.to_lower().find(run_state.boss_banned_char.to_lower()) >= 0:
 				run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
-				return {"ok": true, "lines": ["[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & Null Auditor heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, run_state.enemy_hp, e.max_hp]]}
+				return {"ok": true, "lines": [
+					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & Null Auditor heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, run_state.enemy_hp, e.max_hp],
+					"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
+				]}
 
 	var total_dmg := 0
 	var aoe_dmg := 0
@@ -262,11 +267,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 		var verb := _strip_sigil(str(seg.get("verb", "")))
 		var tokens: Array = seg.get("tokens", [])
 
-		# Flag Jammer: Verb Lock check
-		if e.tactical_rule_id == "verb_lock" and verb == run_state.last_combat_verb:
-			return {"ok": false, "bad": true, "lines": ["[color=red]Flag Jammer blocked repeated verb '%s'![/color]" % verb]}
-
-		# Normalize aliases
+		# Normalize aliases BEFORE verb_lock check so aliases (e.g. 'attack' after 'atk') cannot bypass Flag Jammer
 		match verb:
 			"a":
 				if not has_1char:
@@ -302,6 +303,10 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				verb = "ovd"
 			"symheal", "mheal":
 				verb = "mhl"
+
+		# Flag Jammer: Verb Lock check (post-normalization)
+		if e.tactical_rule_id == "verb_lock" and verb == run_state.last_combat_verb:
+			return {"ok": false, "bad": true, "lines": ["[color=red]Flag Jammer blocked repeated verb '%s'! (Rotate verbs or type 'clear')[/color]" % verb]}
 
 		stage_verbs.append(verb)
 
@@ -452,9 +457,15 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 		final_dmg = 0
 		run_state.hp = maxi(0, run_state.hp - 4)
 		lines.append("[color=red]Fluffy Rabbit countered unpiped $atk! 0 DMG & -4 HP.[/color]")
-	elif e.tactical_rule_id == "pipe_armor" and segs.size() < 2 and final_dmg > 0 and not stage_verbs.has("void"):
-		final_dmg = 0
-		lines.append("[color=red]Static Hound Pipe Armor! 0 DMG (use 2+ '|' stages).[/color]")
+	elif e.tactical_rule_id == "pipe_armor" and final_dmg > 0 and not stage_verbs.has("void"):
+		var hardened: bool = int(run_state.enemy_hp) <= int(ceil(float(e.max_hp) * 0.5))
+		var req_stages := 3 if hardened else 2
+		if segs.size() < req_stages:
+			final_dmg = 0
+			if hardened:
+				lines.append("[color=red]Static Hound Pipe Armor HARDENED (<=50%% HP)! 0 DMG (needs 3 '|' stages or 'void').[/color]")
+			else:
+				lines.append("[color=red]Static Hound Pipe Armor! 0 DMG (use 2+ '|' stages).[/color]")
 	elif e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
 		if stage_targets == run_state.boss_wire_order:
 			final_dmg += 20
@@ -735,7 +746,7 @@ static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) ->
 			run_state.last_loop_outcome = "left_stronger"
 			run_state.base_atk += 1
 			room.completed = true
-			return {"ok": true, "open_flat": true, "lines": ["[color=aqua]You hang up and step back into your Flat (+1 persistent ATK for Loop %d).[/color]" % (run_state.loop_count + 1)]}
+			return {"ok": true, "open_flat": true, "lines": ["[color=aqua]You hang up and step back into your Flat (+1 persistent ATK).[/color]"]}
 		_:
 			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: #answer <1/truth | 2/leave>"]}
 
@@ -806,7 +817,7 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 			"lines": [
 				"[color=lime]  DEMO COMPLETE — PARABOLAN DUST v0.1.1 [/color]",
 				"[color=aqua]You cleared the Final Boss! Wishlist & share if you enjoyed the demo.[/color]",
-				"[color=yellow]Returning to your Small Flat — step out the Front Door to begin Loop %d![/color]" % (run_state.loop_count + 1)
+				"[color=yellow]Returning to your Small Flat — step out the Front Door when you're ready.[/color]"
 			]
 		}
 	return {"ok": false, "bad": false, "lines": ["No exits available."]}

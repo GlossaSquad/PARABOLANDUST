@@ -19,12 +19,14 @@ const ASPECT_ALIASES := {
 }
 
 const END_TURN_OPTIONS: Array[String] = [";", "end", "done"]
+const DEV_SUDO_CODE: String = "00220011"
 
 var aspect_mode: String = "4:3"
 var music_volume: float = 0.80
 var sfx_volume: float = 0.85
 var end_turn_key: String = ";"
 var boot_count: int = 0
+var dev_sudo_unlocked: bool = false
 var cmd_history: Array[String] = []
 var aliases: Dictionary = {
 	"a": "attack",
@@ -130,6 +132,14 @@ func record_cmd_history(cmd: String, max_items: int = 50) -> void:
 		cmd_history = cmd_history.slice(cmd_history.size() - max_items)
 	_save_settings()
 
+func unlock_dev_sudo() -> void:
+	dev_sudo_unlocked = true
+	_save_settings()
+	settings_changed.emit()
+
+func is_dev_sudo_unlocked() -> bool:
+	return dev_sudo_unlocked
+
 func _apply_audio_and_controls() -> void:
 	AudioManager.set_music_volume(music_volume)
 	AudioManager.set_sfx_volume(sfx_volume)
@@ -143,6 +153,7 @@ func _save_settings() -> void:
 	cfg.set_value("controls", "end_turn_key", end_turn_key)
 	cfg.set_value("aliases", "map", aliases)
 	cfg.set_value("meta", "boot_count", boot_count)
+	cfg.set_value("dev", "sudo_unlocked", dev_sudo_unlocked)
 	cfg.set_value("terminal", "cmd_history", cmd_history)
 	cfg.save(CFG_PATH)
 
@@ -157,6 +168,7 @@ func _load_settings() -> void:
 		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 		end_turn_key = str(cfg.get_value("controls", "end_turn_key", ";"))
 		boot_count = maxi(int(cfg.get_value("meta", "boot_count", 0)), 0)
+		dev_sudo_unlocked = bool(cfg.get_value("dev", "sudo_unlocked", false))
 		var saved_aliases: Variant = cfg.get_value("aliases", "map", aliases)
 		if saved_aliases is Dictionary:
 			aliases = saved_aliases

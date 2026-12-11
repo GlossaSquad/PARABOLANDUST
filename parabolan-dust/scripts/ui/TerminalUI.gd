@@ -89,6 +89,41 @@ var _xwx_tex: Texture2D = null
 var _death_screen_active: bool = false
 var _death_can_restart: bool = false
 var _death_hint_lbl: Label = null
+var _death_tween: Tween = null
+var _death_quote_idx: int = -1
+
+const DEATH_MOTIVATIONAL_SETS: Array = [
+	[
+		"Hey. Breathe for a second.",
+		"Every crash leaves a map behind — you already know more than you did last run.",
+		"The cursor is still blinking for you. Stand back up when you're ready.",
+	],
+	[
+		"You didn't lose everything — you learned where the teeth are.",
+		"Even a broken loop still carries you forward.",
+		"Shake it off and show this place what you remember.",
+	],
+	[
+		"Rough fall. Still doesn't get the final word.",
+		"Nothing in these rooms is stronger than someone who refuses to stay down.",
+		"One more try. You've got this.",
+	],
+	[
+		"Signal dropped, not your spirit.",
+		"Every mistake just shaves another lock off the door ahead.",
+		"Boot back in when you're ready — you're closer than you think.",
+	],
+	[
+		"It's okay to fall here. Really.",
+		"Rest your hands for a heartbeat — the next run starts wiser than the last.",
+		"Keep going. You're doing better than the noise tells you.",
+	],
+	[
+		"System halted, but you're still here.",
+		"The back of this machine remembers every scar — and every trick you earned.",
+		"Pick it back up. The next loop is yours.",
+	],
+]
 var _room_loading: bool = false
 var _door_trans_rect: TextureRect = null
 var _door_trans_mat: ShaderMaterial = null
@@ -306,7 +341,7 @@ func _ensure_owo_rect() -> TextureRect:
 func _wake_from_idle_owo() -> void:
 	_idle_seconds = 0.0
 	if _death_screen_active:
-		log_output.text = ""
+		log_output.text = "\n".join(_lines)
 		return
 	if _owo_active:
 		_owo_active = false
@@ -610,7 +645,7 @@ func _submit_current() -> void:
 						for ol in out_lines:
 							_append_log(ol)
 						if launch_door_boss:
-							RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+							RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000), RunState.loop_count)
 							_spawn_stage3d_boss("door_boss")
 							for dl in DoorBossChase.format_room(RunState.active_door_boss):
 								_append_log(dl)
@@ -824,7 +859,7 @@ func _submit_current() -> void:
 							for l in out_lines:
 								_append_log(l)
 							if launch_door_boss:
-								RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+								RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000), RunState.loop_count)
 								_spawn_stage3d_boss("door_boss")
 								for dl in DoorBossChase.format_room(RunState.active_door_boss):
 									_append_log(dl)
@@ -1388,11 +1423,11 @@ func _on_flat_hub_exited() -> void:
 	RunState.active_door_minigame.clear()
 	RunState.reset_run(false)
 	RunState.save_profile()
-	_play_room_transition_tablet("LOOP %d" % RunState.loop_count, func() -> void:
+	_play_room_transition_tablet("RECONNECTING", func() -> void:
 		_apply_current_run_room_3d()
-		_append_log("[color=lime]Stepped back in — Loop #%d![/color]" % RunState.loop_count)
+		_append_log("[color=lime]You step back into the corridor.[/color]")
 		if RunState.loop_count >= 2:
-			_append_log("[color=#ff66cc][MEMORY ECHO - LOOP #%d][/color] [color=aqua]The corridor walls look familiar. Your tablet still remembers your previous run.[/color]" % RunState.loop_count)
+			_append_log("[color=#ff66cc][MEMORY ECHO][/color] [color=aqua]The corridor walls look familiar. Your tablet still remembers.[/color]")
 		for l in GameplayLoop.describe_room(RunState):
 			_append_log(l)
 		_redraw()
@@ -1415,6 +1450,9 @@ func _on_fnf_battle_finished(won: bool, score: int, max_combo: int, accuracy: fl
 			_trigger_player_death()
 	_redraw()
 
+func is_death_active() -> bool:
+	return _death_screen_active
+
 func _trigger_player_death() -> void:
 	if _death_screen_active:
 		return
@@ -1423,8 +1461,12 @@ func _trigger_player_death() -> void:
 	_owo_active = false
 	_close_dialog_menu()
 	_room_loading = false
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
 	if _door_trans_rect != null:
 		_door_trans_rect.visible = false
+	if _death_hint_lbl != null:
+		_death_hint_lbl.visible = false
 	_lines.clear()
 	_input_buf = ""
 	_cursor_pos = 0
@@ -1433,6 +1475,15 @@ func _trigger_player_death() -> void:
 
 	AudioManager.play_music("dialog_mother_sorry", 0.35, true)
 	AudioManager.play_sfx("pc_shutdown", 0.0)
+
+	# Raise the laptop/tablet up to fullscreen for the post-death message
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null:
+		if tab.has_method("reset_tablet_state"):
+			tab.reset_tablet_state()
+		if tab.has_method("play_fnaf_raise"):
+			tab.play_fnaf_raise(0.55)
+	_set_tablet_fullscreen(true, false)
 
 	var r_face := _ensure_owo_rect()
 	r_face.texture = _xwx_tex
@@ -1443,8 +1494,15 @@ func _trigger_player_death() -> void:
 	if log_output:
 		log_output.text = ""
 
+	var next_idx := randi() % DEATH_MOTIVATIONAL_SETS.size()
+	if DEATH_MOTIVATIONAL_SETS.size() > 1 and next_idx == _death_quote_idx:
+		next_idx = (next_idx + 1) % DEATH_MOTIVATIONAL_SETS.size()
+	_death_quote_idx = next_idx
+	var chosen_lines: Array = DEATH_MOTIVATIONAL_SETS[next_idx]
+
 	var tw := create_tween()
-	tw.tween_interval(1.0)
+	_death_tween = tw
+	tw.tween_interval(0.85)
 	tw.tween_property(r_face, "scale:y", 0.03, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_property(r_face, "scale:x", 0.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(r_face, "modulate:a", 0.0, 0.18)
@@ -1452,40 +1510,35 @@ func _trigger_player_death() -> void:
 		if not _death_screen_active:
 			return
 		r_face.visible = false
-		var tab := get_tree().root.find_child("Tablet3D", true, false)
-		if tab != null and tab.has_method("put_down_tablet"):
-			tab.put_down_tablet(0.95)
+		_death_can_restart = true
+		_lines.clear()
+		_lines.append("")
+		_lines.append("[center][color=#ff6b7a][b]XwX  //  SIGNAL INTERRUPTED[/b][/color][/center]")
+		_lines.append("")
+		_redraw()
 	)
-	tw.tween_interval(0.6)
+	for i in range(chosen_lines.size()):
+		var msg_line := str(chosen_lines[i])
+		tw.tween_interval(0.55 if i == 0 else 0.95)
+		tw.tween_callback(func() -> void:
+			if not _death_screen_active:
+				return
+			_lines.append("[center][color=#b8f5c8]%s[/color][/center]" % msg_line)
+			_lines.append("")
+			_redraw()
+		)
+	tw.tween_interval(0.65)
 	tw.tween_callback(func() -> void:
 		if not _death_screen_active:
 			return
-		_death_can_restart = true
-		if _death_hint_lbl == null:
-			_death_hint_lbl = Label.new()
-			_death_hint_lbl.name = "DeathHintLabel"
-			_death_hint_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-			_death_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_death_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_death_hint_lbl.z_index = 40
-			var font := load("res://assets/fonts/consolab.ttf") as Font
-			if font != null:
-				_death_hint_lbl.add_theme_font_override("font", font)
-			_death_hint_lbl.add_theme_font_size_override("font_size", 18)
-			_death_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.38, 0.92))
-			_death_hint_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-			_death_hint_lbl.add_theme_constant_override("shadow_offset_x", 2)
-			_death_hint_lbl.add_theme_constant_override("shadow_offset_y", 2)
-			var game_cont := get_tree().root.find_child("GameContainer", true, false)
-			if game_cont != null:
-				game_cont.add_child(_death_hint_lbl)
-			else:
-				add_child(_death_hint_lbl)
-		_death_hint_lbl.text = "XwX   [ENTER / SPACE: MENU]"
-		_death_hint_lbl.visible = true
+		_lines.append("")
+		_lines.append("[center][color=#ffd54f][b][ PRESS ENTER OR SPACE FOR MENU ][/b][/color][/center]")
+		_redraw()
 	)
 
 func _exit_death_screen() -> void:
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
 	_death_screen_active = false
 	_death_can_restart = false
 	if _death_hint_lbl != null:
@@ -1494,11 +1547,10 @@ func _exit_death_screen() -> void:
 		_owo_rect.visible = false
 		_owo_rect.scale = Vector2.ONE
 		_owo_rect.modulate = Color.WHITE
+	_lines.clear()
 	RunState.hp = RunState.max_hp
 	RunState.save_profile()
-	var tab := get_tree().root.find_child("Tablet3D", true, false)
-	if tab != null and tab.has_method("pick_up_tablet"):
-		tab.pick_up_tablet(0.25)
+	# _enter_startup_menu() lowers the raised laptop/tablet smoothly back down into the menu
 	_enter_startup_menu()
 
 func _execute_sudo_command(args: Array) -> void:
@@ -1614,7 +1666,25 @@ func _call_nyanbert_helper() -> void:
 	for tp in tips:
 		_append_log(tp)
 
+const SUDO_TEST_COMMANDS: Array[String] = [
+	"boss", "@boss", "@door", "@edmerge", "@flat",
+	"@debugslots", "@regenslots", "@regenfill", "@slotroom", "@validate", "@testroom",
+	"@sfx", "@music", "@intro", "@rareintro", "debug",
+]
+
+func _is_fnf_room_active() -> bool:
+	var r := RunState.get_current_room()
+	return r != null and not r.completed and r.enemy_id == "rhythm_phantom"
+
 func _execute_free_command(verb: String, args: Array) -> void:
+	if verb in SUDO_TEST_COMMANDS and not RunState.has_sudo():
+		AudioManager.play_sfx("bad_command")
+		_append_log("[color=red]Permission denied: '%s' requires sudo rights.[/color]" % verb)
+		return
+	if verb in ["fnf", "@fnf"] and not RunState.has_sudo() and not _is_fnf_room_active():
+		AudioManager.play_sfx("bad_command")
+		_append_log("[color=red]Permission denied: '%s' requires sudo rights outside a Rhythm Phantom encounter.[/color]" % verb)
+		return
 	match verb:
 		"call", "nyanbert":
 			var target := str(args[0]).strip_edges().to_lower() if not args.is_empty() else ("nyanbert" if verb == "nyanbert" else "")
@@ -1716,7 +1786,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				"door":
 					_door_prev_music = AudioManager.get_current_track() if not AudioManager.get_current_track().is_empty() else "explore"
 					AudioManager.play_music("boss_door", 0.35, true)
-					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000), RunState.loop_count)
 					_spawn_stage3d_boss("door_boss")
 					for l in DoorBossChase.format_room(RunState.active_door_boss):
 						_append_log(l)
@@ -1778,7 +1848,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				for nid in ["arp", "gio", "emma"]:
 					var nst: Dictionary = RunState.get_npc_state(nid)
 					rel_parts.append("%s:%s" % [str(nst.get("name", nid)), RunState.get_npc_attitude_label(int(nst.get("attitude", 0)))])
-				_append_log("[color=aqua]== LOOP #%d MEMORY ==[/color]" % RunState.loop_count)
+				_append_log("[color=aqua]== MEMORY ==[/color]")
 				_append_log("[color=lime]Words:[/color] %s" % words_str)
 				_append_log("[color=yellow]Clues (%d):[/color] %s" % [clue_keys.size(), clues_str])
 				_append_log("[color=aqua]Faces:[/color] %s | Ed: %s" % [" | ".join(rel_parts), ed_lbl])
@@ -2207,7 +2277,7 @@ func _handle_enter_door(args: Array) -> void:
 				for l in out_lines:
 					_append_log(l)
 				if launch_door_boss:
-					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000))
+					RunState.active_door_boss = DoorBossChase.create_state(int(Time.get_ticks_msec() % 10000), RunState.loop_count)
 					_spawn_stage3d_boss("door_boss")
 					for dl in DoorBossChase.format_room(RunState.active_door_boss):
 						_append_log(dl)
@@ -2457,7 +2527,7 @@ func _redraw() -> void:
 		log_output.text = "\n".join(_lines)
 		return
 	if _death_screen_active:
-		log_output.text = ""
+		log_output.text = "\n".join(_lines)
 		return
 	if _owo_active:
 		log_output.text = ""
@@ -2508,8 +2578,14 @@ func _redraw() -> void:
 	log_output.text = "\n".join(_lines) + "\n" + live_line + starter_hint
 
 
+var _bios_secret_buf: String = ""
+var _bios_sudo_notice: String = ""
+
 func _set_bios_open(open_state: bool) -> void:
 	_bios_open = open_state
+	_bios_secret_buf = ""
+	if not _bios_open:
+		_bios_sudo_notice = ""
 	if screen_bg:
 		screen_bg.color = BIOS_BG_COLOR if _bios_open else TERM_BG_COLOR
 	if _bios_open:
@@ -2521,6 +2597,14 @@ func _set_bios_open(open_state: bool) -> void:
 	_redraw()
 
 
+func _bios_digit_from_key(k: InputEventKey) -> String:
+	if k.keycode >= KEY_0 and k.keycode <= KEY_9:
+		return str(k.keycode - KEY_0)
+	if k.keycode >= KEY_KP_0 and k.keycode <= KEY_KP_9:
+		return str(k.keycode - KEY_KP_0)
+	return ""
+
+
 func _bios_row_count() -> int:
 	match _bios_tab:
 		0: return 3 # Aspect Ratio, Music Volume, SFX Volume
@@ -2529,6 +2613,17 @@ func _bios_row_count() -> int:
 
 
 func _handle_bios_input(k: InputEventKey) -> void:
+	if not k.echo:
+		var dig := _bios_digit_from_key(k)
+		if not dig.is_empty():
+			_bios_secret_buf = (_bios_secret_buf + dig).right(Settings.DEV_SUDO_CODE.length())
+			if _bios_secret_buf == Settings.DEV_SUDO_CODE:
+				_bios_secret_buf = ""
+				Settings.unlock_dev_sudo()
+				AudioManager.play_sfx("info_attained", 0.0)
+				_bios_sudo_notice = "[color=#ff66cc][b][SUDO RIGHTS GRANTED] Boss/room test commands unlocked.[/b][/color]"
+				_redraw()
+				return
 	if k.keycode == KEY_TAB or k.physical_keycode == KEY_TAB or k.keycode == KEY_BACKTAB:
 		if k.echo:
 			return
@@ -2659,6 +2754,13 @@ func _redraw_bios() -> void:
 		out.append("[color=#6ee787]Team          :[/color] GlossaSquad")
 		out.append("[color=#40f259]With great help from Antigravity[/color]")
 		out.append("[color=#6ee787]Discord       :[/color] [url=https://discord.gg/DSCk7Wz4P][color=yellow][u]OwO[/u][/color][/url]")
+
+	if not _bios_sudo_notice.is_empty():
+		out.append("")
+		out.append(_bios_sudo_notice)
+	elif Settings.is_dev_sudo_unlocked():
+		out.append("")
+		out.append("[color=#ff66cc][SUDO ACTIVE][/color]")
 
 	log_output.text = "\n".join(out) + "[/left]"
 
@@ -3308,7 +3410,7 @@ func _redraw_startup_menu() -> void:
 		var item: Dictionary = IntroSequenceData.STARTUP_MENU_ITEMS[i]
 		var lbl := str(item["label"])
 		if str(item.get("id", "")) == "continue":
-			lbl = "CONTINUE (LOOP %d)" % RunState.loop_count if has_save else "CONTINUE [NO SAVE]"
+			lbl = "CONTINUE" if has_save else "CONTINUE [NO SAVE]"
 		out.append(_format_list_row(i, lbl, i == _menu_row, 26))
 	log_output.text = "[left]" + "\n".join(out) + "[/left]"
 

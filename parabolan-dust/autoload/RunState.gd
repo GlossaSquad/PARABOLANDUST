@@ -11,12 +11,78 @@ const SAVE_PATH := "user://save_profile.json"
 const TUTORIAL_MARKER_PATH := "user://tutorial_machine.json"
 const STANDALONE_SAVE_PATH := "user://parabolan_player_save.json"
 const STANDALONE_TUTORIAL_MARKER_PATH := "user://parabolan_player_tutorial.json"
+const INSTALL_MANIFEST_NAME := "install_manifest.json"
+const SAVE_SCHEMA_VERSION := 2
+
+var _cached_install_id: String = ""
+var _install_id_checked: bool = false
 
 func _get_save_path() -> String:
 	return STANDALONE_SAVE_PATH if OS.has_feature("standalone") else SAVE_PATH
 
 func _get_tutorial_marker_path() -> String:
 	return STANDALONE_TUTORIAL_MARKER_PATH if OS.has_feature("standalone") else TUTORIAL_MARKER_PATH
+
+func get_install_id() -> String:
+	if _install_id_checked:
+		return _cached_install_id
+	_install_id_checked = true
+	var candidates: Array[String] = []
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	if not exe_dir.is_empty():
+		candidates.append(exe_dir.path_join(INSTALL_MANIFEST_NAME))
+	candidates.append("user://" + INSTALL_MANIFEST_NAME)
+	for path in candidates:
+		if FileAccess.file_exists(path):
+			var f := FileAccess.open(path, FileAccess.READ)
+			if f != null:
+				var raw := f.get_as_text()
+				f.close()
+				var parsed = JSON.parse_string(raw)
+				if typeof(parsed) == TYPE_DICTIONARY:
+					var iid := str((parsed as Dictionary).get("install_id", "")).strip_edges()
+					if not iid.is_empty():
+						_cached_install_id = iid
+						return _cached_install_id
+	return ""
+
+func _is_save_owned_by_this_install(pd: Dictionary, cur_machine_id: String = "") -> bool:
+	var cur_mid := cur_machine_id.strip_edges() if not cur_machine_id.strip_edges().is_empty() else get_machine_fingerprint()
+	var saved_owner := str(pd.get("save_machine_id", "")).strip_edges()
+	if not saved_owner.is_empty() and not cur_mid.is_empty() and saved_owner != cur_mid:
+		return false
+	var cur_iid := get_install_id()
+	if not cur_iid.is_empty():
+		var saved_iid := str(pd.get("install_id", "")).strip_edges()
+		if saved_iid != cur_iid:
+			return false
+	return true
+
+func _write_json_atomic(path: String, data: Dictionary) -> bool:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	var abs_path := ProjectSettings.globalize_path(path)
+	var abs_tmp := ProjectSettings.globalize_path(tmp)
+	var abs_bak := abs_path + ".bak"
+	if FileAccess.file_exists(path):
+		DirAccess.rename_absolute(abs_path, abs_bak)
+	return DirAccess.rename_absolute(abs_tmp, abs_path) == OK
+
+func _read_json_with_backup(path: String) -> Dictionary:
+	for p in [path, path + ".bak"]:
+		if FileAccess.file_exists(p):
+			var f := FileAccess.open(p, FileAccess.READ)
+			if f != null:
+				var raw := f.get_as_text()
+				f.close()
+				var parsed = JSON.parse_string(raw)
+				if typeof(parsed) == TYPE_DICTIONARY:
+					return parsed as Dictionary
+	return {}
 
 ## Terminal & Run State (persists across rooms within a run; resets on loop end).
 ## Room acts as orchestrator using this Terminal state + RoomData Event + Current Status.
@@ -223,28 +289,15 @@ static func get_machine_fingerprint() -> String:
 	return ("env:" + "|".join(parts)).sha256_text()
 
 func _write_tutorial_marker(machine_id: String) -> bool:
-	var f := FileAccess.open(_get_tutorial_marker_path(), FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_string(JSON.stringify({
-		"version": 1,
+	return _write_json_atomic(_get_tutorial_marker_path(), {
+		"version": SAVE_SCHEMA_VERSION,
 		"completed": true,
 		"machine_id": machine_id,
-	}, "\t"))
-	f.close()
-	return true
+		"install_id": get_install_id(),
+	})
 
 func _read_tutorial_marker() -> Dictionary:
-	var mpath := _get_tutorial_marker_path()
-	if not FileAccess.file_exists(mpath):
-		return {}
-	var f := FileAccess.open(mpath, FileAccess.READ)
-	if f == null:
-		return {}
-	var raw := f.get_as_text()
-	f.close()
-	var parsed = JSON.parse_string(raw)
-	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+	return _read_json_with_backup(_get_tutorial_marker_path())
 
 func mark_tutorial_completed(machine_id: String = "", persist: bool = true) -> void:
 	var mid := machine_id.strip_edges() if not machine_id.strip_edges().is_empty() else get_machine_fingerprint()
@@ -262,7 +315,10 @@ func is_tutorial_completed_on_this_machine(current_machine_id: String = "") -> b
 		return true
 	if override_id.is_empty():
 		var m := _read_tutorial_marker()
-		if bool(m.get("completed", false)) and str(m.get("machine_id", "")) == cur_id:
+		var cur_iid := get_install_id()
+		var marker_iid := str(m.get("install_id", "")).strip_edges()
+		var iid_ok := cur_iid.is_empty() or marker_iid == cur_iid
+		if bool(m.get("completed", false)) and str(m.get("machine_id", "")) == cur_id and iid_ok:
 			tutorial_completed = true
 			tutorial_machine_id = cur_id
 			return true
@@ -270,39 +326,35 @@ func is_tutorial_completed_on_this_machine(current_machine_id: String = "") -> b
 
 func _load_persistent_tablet_back() -> void:
 	var cur_id := get_machine_fingerprint()
+	var cur_iid := get_install_id()
 	var marker := _read_tutorial_marker()
-	var marker_matched := bool(marker.get("completed", false)) and str(marker.get("machine_id", "")) == cur_id
+	var marker_iid_ok := cur_iid.is_empty() or str(marker.get("install_id", "")).strip_edges() == cur_iid
+	var marker_matched := bool(marker.get("completed", false)) and str(marker.get("machine_id", "")) == cur_id and marker_iid_ok
 	if marker_matched:
 		tutorial_completed = true
 		tutorial_machine_id = cur_id
-	var spath := _get_save_path()
-	if not FileAccess.file_exists(spath):
+	var pd := _read_json_with_backup(_get_save_path())
+	if pd.is_empty():
 		return
-	var f := FileAccess.open(spath, FileAccess.READ)
-	if f == null:
+	if not _is_save_owned_by_this_install(pd, cur_id):
 		return
-	var raw := f.get_as_text()
-	f.close()
-	var parsed = JSON.parse_string(raw)
-	if typeof(parsed) == TYPE_DICTIONARY:
-		var pd: Dictionary = parsed
-		var saved_owner := str(pd.get("save_machine_id", "")).strip_edges()
-		if not saved_owner.is_empty() and not cur_id.is_empty() and saved_owner != cur_id:
-			return
-		_apply_tablet_back_dict(pd)
-		if not marker_matched:
-			var saved_mid := str(pd.get("tutorial_machine_id", "")).strip_edges()
-			var saved_done := bool(pd.get("tutorial_completed", false))
-			if not saved_mid.is_empty():
-				tutorial_machine_id = saved_mid
-				tutorial_completed = saved_done
-			elif saved_done and not cur_id.is_empty():
-				tutorial_completed = true
-				tutorial_machine_id = cur_id
-				_write_tutorial_marker(cur_id)
-		tablet_back_changed.emit()
+	_apply_tablet_back_dict(pd)
+	if not marker_matched:
+		var saved_mid := str(pd.get("tutorial_machine_id", "")).strip_edges()
+		var saved_done := bool(pd.get("tutorial_completed", false))
+		if not saved_mid.is_empty():
+			tutorial_machine_id = saved_mid
+			tutorial_completed = saved_done
+		elif saved_done and not cur_id.is_empty():
+			tutorial_completed = true
+			tutorial_machine_id = cur_id
+			_write_tutorial_marker(cur_id)
+	tablet_back_changed.emit()
 
 func has_sudo() -> bool:
+	var st := get_node_or_null("/root/Settings")
+	if st != null and st.has_method("is_dev_sudo_unlocked") and bool(st.is_dev_sudo_unlocked()):
+		return true
 	return inventory_codes.has("sudo")
 
 func is_hungry_or_thirsty() -> bool:
@@ -505,32 +557,22 @@ func mark_dialogue_read(dlg_id: String) -> bool:
 	return true
 
 func has_save_profile() -> bool:
-	var spath := _get_save_path()
-	if not FileAccess.file_exists(spath):
+	var pd := _read_json_with_backup(_get_save_path())
+	if pd.is_empty():
 		return false
-	var f := FileAccess.open(spath, FileAccess.READ)
-	if f == null:
-		return false
-	var raw := f.get_as_text()
-	f.close()
-	var parsed = JSON.parse_string(raw)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	var saved_owner := str((parsed as Dictionary).get("save_machine_id", "")).strip_edges()
-	var cur_id := get_machine_fingerprint()
-	if not saved_owner.is_empty() and not cur_id.is_empty() and saved_owner != cur_id:
-		return false
-	return true
+	return _is_save_owned_by_this_install(pd)
 
 func delete_save_profile() -> void:
 	var spath := _get_save_path()
-	if FileAccess.file_exists(spath):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(spath))
+	for p in [spath, spath + ".bak", spath + ".tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 func save_profile() -> bool:
 	var data := {
-		"version": 1,
+		"version": SAVE_SCHEMA_VERSION,
 		"save_machine_id": get_machine_fingerprint(),
+		"install_id": get_install_id(),
 		"run_seed": run_seed,
 		"loop_count": loop_count,
 		"last_loop_outcome": last_loop_outcome,
@@ -564,25 +606,12 @@ func save_profile() -> bool:
 		"emma_boss_losses": emma_boss_losses,
 		"completed_rooms": _serialize_completed_rooms(),
 	}
-	var f := FileAccess.open(_get_save_path(), FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_string(JSON.stringify(data, "\t"))
-	f.close()
-	return true
+	return _write_json_atomic(_get_save_path(), data)
 
 func load_profile() -> bool:
-	if not has_save_profile():
+	var d := _read_json_with_backup(_get_save_path())
+	if d.is_empty() or not _is_save_owned_by_this_install(d):
 		return false
-	var f := FileAccess.open(_get_save_path(), FileAccess.READ)
-	if f == null:
-		return false
-	var raw := f.get_as_text()
-	f.close()
-	var parsed = JSON.parse_string(raw)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	var d: Dictionary = parsed
 	run_seed = int(d.get("run_seed", hash("loaded_run")))
 	loop_count = maxi(1, int(d.get("loop_count", 1)))
 	last_loop_outcome = str(d.get("last_loop_outcome", "continue"))
@@ -1147,8 +1176,14 @@ func roll_boss_twist(e) -> void:
 		pool.shuffle()
 		boss_wire_order = [pool[0], pool[1], pool[2]]
 	elif e.tactical_rule_id == "forbidden_key":
-		var chars := ["a", "e", "t", "|"]
-		boss_banned_char = chars[randi() % chars.size()]
+		var chars := ["a", "e", "t", "f", "|"]
+		var candidates: Array[String] = []
+		for ch in chars:
+			if ch != boss_banned_char:
+				candidates.append(ch)
+		if candidates.is_empty():
+			candidates = chars
+		boss_banned_char = candidates[randi() % candidates.size()]
 
 func _generate_shop_stock(floor_idx: int) -> void:
 	shop_stock.clear()

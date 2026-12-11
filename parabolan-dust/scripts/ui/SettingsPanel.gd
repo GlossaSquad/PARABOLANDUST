@@ -10,6 +10,7 @@ const TABS: Array[String] = ["DISPLAY & AUDIO", "CONTROLS", "ALIASES", "CREDITS"
 var _font: Font
 var _tab_idx: int = 0
 var _row_idx: int = 0
+var _secret_buf: String = ""
 
 var _bios_root: PanelContainer
 var _tab_bar: HBoxContainer
@@ -40,8 +41,17 @@ func _ready() -> void:
 
 func toggle_open() -> void:
 	visible = not visible
+	_secret_buf = ""
 	if visible:
 		_rebuild_tab()
+
+
+func _digit_from_key(k: InputEventKey) -> String:
+	if k.keycode >= KEY_0 and k.keycode <= KEY_9:
+		return str(k.keycode - KEY_0)
+	if k.keycode >= KEY_KP_0 and k.keycode <= KEY_KP_9:
+		return str(k.keycode - KEY_KP_0)
+	return ""
 
 
 func _input(event: InputEvent) -> void:
@@ -54,6 +64,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if not visible:
 		return
+	if not k.echo:
+		var d := _digit_from_key(k)
+		if not d.is_empty():
+			_secret_buf = (_secret_buf + d).right(Settings.DEV_SUDO_CODE.length())
+			if _secret_buf == Settings.DEV_SUDO_CODE:
+				_secret_buf = ""
+				Settings.unlock_dev_sudo()
+				AudioManager.play_sfx("info_attained", 0.0)
+				if _footer_lbl != null:
+					_footer_lbl.text = "[SUDO RIGHTS GRANTED] Full test & debug access unlocked."
+				get_viewport().set_input_as_handled()
+				return
 
 	match k.keycode:
 		KEY_F10:

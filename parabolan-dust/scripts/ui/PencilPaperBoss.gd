@@ -55,6 +55,9 @@ func start_boss() -> void:
 	_active = true
 	visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	var rs := _get_rs()
+	var repeat_bonus := 15 if (rs != null and int(rs.get("loop_count")) >= 2) else 0
+	_boss_max_hp = 60 + repeat_bonus
 	_boss_hp = _boss_max_hp
 	_strokes.clear()
 	_drawing = false

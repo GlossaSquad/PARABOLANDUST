@@ -119,7 +119,9 @@ func _init_minesweeper() -> void:
 	var placed := 0
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	while placed < MS_MINES:
+	var rs := _get_rs()
+	var mine_target := MS_MINES + (1 if (rs != null and int(rs.get("loop_count")) >= 2) else 0)
+	while placed < mine_target:
 		var idx := rng.randi_range(0, MS_W * MS_H - 1)
 		if not _ms_mines[idx]:
 			_ms_mines[idx] = true
@@ -132,7 +134,9 @@ func _init_paint() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var placed := 0
-	while placed < 5:
+	var rs_p := _get_rs()
+	var corrupt_target := 7 if (rs_p != null and int(rs_p.get("loop_count")) >= 2) else 5
+	while placed < corrupt_target:
 		var idx := rng.randi_range(0, PT_W * PT_H - 1)
 		if not _pt_corrupt[idx]:
 			_pt_corrupt[idx] = true

@@ -140,6 +140,11 @@ jobs:
           $ErrorActionPreference = "Stop"
           & .\build_exe.ps1
 
+      - name: Build Windows installer (ParabolanDust-Setup.exe)
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build_installer.ps1 -SkipExeBuild
+
       - name: Build Linux executable
         run: |
           $ErrorActionPreference = "Stop"
@@ -148,7 +153,7 @@ jobs:
       - name: Verify executables in builds/
         run: |
           $ErrorActionPreference = "Stop"
-          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust.x86_64")
+          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64")
           foreach ($path in $expected) {
               if (-not (Test-Path $path)) {
                   throw "Missing build output: $path"
@@ -184,8 +189,8 @@ jobs:
           }
 
           $shortSha = $env:COMMIT_SHA.Substring(0, 7)
-          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust.x86_64")
-          $notes = "Automated build from master ($shortSha). Executables: ParabolanDust.exe (Windows x64), ParabolanDust.x86_64 (Linux x64)."
+          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64")
+          $notes = "Automated build from master ($shortSha). Installers & Executables: ParabolanDust-Setup.exe (Windows Installer with fresh per-PC DB), ParabolanDust.exe (Windows x64 portable), ParabolanDust.x86_64 (Linux x64)."
 
           $prevPref = $ErrorActionPreference
           $ErrorActionPreference = "Continue"

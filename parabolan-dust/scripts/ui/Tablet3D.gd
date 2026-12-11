@@ -371,6 +371,10 @@ func _is_startup_active() -> bool:
 	var term := _get_terminal_ui()
 	return term != null and term.has_method("is_startup_active") and bool(term.is_startup_active())
 
+func _is_death_active() -> bool:
+	var term := _get_terminal_ui()
+	return term != null and term.has_method("is_death_active") and bool(term.is_death_active())
+
 func _is_bsod_active() -> bool:
 	var term := _get_terminal_ui()
 	if term == null:
@@ -396,7 +400,7 @@ func handle_root_mouse_event(event: InputEventMouse) -> bool:
 	return terminal_viewport.is_input_handled()
 
 func _input(event: InputEvent) -> void:
-	var in_startup := _is_startup_active()
+	var in_startup := _is_startup_active() or _is_death_active()
 	if event is InputEventKey:
 		var k_tilde := event as InputEventKey
 		if not in_startup and k_tilde.pressed and not k_tilde.echo and (k_tilde.keycode == KEY_QUOTELEFT or k_tilde.physical_keycode == KEY_QUOTELEFT):
@@ -407,6 +411,12 @@ func _input(event: InputEvent) -> void:
 					put_down_tablet(0.28)
 				get_viewport().set_input_as_handled()
 				return
+		if (is_stowed() or _is_startup_active()) and k_tilde.pressed and not k_tilde.echo and not k_tilde.ctrl_pressed and not k_tilde.alt_pressed and (k_tilde.keycode == KEY_M or k_tilde.physical_keycode == KEY_M):
+			var am := _get_am()
+			if am != null and am.has_method("toggle_mute"):
+				am.toggle_mute()
+			get_viewport().set_input_as_handled()
+			return
 	if is_stowed():
 		return
 	if event is InputEventKey:

@@ -56,4 +56,37 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 fi
 
-echo "Linux setup complete! Launch the game with: ./play_linux.sh (or Parabolan Dust app icon)"
+# Initialize fresh per-PC DB (loops, characters, clues, tutorial)
+USER_DATA_DIR="$DATA_HOME/godot/app_userdata/ParabolanDust"
+mkdir -p "$USER_DATA_DIR"
+rm -f \
+  "$USER_DATA_DIR/parabolan_player_save.json" \
+  "$USER_DATA_DIR/parabolan_player_save.json.bak" \
+  "$USER_DATA_DIR/parabolan_player_save.json.tmp" \
+  "$USER_DATA_DIR/parabolan_player_tutorial.json" \
+  "$USER_DATA_DIR/parabolan_player_tutorial.json.bak" \
+  "$USER_DATA_DIR/parabolan_player_tutorial.json.tmp" \
+  "$USER_DATA_DIR/save_profile.json" \
+  "$USER_DATA_DIR/save_profile.json.bak" \
+  "$USER_DATA_DIR/tutorial_machine.json"
+
+if command -v uuidgen >/dev/null 2>&1; then
+  INSTALL_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+elif [[ -r /proc/sys/kernel/random/uuid ]]; then
+  INSTALL_ID="$(cat /proc/sys/kernel/random/uuid)"
+else
+  INSTALL_ID="linux-$(date +%s)-$$"
+fi
+APP_VER="0.1.6-demo"
+[[ -f "$ROOT_DIR/VERSION" ]] && APP_VER="$(tr -d '\r\n' < "$ROOT_DIR/VERSION")"
+cat > "$USER_DATA_DIR/install_manifest.json" <<EOF
+{
+  "version": 1,
+  "app_version": "$APP_VER",
+  "install_id": "$INSTALL_ID",
+  "fresh_db": true
+}
+EOF
+
+echo "Linux setup complete! Fresh DB ID: $INSTALL_ID"
+echo "Launch the game with: ./play_linux.sh (or Parabolan Dust app icon)"

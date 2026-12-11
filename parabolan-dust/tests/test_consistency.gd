@@ -277,6 +277,9 @@ func _process(_delta: float) -> bool:
 		var rs2: Node = root.get_node_or_null("RunState")
 		if rs2 != null:
 			rs2.reset_run(true)
+		var rs_bsod: Node = root.get_node_or_null("RunState")
+		if rs_bsod != null:
+			rs_bsod.add_item("sudo")
 		term._execute_free_command("boss", ["bsod"])
 		return false
 	if _step == 5:
@@ -512,12 +515,78 @@ func _process(_delta: float) -> bool:
 				if not bool(r_lap.get("ok", false)) or not bool(r_sgn.get("ok", false)) or str(r_lap["lines"][0]) == str(r_sgn["lines"][0]):
 					failures.append("CHK-CODE-26 failed: inspecting 'laptop' and 'sign' must succeed with distinct descriptions")
 
+		# CHK-CODE-27: Death motivational screen API & per-PC / per-install fresh DB isolation
+		if term != null:
+			if not term.has_method("is_death_active"):
+				failures.append("CHK-CODE-27 failed: TerminalUI missing is_death_active()")
+			if term.DEATH_MOTIVATIONAL_SETS.size() < 3:
+				failures.append("CHK-CODE-27 failed: TerminalUI.DEATH_MOTIVATIONAL_SETS must have >= 3 sets")
+		if rs3 != null:
+			var cur_fp27: String = rs3.get_machine_fingerprint()
+			var prev_iid_checked: bool = bool(rs3._install_id_checked)
+			var prev_iid_val: String = str(rs3._cached_install_id)
+			rs3._install_id_checked = true
+			rs3._cached_install_id = "install-pc-a"
+			if not rs3._is_save_owned_by_this_install({"save_machine_id": cur_fp27, "install_id": "install-pc-a"}, cur_fp27):
+				failures.append("CHK-CODE-27 failed: matching machine + install_id save must be accepted")
+			if rs3._is_save_owned_by_this_install({"save_machine_id": cur_fp27, "install_id": "install-pc-b"}, cur_fp27):
+				failures.append("CHK-CODE-27 failed: mismatched install_id save must be rejected for fresh DB")
+			if rs3._is_save_owned_by_this_install({"save_machine_id": "other-pc-fp", "install_id": "install-pc-a"}, cur_fp27):
+				failures.append("CHK-CODE-27 failed: mismatched machine fingerprint save must be rejected")
+			rs3._install_id_checked = prev_iid_checked
+			rs3._cached_install_id = prev_iid_val
+
+		# CHK-CODE-28: Enemy gimmick fixes (Flag Jammer alias block, Static Hound <=50% 3-stage armor) & Settings 00220011 sudo gate
+		if rs3 != null:
+			# Flag Jammer blocks alias 'attack' right after 'atk'
+			rs3.reset_run(true)
+			rs3.debug_spawn_enemy("flag_jammer")
+			GameplayLoop.execute_action(rs3, CommandParser.parse_command("$atk", 30, ";"))
+			var fj_alias := GameplayLoop.execute_action(rs3, CommandParser.parse_command("$attack", 30, ";"))
+			if bool(fj_alias.get("ok", true)):
+				failures.append("CHK-CODE-28 failed: Flag Jammer must block alias 'attack' after 'atk'")
+			# Static Hound <=50% HP requires 3-stage pipe
+			rs3.reset_run(true)
+			rs3.debug_spawn_enemy("static_hound")
+			rs3.enemy_hp = 20
+			if not rs3.combat_enemies.is_empty():
+				rs3.combat_enemies[0]["hp"] = 20
+			var sh_2stage := GameplayLoop.execute_action(rs3, CommandParser.parse_command("$foc | atk", 30, ";"))
+			if rs3.enemy_hp < 20:
+				failures.append("CHK-CODE-28 failed: Static Hound <=50%% HP must block 2-stage pipe (%s)" % str(sh_2stage))
+			var sh_3stage := GameplayLoop.execute_action(rs3, CommandParser.parse_command("$foc | def | atk", 30, ";"))
+			if rs3.enemy_hp >= 20:
+				failures.append("CHK-CODE-28 failed: Static Hound <=50%% HP must take DMG from 3-stage pipe (%s)" % str(sh_3stage))
+		if term != null and rs3 != null:
+			var st_node := root.get_node_or_null("Settings")
+			var prev_dev_sudo := bool(st_node.dev_sudo_unlocked) if st_node != null else false
+			if st_node != null:
+				st_node.dev_sudo_unlocked = false
+			rs3.inventory_codes.erase("sudo")
+			var before_deny: int = term._lines.size()
+			term._execute_free_command("@testroom", [])
+			var deny_out := "\n".join(term._lines.slice(before_deny))
+			if deny_out.find("Permission denied") < 0:
+				failures.append("CHK-CODE-28 failed: @testroom must be denied without sudo rights")
+			# Simulate typing secret combo 00220011 in BIOS Settings
+			term._set_bios_open(true)
+			for ch in "00220011":
+				var ev := InputEventKey.new()
+				ev.pressed = true
+				ev.keycode = KEY_0 + int(ch)
+				term._handle_bios_input(ev)
+			term._set_bios_open(false)
+			if st_node == null or not bool(st_node.is_dev_sudo_unlocked()) or not bool(rs3.has_sudo()):
+				failures.append("CHK-CODE-28 failed: typing 00220011 in BIOS Settings must grant sudo rights")
+			if st_node != null:
+				st_node.dev_sudo_unlocked = prev_dev_sudo
+
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..26)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..28)")
 			quit(0)
 		else:
 			for f in failures:

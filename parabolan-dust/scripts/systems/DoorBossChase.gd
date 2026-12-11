@@ -8,10 +8,11 @@ extends RefCounted
 const TOTAL_ROOMS := 4
 const DIRS: Array[String] = ["left", "center", "right"]
 
-static func create_state(seed_val: int = 1) -> Dictionary:
+static func create_state(seed_val: int = 1, repeat_tier: int = 1) -> Dictionary:
+	var rooms_n := TOTAL_ROOMS + (1 if repeat_tier >= 2 else 0)
 	var st := {
 		"room_num": 1,
-		"total_rooms": TOTAL_ROOMS,
+		"total_rooms": rooms_n,
 		"seed": seed_val,
 		"safe_dir": "center",
 		"trap_dir": "left",
