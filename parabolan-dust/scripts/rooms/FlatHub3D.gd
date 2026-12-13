@@ -839,6 +839,9 @@ func enter_flat_demo_ending() -> void:
 	tw.tween_callback(_show_demo_end_card)
 
 func _show_demo_end_card() -> void:
+	var am := _get_am()
+	if am and am.has_method("play_music"):
+		am.play_music("ending_credits", 0.6, true)
 	if _ending_overlay == null or not is_instance_valid(_ending_overlay):
 		_ending_overlay = ColorRect.new()
 		_ending_overlay.name = "DemoEndOverlay"

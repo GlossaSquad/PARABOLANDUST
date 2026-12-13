@@ -87,6 +87,8 @@ var _npc_last_stage: int = -1
 var _meow_obj: RoomBillboard2D = null
 var _meow_paw_obj: RoomBillboard2D = null
 var _world_2d_root: Node3D = null
+var _shop_items_root: Node3D = null
+var _shop_time: float = 0.0
 var debug_draw_slots: bool = false
 @export_range(0.1, 1.0, 0.05) var wall_density: float = 0.75
 @export_range(0.1, 1.0, 0.05) var floor_density: float = 0.65
@@ -420,6 +422,7 @@ func _apply_room_atmosphere(spec: Dictionary) -> void:
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as CanvasItem
 	if r3d_cont and r3d_cont.material is ShaderMaterial:
 		(r3d_cont.material as ShaderMaterial).set_shader_parameter("memory_load", float(spec.get("memory_load", 0.4)))
+
 	_update_low_hp_render_effects()
 
 
@@ -641,6 +644,22 @@ func _process(delta: float) -> void:
 			_play_npc_voice_blip()
 			_npc_talk_sfx_cd = 0.15
 
+	if _shop_items_root != null and _shop_items_root.get_child_count() > 0:
+		_shop_time += delta
+		for ch in _shop_items_root.get_children():
+			if ch is Node3D:
+				var by := float(ch.get_meta("base_y", 0.92))
+				var ph := float(ch.get_meta("phase", 0.0))
+				(ch as Node3D).position.y = by + sin(_shop_time * 2.4 + ph) * 0.055
+
+	if _shop_items_root != null and _shop_items_root.get_child_count() > 0:
+		_shop_time += delta
+		for ch in _shop_items_root.get_children():
+			if ch is Node3D:
+				var by := float(ch.get_meta("base_y", 0.92))
+				var ph := float(ch.get_meta("phase", 0.0))
+				(ch as Node3D).position.y = by + sin(_shop_time * 2.4 + ph) * 0.055
+
 	_update_low_hp_render_effects()
 
 func apply_room_spec(spec: Dictionary) -> void:
@@ -688,6 +707,7 @@ func apply_room_spec(spec: Dictionary) -> void:
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as CanvasItem
 	if r3d_cont and r3d_cont.material is ShaderMaterial:
 		(r3d_cont.material as ShaderMaterial).set_shader_parameter("memory_load", float(spec.get("memory_load", 0.4)))
+
 	_update_low_hp_render_effects()
 
 	_ensure_slot_viz()
@@ -1049,6 +1069,36 @@ func clear_enemy() -> void:
 	_enemy_hit_flash = 0.0
 	_enemy_attack_lunge = 0.0
 
+func show_enemy_dead(fallback_enemy_id: String = "") -> void:
+	_enemy_hover = false
+	_enemy_base_y = 0.0
+	_enemy_hit_flash = 0.0
+	_enemy_attack_lunge = 0.0
+	_enemy_attack_frames.clear()
+	_enemy_hurt_frames.clear()
+	if _enemy_root == null:
+		return
+	for ch in _enemy_root.get_children():
+		if not (ch is Node3D):
+			continue
+		var pivot := ch as Node3D
+		pivot.position.y = 0.0
+		for sub in pivot.get_children():
+			if sub is RoomBillboard2D:
+				var bb := sub as RoomBillboard2D
+				var eid := fallback_enemy_id
+				if bb.name.begins_with("EnemyBillboard_"):
+					eid = bb.name.substr("EnemyBillboard_".length())
+				var folder := "emma" if eid == "motherly_figure" else eid
+				var dead_path := PNGS_DIR + folder + "/dead.png"
+				if ResourceLoader.exists(dead_path) or FileAccess.file_exists(ProjectSettings.globalize_path(dead_path)):
+					bb.set_jitter(0.0)
+					bb.set_idle_frames([dead_path], 1.0, _enemy_pixel_h)
+					bb._world_height = minf(bb._world_height, 1.05)
+					bb.set_texture_from_path(dead_path, _enemy_pixel_h)
+			elif sub is OmniLight3D:
+				(sub as OmniLight3D).light_energy = 0.35
+
 func play_enemy_hit_flash() -> void:
 	_enemy_hit_flash = 1.0
 	if _enemy_billboard != null and is_instance_valid(_enemy_billboard):
@@ -1342,6 +1392,55 @@ func _ensure_world_2d_root() -> void:
 		_world_2d_root = Node3D.new()
 		_world_2d_root.name = "World2DObjectsRoot"
 		add_child(_world_2d_root)
+
+func clear_shop_items() -> void:
+	if _shop_items_root != null:
+		for ch in _shop_items_root.get_children():
+			ch.queue_free()
+
+func spawn_shop_items(shop_stock: Array) -> void:
+	if _shop_items_root == null:
+		_shop_items_root = Node3D.new()
+		_shop_items_root.name = "ShopItemsRoot"
+		add_child(_shop_items_root)
+	clear_shop_items()
+	var n := shop_stock.size()
+	if n == 0:
+		return
+	var spacing := 0.88
+	var start_x := -0.5 * float(n - 1) * spacing
+	for i in range(n):
+		var slot: Dictionary = shop_stock[i]
+		var code := str(slot.get("code", "")).to_lower()
+		var price := int(slot.get("price", 0))
+		var sold := bool(slot.get("sold", false))
+		var pivot := Node3D.new()
+		pivot.name = "ShopItem_%d_%s" % [i, code]
+		var base_y := 0.92
+		pivot.position = Vector3(start_x + float(i) * spacing, base_y, ENEMY_BASE_Z + 0.95)
+		pivot.set_meta("base_y", base_y)
+		pivot.set_meta("phase", float(i) * 0.85)
+		_shop_items_root.add_child(pivot)
+
+		var tex_path := "res://assets/pngs/items/%s.png" % code
+		var bb := RoomBillboard2D.new()
+		bb.name = "ItemSprite_" + code
+		pivot.add_child(bb)
+		bb.setup(tex_path, 0.48, 32, true, 0.0)
+		if sold:
+			bb.set_base_tint(Color(0.38, 0.38, 0.42, 0.55))
+
+		var lbl := Label3D.new()
+		lbl.name = "PriceLabel"
+		lbl.text = "SOLD" if sold else "%s %dc" % [code, price]
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.pixel_size = 0.0042
+		lbl.font_size = 24
+		lbl.outline_size = 6
+		lbl.modulate = Color(0.55, 0.55, 0.60, 0.85) if sold else Color(1.0, 0.86, 0.32, 1.0)
+		lbl.outline_modulate = Color(0.04, 0.05, 0.08, 0.95)
+		lbl.position = Vector3(0.0, -0.14, 0.02)
+		pivot.add_child(lbl)
 
 func clear_2d_objects() -> void:
 	if _world_2d_root != null:

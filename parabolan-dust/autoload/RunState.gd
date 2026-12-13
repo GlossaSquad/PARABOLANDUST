@@ -174,6 +174,20 @@ const UNIQUE_RUN_COMMAND_POOL: Array[Dictionary] = [
 	{"verb": "static", "cmd": "static", "desc": "crackles with a static that lingers"},
 	{"verb": "void", "cmd": "void", "desc": "feels sharp enough to slip right past heavy armor"},
 	{"verb": "echo", "cmd": "echo", "desc": "leaves a second strike ringing behind it"},
+	{"verb": "flare", "cmd": "flare", "desc": "sears the target and boosts your next focus"},
+	{"verb": "null", "cmd": "null", "desc": "erases enemy momentum and shields you slightly"},
+	{"verb": "rift", "cmd": "rift", "desc": "tears across all foes in the room"},
+	{"verb": "volt", "cmd": "volt", "desc": "zaps hard and shocks the target with static"},
+	{"verb": "spike", "cmd": "spike", "desc": "jabs forward with heavy piercing force"},
+	{"verb": "mend", "cmd": "mend", "desc": "knits your shell back together mid-fight"},
+	{"verb": "arc", "cmd": "arc", "desc": "jumps between targets with a crackling spark"},
+	{"verb": "bash", "cmd": "bash", "desc": "slams forward while raising your guard"},
+	{"verb": "lash", "cmd": "lash", "desc": "snaps fast to amplify your next piped move"},
+	{"verb": "burn", "cmd": "burn", "desc": "scorches the target with lingering heat"},
+	{"verb": "ward", "cmd": "ward", "desc": "throws up a reflective barrier"},
+	{"verb": "leech", "cmd": "leech", "desc": "drains vitality straight out of the target"},
+	{"verb": "rend", "cmd": "rend", "desc": "tears deep at a small cost of your own blood"},
+	{"verb": "nova", "cmd": "nova", "desc": "detonates across every foe in the room"},
 ]
 var tablet_back_notes: Array[String] = [""]
 var tablet_back_strokes: Array = [] # Array of Array[Vector2] freehand scratches on back of tablet
@@ -206,6 +220,9 @@ func register_discovered_command(cmd: String) -> bool:
 		return false
 	discovered_commands.append(norm)
 	tablet_back_changed.emit()
+	var am := get_tree().root.get_node_or_null("AudioManager") if is_inside_tree() else null
+	if am != null and am.has_method("play_sfx"):
+		am.play_sfx("info_attained")
 	return true
 
 func append_tablet_back_text(ch: String) -> void:
@@ -732,7 +749,7 @@ func pregenerate_whole_run(seed_override: int = -1) -> void:
 func _generate_run_unique_commands(rng: RandomNumberGenerator) -> void:
 	run_unique_commands.clear()
 	var pool := UNIQUE_RUN_COMMAND_POOL.duplicate()
-	for i in range(mini(3, pool.size())):
+	for i in range(mini(5, pool.size())):
 		var pick_idx := rng.randi_range(0, pool.size() - 1)
 		run_unique_commands.append(pool[pick_idx])
 		pool.remove_at(pick_idx)
@@ -742,13 +759,28 @@ func has_run_unique_command(cmd_verb: String) -> bool:
 	for uc in run_unique_commands:
 		if str(uc.get("verb", "")) == v:
 			return true
-	return false
+	return discovered_commands.has(v)
 
 func get_run_unique_command_def(cmd_verb: String) -> Dictionary:
 	var v := cmd_verb.strip_edges().to_lower()
 	for uc in run_unique_commands:
 		if str(uc.get("verb", "")) == v:
 			return uc
+	return {}
+
+func get_next_undiscovered_command(extra_pool: Array[Dictionary] = []) -> Dictionary:
+	for uc in run_unique_commands:
+		var c := str(uc.get("cmd", "")).strip_edges()
+		if not c.is_empty() and not discovered_commands.has(c):
+			return {"cmd": c, "desc": str(uc.get("desc", ""))}
+	for item in extra_pool:
+		var c := str(item.get("cmd", "")).strip_edges()
+		if not c.is_empty() and not discovered_commands.has(c):
+			return {"cmd": c, "desc": str(item.get("desc", item.get("sense", "")))}
+	for uc in UNIQUE_RUN_COMMAND_POOL:
+		var c := str(uc.get("cmd", "")).strip_edges()
+		if not c.is_empty() and not discovered_commands.has(c):
+			return {"cmd": c, "desc": str(uc.get("desc", ""))}
 	return {}
 
 func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
@@ -765,12 +797,23 @@ func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
 	var idx := props.find(pid)
 	if idx < 0:
 		return {}
-	# First prop in SPAWN or matching hash slot in other rooms holds a run-unique command
+	# First prop in SPAWN or matching hash slot in other rooms holds a run-unique command (skipping already-discovered ones)
+	var candidate: Dictionary = {}
 	if room.room_type == RoomData.RoomType.SPAWN and idx == 0:
-		return run_unique_commands[0]
-	var h := absi(hash("%d_%d_%s" % [run_seed, room.room_index, pid]))
-	if (h % 3) == 0:
-		return run_unique_commands[h % run_unique_commands.size()]
+		candidate = run_unique_commands[0]
+	else:
+		var h := absi(hash("%d_%d_%s" % [run_seed, room.room_index, pid]))
+		if (h % 3) == 0:
+			candidate = run_unique_commands[h % run_unique_commands.size()]
+	if candidate.is_empty():
+		return {}
+	var cand_cmd := str(candidate.get("cmd", "")).strip_edges()
+	if not discovered_commands.has(cand_cmd):
+		return candidate
+	for uc in run_unique_commands:
+		var c := str(uc.get("cmd", "")).strip_edges()
+		if not c.is_empty() and not discovered_commands.has(c):
+			return uc
 	return {}
 
 func get_next_fight_note_hint(room: RoomData) -> Dictionary:
@@ -1229,7 +1272,14 @@ func use_pickup(code: String) -> Dictionary:
 	var c := code.to_lower()
 	var p := GameDB.get_pickup_by_code(c)
 	if p == null:
-		return {"ok": false, "msg": "unknown pickup '%s'" % code}
+		var it := GameDB.get_item_by_code(c)
+		if it != null:
+			if not inventory_codes.has(c):
+				return {"ok": false, "msg": "you don't own item '%s'" % c}
+			if it.category == ItemData.Category.ACTIVE:
+				return {"ok": false, "msg": "'%s' (%s) is a combat active item — use '-i %s' in battle (e.g. $atk -i %s)" % [it.code, it.display_name_key, it.code, it.code]}
+			return {"ok": false, "msg": "'%s' (%s) is a passive/stat item — already active (use 'examine %s' to inspect)" % [it.code, it.display_name_key, it.code]}
+		return {"ok": false, "msg": "unknown item or pickup '%s'" % code}
 	var count := int(pickup_counts.get(c, 0))
 	if count <= 0:
 		return {"ok": false, "msg": "no '%s' in inventory" % c}

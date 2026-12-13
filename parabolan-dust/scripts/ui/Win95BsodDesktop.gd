@@ -97,7 +97,8 @@ func start_boss() -> void:
 	_rebuild_btn_rects()
 	var am := _get_am()
 	if am and am.has_method("play_music"):
-		am.play_music("boss_bsod", 0.35, true)
+		var track := str(am.pick_bsod_track()) if am.has_method("pick_bsod_track") else "boss_bsod"
+		am.play_music(track, 0.35, true)
 	queue_redraw()
 
 func finish_boss(won: bool) -> void:

@@ -831,16 +831,25 @@ func _submit_current() -> void:
 							if hit_fx != null and hit_fx.has_method("play_hit_fx"):
 								hit_fx.play_hit_fx("", dmg_dealt)
 							var s3d_hit := get_tree().root.find_child("RoomStage3D", true, false)
+							var cleared_r := RunState.get_current_room()
 							if s3d_hit != null:
-								if RunState.enemy_hp <= 0 and s3d_hit.has_method("clear_enemy"):
-									s3d_hit.clear_enemy()
+								if RunState.enemy_hp <= 0:
+									var dead_eid := cleared_r.enemy_id if cleared_r != null else ""
+									if s3d_hit.has_method("show_enemy_dead"):
+										s3d_hit.show_enemy_dead(dead_eid)
+									elif s3d_hit.has_method("clear_enemy"):
+										s3d_hit.clear_enemy()
 								elif s3d_hit.has_method("play_enemy_hit_flash"):
 									s3d_hit.play_enemy_hit_flash()
-							var cleared_r := RunState.get_current_room()
 							if cleared_r != null and cleared_r.completed:
 								AudioManager.play_music("explore", 0.85, true)
 					var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
 					current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
+					var cur_shop_r := RunState.get_current_room()
+					if cur_shop_r != null and cur_shop_r.room_type == RoomData.RoomType.SHOP:
+						var s3d_shop := get_tree().root.find_child("RoomStage3D", true, false)
+						if s3d_shop != null and s3d_shop.has_method("spawn_shop_items"):
+							s3d_shop.spawn_shop_items(RunState.shop_stock)
 					if bool(res.get("open_flat", false)):
 						for l in res.get("lines", []):
 							_append_log(l)
@@ -1161,7 +1170,7 @@ func _on_tutorial_tablet_handed_over() -> void:
 	_tut_phase = TutPhase.LOOK
 	_tutorial_sub_done = false
 	_lines.clear()
-	AudioManager.play_music("shop_nyanbert", 0.5, true)
+	AudioManager.play_music(AudioManager.pick_shop_track(), 0.5, true)
 	_meow_say("I carved the basic commands on the back of that slab (press Alt or @flip). Type help anytime for new info. First: type look, then inspect n.")
 
 func _on_tutorial_tablet_back_changed() -> void:
@@ -1315,7 +1324,7 @@ func _on_tutorial_meowbert_defeated() -> void:
 	AudioManager.play_sfx("item_attained")
 	_append_log("[color=lime]Meowbert defeated![/color]")
 	current_mode = "world"
-	AudioManager.play_music("shop_nyanbert", 0.5, true)
+	AudioManager.play_music(AudioManager.pick_shop_track(), 0.5, true)
 	_tutorial_sub_done = false
 	if not _tut_damage_taken:
 		_tut_phase = TutPhase.BACK
@@ -1666,12 +1675,17 @@ func _call_nyanbert_helper() -> void:
 			tips.append("[color=aqua]Nyanbert:[/color] '%s'" % sense)
 			if cur_room.enemy_id in ["fluffy_rabbit", "static_hound", "syntax_leech"]:
 				tips.append("[color=aqua]Nyanbert:[/color] 'Also... it looks nervous. Maybe [b]talk[/b] could make it back off.'")
-		if not RunState.run_unique_commands.is_empty():
-			var uc: Dictionary = RunState.run_unique_commands[0]
-			var ucmd := str(uc.get("cmd", ""))
-			if not ucmd.is_empty():
-				RunState.register_discovered_command(ucmd)
-				tips.append("[color=aqua]Nyanbert:[/color] 'I sense [color=#ff66cc][b]%s[/b][/color] might work in this place — %s.'" % [ucmd, str(uc.get("desc", ""))])
+		var next_uc := RunState.get_next_undiscovered_command([
+			{"cmd": "brk", "desc": "knocks a stubborn foe off balance"},
+			{"cmd": "pry", "desc": "turns a blow back"},
+			{"cmd": "drn", "desc": "pulls warmth back from a hit"},
+			{"cmd": "hex", "desc": "leaves lingering static on a target"},
+			{"cmd": "swp", "desc": "catches everyone in the room"},
+		])
+		if not next_uc.is_empty():
+			var ucmd := str(next_uc.get("cmd", ""))
+			RunState.register_discovered_command(ucmd)
+			tips.append("[color=aqua]Nyanbert:[/color] 'I sense [color=#ff66cc][b]%s[/b][/color] might work in this place — %s.'" % [ucmd, str(next_uc.get("desc", ""))])
 	else:
 		var hint: Dictionary = RunState.get_next_fight_note_hint(cur_room)
 		var hint_cmd := str(hint.get("cmd", ""))
@@ -1680,9 +1694,18 @@ func _call_nyanbert_helper() -> void:
 		tips.append("[color=aqua]Nyanbert:[/color] '%s'" % str(hint.get("text", "Try looking around with look and inspect.")))
 		if RunState.hp <= int(RunState.max_hp * 0.45):
 			tips.append("[color=aqua]Nyanbert:[/color] 'You look pretty rough... might want to check your bag for something to patch up.'")
-		elif not RunState.run_unique_commands.is_empty():
-			var uc0: Dictionary = RunState.run_unique_commands[0]
-			tips.append("[color=aqua]Nyanbert:[/color] 'Poke around with [b]look[/b] and [b]inspect[/b] — I sense something unusual like [color=#ff66cc][b]%s[/b][/color] hidden nearby.'" % str(uc0.get("cmd", "")))
+		else:
+			var next_uc0 := RunState.get_next_undiscovered_command([
+				{"cmd": "brk", "desc": "knocks a stubborn foe off balance"},
+				{"cmd": "pry", "desc": "turns a blow back"},
+				{"cmd": "drn", "desc": "pulls warmth back from a hit"},
+				{"cmd": "hex", "desc": "leaves lingering static on a target"},
+				{"cmd": "swp", "desc": "catches everyone in the room"},
+			])
+			if not next_uc0.is_empty():
+				var ucmd0 := str(next_uc0.get("cmd", ""))
+				RunState.register_discovered_command(ucmd0)
+				tips.append("[color=aqua]Nyanbert:[/color] 'Poke around with [b]look[/b] and [b]inspect[/b] — I sense something unusual like [color=#ff66cc][b]%s[/b][/color] hidden nearby.'" % ucmd0)
 
 	for tp in tips:
 		_append_log(tp)
@@ -1696,6 +1719,31 @@ const SUDO_TEST_COMMANDS: Array[String] = [
 func _is_fnf_room_active() -> bool:
 	var r := RunState.get_current_room()
 	return r != null and not r.completed and r.enemy_id == "rhythm_phantom"
+
+func _log_examined_item(code: String, owned: bool) -> void:
+	var it := GameDB.get_item_by_code(code)
+	if it == null:
+		_append_log("[color=lime]%s[/color] — owned item" % code)
+		return
+	var owner_tag := "" if owned else " [color=gray](not in inventory)[/color]"
+	var stats: Array[String] = []
+	if it.hp_delta != 0:
+		stats.append("HP %+d" % it.hp_delta)
+	if it.atk_delta != 0:
+		stats.append("ATK %+d" % it.atk_delta)
+	if it.char_limit_delta != 0:
+		stats.append("Chars %+d" % it.char_limit_delta)
+	var stat_str := " [%s]" % ", ".join(stats) if not stats.is_empty() else ""
+	_append_log("[color=lime]%s[/color] (%s)%s%s — %s" % [it.code, it.display_name_key, stat_str, owner_tag, it.description_key])
+
+func _log_examined_pickup(code: String, count: int) -> void:
+	var pk := GameDB.get_pickup_by_code(code)
+	if pk == null:
+		_append_log("[color=aqua]%s[/color] (x%d)" % [code, count])
+		return
+	var qty_str := " (x%d)" % count if count > 0 else " [color=gray](not in inventory)[/color]"
+	var val_str := " [val:%d]" % pk.value if pk.value != 0 else ""
+	_append_log("[color=aqua]%s[/color]%s%s — %s" % [pk.code, qty_str, val_str, pk.display_name_key])
 
 func _execute_free_command(verb: String, args: Array) -> void:
 	if verb in SUDO_TEST_COMMANDS and not RunState.has_sudo():
@@ -1716,7 +1764,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 		"help":
 			_append_log("[color=yellow]BASICS[/color]")
 			_append_log("  [color=gray](Nyanbert carved these on the tablet back — Alt or @flip)[/color]")
-			_append_log("  [color=#ffd54f]look[/color], [color=#ffd54f]inspect <target>[/color], [color=#4dd0e1]talk[/color], [color=#ffd54f]enter <forward|left|right>[/color], [color=#ff6b6b]%s[/color]" % RunState.end_turn_keyword)
+			_append_log("  [color=#ffd54f]look[/color], [color=#ffd54f]inspect <target>[/color], [color=#ffd54f]examine [item][/color], [color=#4dd0e1]talk[/color], [color=#ffd54f]enter <forward|left|right>[/color], [color=#ff6b6b]%s[/color]" % RunState.end_turn_keyword)
 			var hint_pool: Array[Dictionary] = [
 				{"cmd": "foc | atk", "desc": "you sense some enemies might be weak to chained moves"},
 				{"cmd": "brk", "desc": "feels like it could knock a stubborn foe off balance"},
@@ -1883,6 +1931,45 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				pk_parts.append("%sx%d" % [str(pk), int(RunState.pickup_counts[pk])])
 			var pk_str := ", ".join(pk_parts) if not pk_parts.is_empty() else "none"
 			_append_log("[color=yellow]items:[/color] %s | [color=aqua]pickups:[/color] %s | [color=lime]coins: %d[/color]" % [it_str, pk_str, RunState.money])
+		"shop", "list":
+			var sr := RunState.get_current_room()
+			if sr != null and sr.room_type == RoomData.RoomType.SHOP:
+				for sl in GameplayLoop.format_shop_list(RunState):
+					_append_log(sl)
+			else:
+				_append_log("[color=gray]Not in a shop. Use 'inv' to check your items.[/color]")
+		"examine":
+			var ex_room := RunState.get_current_room()
+			var has_dead_body := ex_room != null and ex_room.completed and not ex_room.enemy_id.is_empty()
+			if args.is_empty():
+				if RunState.inventory_codes.is_empty() and RunState.pickup_counts.is_empty():
+					if has_dead_body:
+						_append_log("[color=gray]Your inventory is empty. Room remains: examine body (%s)[/color]" % ex_room.enemy_id)
+					else:
+						_append_log("[color=gray]Your inventory is empty. Usage: examine <code>[/color]")
+				else:
+					for code in RunState.inventory_codes:
+						_log_examined_item(str(code).to_lower(), true)
+					for pk_code in RunState.pickup_counts.keys():
+						var cnt := int(RunState.pickup_counts[pk_code])
+						if cnt > 0:
+							_log_examined_pickup(str(pk_code).to_lower(), cnt)
+					if has_dead_body:
+						_append_log("[color=gray]Room remains: examine body (%s)[/color]" % ex_room.enemy_id)
+			else:
+				var q := str(args[0]).to_lower()
+				if has_dead_body and q in ["body", "corpse", ex_room.enemy_id.to_lower()]:
+					var en := GameDB.get_enemy_by_id_or_tag(ex_room.enemy_id)
+					if en != null:
+						_append_log("[color=red]%s[/color] [DEFEATED] (HP:0/%d ATK:%d) — %s" % [en.display_name_key, en.max_hp, en.base_atk, en.rule_description_key])
+					else:
+						_append_log("[color=red]%s[/color] [DEFEATED] — remains lie on the floor." % ex_room.enemy_id)
+				elif RunState.inventory_codes.has(q) or GameDB.get_item_by_code(q) != null:
+					_log_examined_item(q, RunState.inventory_codes.has(q))
+				elif int(RunState.pickup_counts.get(q, 0)) > 0 or GameDB.get_pickup_by_code(q) != null:
+					_log_examined_pickup(q, int(RunState.pickup_counts.get(q, 0)))
+				else:
+					_append_log("[color=red]No item, pickup, or body matching '%s'.[/color]" % q)
 		"cat", "inspect":
 			if args.is_empty():
 				_append_log("[color=yellow]usage: cat </room/...|/inv/...|code> (items: %d, pickups: %d, enemies: %d)[/color]" % [GameDB.items.size(), GameDB.pickups.size(), GameDB.enemies.size()])
@@ -2357,7 +2444,7 @@ func _apply_current_run_room_3d() -> void:
 		stage3d.apply_room_spec(spec)
 	if stage3d != null:
 		var is_fight := (room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
-		if is_fight and not room.completed and not room.enemy_id.is_empty():
+		if is_fight and not room.enemy_id.is_empty():
 			if stage3d.has_method("clear_npc"):
 				stage3d.clear_npc()
 			var is_boss_room := (room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
@@ -2365,6 +2452,8 @@ func _apply_current_run_room_3d() -> void:
 				stage3d.spawn_enemies(room.enemy_ids, is_boss_room)
 			elif stage3d.has_method("spawn_enemy"):
 				stage3d.spawn_enemy(room.enemy_id, is_boss_room)
+			if room.completed and stage3d.has_method("show_enemy_dead"):
+				stage3d.show_enemy_dead(room.enemy_id)
 		elif room.room_type == RoomData.RoomType.ACTION_DIALOG or room.room_type == RoomData.RoomType.SHOP:
 			if stage3d.has_method("clear_enemy"):
 				stage3d.clear_enemy()
@@ -2372,15 +2461,21 @@ func _apply_current_run_room_3d() -> void:
 			var npc_att := int(RunState.get_npc_state(npc_id).get("attitude", 0))
 			if stage3d.has_method("spawn_npc"):
 				stage3d.spawn_npc(npc_id, npc_att)
+			if room.room_type == RoomData.RoomType.SHOP and stage3d.has_method("spawn_shop_items"):
+				stage3d.spawn_shop_items(RunState.shop_stock)
+			elif stage3d.has_method("clear_shop_items"):
+				stage3d.clear_shop_items()
 		else:
 			if stage3d.has_method("clear_enemy"):
 				stage3d.clear_enemy()
 			if stage3d.has_method("clear_npc"):
 				stage3d.clear_npc()
+			if stage3d.has_method("clear_shop_items"):
+				stage3d.clear_shop_items()
 	var target_track := "explore"
 	match room.room_type:
 		RoomData.RoomType.SHOP:
-			target_track = "shop_nyanbert"
+			target_track = AudioManager.pick_shop_track()
 		RoomData.RoomType.ACTION_DIALOG:
 			var d_npc := str(room.character_ids[0]).to_lower() if not room.character_ids.is_empty() else "arp"
 			match d_npc:
@@ -2391,17 +2486,17 @@ func _apply_current_run_room_3d() -> void:
 				"emma":
 					target_track = "dialog_mother_sorry" if int(RunState.get_npc_state("emma").get("attitude", 0)) <= -1 else "explore_alt"
 				_:
-					target_track = "explore"
+					target_track = AudioManager.pick_explore_track()
 		RoomData.RoomType.ACTION_FIGHT:
 			target_track = "combat_first"
 		RoomData.RoomType.BOSS, RoomData.RoomType.FINAL_BOSS:
 			target_track = "combat_boss"
 		RoomData.RoomType.ANSWER_ROOM, RoomData.RoomType.EVENT_GLITCH, RoomData.RoomType.EVENT_MYSTERY:
-			target_track = "explore_alt"
+			target_track = AudioManager.pick_explore_track()
 		_:
-			target_track = "explore"
+			target_track = AudioManager.pick_explore_track()
 	if room.completed and room.room_type != RoomData.RoomType.SHOP:
-		target_track = "explore"
+		target_track = AudioManager.pick_explore_track()
 	AudioManager.play_music(target_track)
 
 func _resolve_current_exit_door_style(explicit_style: String = "") -> String:

@@ -641,13 +641,95 @@ func _process(_delta: float) -> bool:
 			var help_out := "\n".join(term._lines.slice(before_help))
 			if help_out.find("Nyanbert") < 0:
 				failures.append("CHK-CODE-30 failed: help output must reference Nyanbert's tablet-back carvings")
+			var ex_parse := CommandParser.parse_command("examine oil", 30, ";")
+			if not bool(ex_parse.get("ok", false)) or str(ex_parse.get("type", "")) != "free":
+				failures.append("CHK-CODE-30 failed: 'examine' must parse as free command")
+			rs3.add_item("oil")
+			var before_ex: int = term._lines.size()
+			term._execute_free_command("examine", ["oil"])
+			var ex_out := "\n".join(term._lines.slice(before_ex))
+			if ex_out.find("oil") < 0:
+				failures.append("CHK-CODE-30 failed: examine oil must print item details")
+			var use_oil: Dictionary = rs3.use_pickup("oil")
+			if str(use_oil.get("msg", "")).find("unknown pickup") >= 0:
+				failures.append("CHK-CODE-30 failed: use oil must not say 'unknown pickup'")
+
+			# CHK-CODE-31: Dead enemy sprites exist for all enemies & dead bodies remain examinable
+			for de_folder in ["door_boss", "flag_jammer", "fluffy_rabbit", "null_auditor", "pencil_boss", "rhythm_phantom", "rust_warden", "static_hound", "syntax_leech", "win95_bsod", "emma"]:
+				var dp := "res://assets/pngs/%s/dead.png" % de_folder
+				if not FileAccess.file_exists(ProjectSettings.globalize_path(dp)):
+					failures.append("CHK-CODE-31 failed: missing dead sprite %s" % dp)
+			rs3.reset_run(true)
+			rs3.debug_spawn_enemy("fluffy_rabbit")
+			var dr: RoomData = rs3.get_current_room()
+			if dr != null:
+				dr.completed = true
+				var before_body: int = term._lines.size()
+				term._execute_free_command("examine", ["body"])
+				var body_out := "\n".join(term._lines.slice(before_body))
+				if body_out.find("DEFEATED") < 0:
+					failures.append("CHK-CODE-31 failed: examine body must inspect defeated enemy remains")
+				var insp_body := GameplayLoop.execute_action(rs3, CommandParser.parse_command("*inspect body", 30, ";"))
+				if not bool(insp_body.get("ok", false)) or "\n".join(insp_body.get("lines", [])).find("Defeated") < 0:
+					failures.append("CHK-CODE-31 failed: *inspect body must inspect defeated enemy remains")
+			# Command discovery never repeats an already-discovered command
+			rs3.discovered_commands.clear()
+			var c_first: Dictionary = rs3.get_next_undiscovered_command()
+			var c_first_cmd := str(c_first.get("cmd", ""))
+			if c_first_cmd.is_empty():
+				failures.append("CHK-CODE-31 failed: expected an undiscovered command")
+			else:
+				rs3.register_discovered_command(c_first_cmd)
+				var c_second: Dictionary = rs3.get_next_undiscovered_command()
+				if str(c_second.get("cmd", "")) == c_first_cmd:
+					failures.append("CHK-CODE-31 failed: get_next_undiscovered_command repeated already-discovered command '%s'" % c_first_cmd)
+
+			# CHK-CODE-32: Shop list command, item sprites, and floating 3D shop display
+			var gdb3: Node = root.get_node_or_null("GameDB")
+			if gdb3 != null:
+				for ic in gdb3.items_by_code.keys():
+					var ip := "res://assets/pngs/items/%s.png" % str(ic).to_lower()
+					if not FileAccess.file_exists(ProjectSettings.globalize_path(ip)):
+						failures.append("CHK-CODE-32 failed: missing item sprite %s" % ip)
+				for pc in gdb3.pickups_by_code.keys():
+					var pp := "res://assets/pngs/items/%s.png" % str(pc).to_lower()
+					if not FileAccess.file_exists(ProjectSettings.globalize_path(pp)):
+						failures.append("CHK-CODE-32 failed: missing pickup sprite %s" % pp)
+			rs3._generate_shop_stock(1)
+			var shop_lines := GameplayLoop.format_shop_list(rs3)
+			if shop_lines.size() < 4:
+				failures.append("CHK-CODE-32 failed: format_shop_list must list shop items")
+			var s3d_shop_chk := _bsod_main.find_child("RoomStage3D", true, false)
+			if s3d_shop_chk != null and s3d_shop_chk.has_method("spawn_shop_items"):
+				s3d_shop_chk.spawn_shop_items(rs3.shop_stock)
+				if s3d_shop_chk._shop_items_root == null or s3d_shop_chk._shop_items_root.get_child_count() != rs3.shop_stock.size():
+					failures.append("CHK-CODE-32 failed: spawn_shop_items must spawn 3D floating items with prices")
+				s3d_shop_chk.clear_shop_items()
+
+			# CHK-CODE-33: New music tracks, flat volume, and expanded combat command pool
+			var am3: Node = root.get_node_or_null("AudioManager")
+			if am3 == null or not am3.TRACK_VOLUME_MULT.is_empty():
+				failures.append("CHK-CODE-33 failed: AudioManager.TRACK_VOLUME_MULT must be empty for uniform OGG volume")
+			for tr_key in ["boss_door", "boss_pencil", "boss_bsod_rare", "shop_nyanbert_alt", "explore_dercdes", "explore_uppeal", "explore_testautoeq", "explore_shoegaze", "ending_credits"]:
+				var tr_path := str(am3.MUSIC_TRACKS.get(tr_key, "")) if am3 != null else ""
+				if tr_path.is_empty() or not FileAccess.file_exists(ProjectSettings.globalize_path(tr_path)):
+					failures.append("CHK-CODE-33 failed: missing music track %s -> %s" % [tr_key, tr_path])
+			rs3.reset_run(true)
+			rs3.debug_spawn_enemy("fluffy_rabbit")
+			for extra_cmd in ["flare", "null", "rift", "volt", "spike", "mend", "arc", "bash", "lash", "burn", "ward", "leech", "rend", "nova"]:
+				rs3.debug_spawn_enemy("fluffy_rabbit")
+				rs3.register_discovered_command(extra_cmd)
+				rs3.turn_action_used = false
+				var cres := GameplayLoop.execute_action(rs3, CommandParser.parse_command("$" + extra_cmd, 30, ";"))
+				if not bool(cres.get("ok", false)):
+					failures.append("CHK-CODE-33 failed: new command $%s failed in combat" % extra_cmd)
 
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..30)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..33)")
 			quit(0)
 		else:
 			for f in failures:

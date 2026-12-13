@@ -13,23 +13,30 @@ const MUSIC_TRACKS: Dictionary = {
 	"explore": "res://assets/audio/music/walktrhouht.ogg",
 	"explore_alt": "res://assets/audio/music/waldkfr2.ogg",
 	"explore_deep": "res://assets/audio/music/thefurtehdskls.ogg",
+	"explore_dercdes": "res://assets/audio/music/dercdes.ogg",
+	"explore_uppeal": "res://assets/audio/music/uppeal.ogg",
+	"explore_testautoeq": "res://assets/audio/music/testautoeq.ogg",
+	"explore_shoegaze": "res://assets/audio/music/shoegaze example.ogg",
 	"explore_starving": "res://assets/audio/music/badhabit.ogg",
 	"flat_ambient": "res://assets/audio/music/plsssgetfrompccc.ogg",
 	"combat_first": "res://assets/audio/music/FirstEncounter.ogg",
 	"combat_boss": "res://assets/audio/music/rebel.ogg",
 	"combat_heavy": "res://assets/audio/music/uponyour unglyheir.ogg",
 	"combat_urgent": "res://assets/audio/music/WHAT ARE YOUWAINTINFOOOOR.ogg",
-	"shop_nyanbert": "res://assets/audio/music/nyanbert.ogg",
+	"shop_nyanbert": "res://assets/audio/music/purrrrrweyour.ogg",
+	"shop_nyanbert_alt": "res://assets/audio/music/nyaaaanveryooour.ogg",
 	"dialog_duo_literacy": "res://assets/audio/music/duo of literacy.ogg",
 	"dialog_duo_loneliness": "res://assets/audio/music/duo of loneliness.ogg",
 	"dialog_mother_sorry": "res://assets/audio/music/sorry.ogg",
 	"door_sad": "res://assets/audio/music/does doors dream of no kicks.ogg",
 	"door_romance": "res://assets/audio/music/you adoorable.ogg", # Drop 'you adoorable.ogg' here; falls back gracefully if missing
-	"boss_door": "res://assets/audio/music/boss_door.ogg", # Drop Door Boss theme here
+	"boss_door": "res://assets/audio/music/avery.ogg",
 	"boss_bsod": "res://assets/audio/music/deception.ogg",
-	"boss_pencil": "res://assets/audio/music/boss_pencil.ogg", # Drop Pencil Boss theme here
+	"boss_bsod_rare": "res://assets/audio/music/Project_5.ogg",
+	"boss_pencil": "res://assets/audio/music/avery.ogg",
 	"rhythm_part1": "res://assets/audio/music/Project_9.ogg",
 	"rhythm_part2": "res://assets/audio/music/completewaste.ogg",
+	"ending_credits": "res://assets/audio/music/Project_19.ogg",
 }
 
 const TRACK_BPM: Dictionary = {
@@ -121,10 +128,25 @@ const SFX_CLIPS: Dictionary = {
 
 const MUSIC_MASTER_SCALE: float = 0.25
 
-const TRACK_VOLUME_MULT: Dictionary = {
-	"intro": 2.6,
-	"rare_intro": 2.6,
-}
+const TRACK_VOLUME_MULT: Dictionary = {}
+
+const EXPLORE_VARIANTS: Array[String] = [
+	"explore",
+	"explore_alt",
+	"explore_dercdes",
+	"explore_uppeal",
+	"explore_testautoeq",
+	"explore_shoegaze",
+]
+
+func pick_explore_track() -> String:
+	return EXPLORE_VARIANTS[randi() % EXPLORE_VARIANTS.size()]
+
+func pick_shop_track() -> String:
+	return "shop_nyanbert" if randf() < 0.5 else "shop_nyanbert_alt"
+
+func pick_bsod_track() -> String:
+	return "boss_bsod_rare" if randf() < 0.15 else "boss_bsod"
 
 const SFX_VOLUME_SCALE: Dictionary = {
 	"key_type": 0.22,
@@ -387,13 +409,13 @@ func play_verge_death_finale() -> void:
 	_verge_player.play(start_pos)
 
 func sync_needs_music(is_deprived: bool) -> void:
-	var explore_tracks := ["explore", "explore_alt", "explore_deep", "explore_starving"]
+	var explore_tracks := ["explore", "explore_alt", "explore_deep", "explore_dercdes", "explore_uppeal", "explore_testautoeq", "explore_shoegaze", "explore_starving"]
 	if not (_current_track in explore_tracks):
 		return
 	if is_deprived and _current_track != "explore_starving":
 		play_music("explore_starving", 0.85, true)
 	elif not is_deprived and _current_track == "explore_starving":
-		play_music("explore_alt", 0.85, true)
+		play_music(pick_explore_track(), 0.85, true)
 
 func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 0.0, volume_scale: float = 1.0) -> bool:
 	if not SFX_CLIPS.has(sfx_id) or _sfx_pool.is_empty():

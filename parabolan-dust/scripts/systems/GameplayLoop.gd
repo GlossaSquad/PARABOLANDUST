@@ -112,13 +112,10 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 					lines.append("  answer 1 (or answer truth)")
 					lines.append("  answer 2 (or answer leave)")
 			RoomData.RoomType.SHOP:
-				lines.append("[color=aqua]SHOP (Coins: %d)[/color]" % run_state.money)
 				if detailed:
-					lines.append("[color=gray]buy <1-5|code> | enter next[/color]")
-					for idx in range(run_state.shop_stock.size()):
-						var slot: Dictionary = run_state.shop_stock[idx]
-						var tag := "[SOLD]" if bool(slot.get("sold", false)) else "%dc" % int(slot.get("price", 0))
-						lines.append("  %d) [b]%s[/b] - %s (%s)" % [idx + 1, str(slot.get("code", "")), str(slot.get("label", "")), tag])
+					lines.append_array(format_shop_list(run_state))
+				else:
+					lines.append("[color=aqua]SHOP (Coins: %d)[/color]" % run_state.money)
 			RoomData.RoomType.ACTION_DIALOG:
 				var npc_id: String = room.character_ids[0] if not room.character_ids.is_empty() else "arp"
 				var st: Dictionary = run_state.get_npc_state(npc_id)
@@ -439,6 +436,61 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 						"echo":
 							total_dmg += run_state.base_atk + 5
 							lines.append("[color=#ff66cc]Echo! ATK + 5 DMG.[/color]")
+						"flare":
+							total_dmg += maxi(5, int(round(float(run_state.base_atk) * 1.15)))
+							mult *= 1.25
+							lines.append("[color=#ff66cc]Flare! 1.15x DMG & 1.25x chain boost.[/color]")
+						"null":
+							run_state.player_block += 10
+							total_dmg += maxi(3, int(round(float(run_state.base_atk) * 0.7)))
+							lines.append("[color=#ff66cc]Null! 0.7x DMG & +10 block.[/color]")
+						"rift":
+							aoe_dmg += maxi(5, int(round(float(run_state.base_atk) * 1.05)))
+							lines.append("[color=#ff66cc]Rift! 1.05x AoE DMG across all foes.[/color]")
+						"volt":
+							total_dmg += maxi(5, int(round(float(run_state.base_atk) * 1.1)))
+							apply_hex = true
+							lines.append("[color=#ff66cc]Volt! 1.1x DMG & Hex applied.[/color]")
+						"spike":
+							total_dmg += maxi(6, int(round(float(run_state.base_atk) * 1.35)))
+							lines.append("[color=#ff66cc]Spike! 1.35x piercing DMG.[/color]")
+						"mend":
+							run_state.hp = mini(run_state.max_hp, run_state.hp + 10)
+							run_state.player_block += 4
+							lines.append("[color=#ff66cc]Mend! +10 HP (%d/%d) & +4 block.[/color]" % [run_state.hp, run_state.max_hp])
+						"arc":
+							total_dmg += maxi(4, int(round(float(run_state.base_atk) * 1.1)))
+							aoe_dmg += 4
+							lines.append("[color=#ff66cc]Arc! 1.1x DMG & +4 AoE splash.[/color]")
+						"bash":
+							total_dmg += maxi(5, int(round(float(run_state.base_atk) * 1.3)))
+							run_state.player_block += 6
+							lines.append("[color=#ff66cc]Bash! 1.3x DMG & +6 block.[/color]")
+						"lash":
+							total_dmg += maxi(3, int(round(float(run_state.base_atk) * 0.85)))
+							mult *= 1.2
+							lines.append("[color=#ff66cc]Lash! 0.85x DMG & 1.2x chain boost.[/color]")
+						"burn":
+							total_dmg += run_state.base_atk + 2
+							apply_hex = true
+							lines.append("[color=#ff66cc]Burn! ATK+2 DMG & Hex applied.[/color]")
+						"ward":
+							run_state.player_block += 14
+							run_state.player_parry_active = true
+							lines.append("[color=#ff66cc]Ward! +14 block & counter stance.[/color]")
+						"leech":
+							total_dmg += maxi(4, int(round(float(run_state.base_atk) * 0.9)))
+							run_state.hp = mini(run_state.max_hp, run_state.hp + 8)
+							lines.append("[color=#ff66cc]Leech! 0.9x DMG & +8 HP (%d/%d).[/color]" % [run_state.hp, run_state.max_hp])
+						"rend":
+							if run_state.hp <= 3:
+								return {"ok": false, "bad": true, "lines": ["Not enough HP for $rend!"]}
+							run_state.hp -= 3
+							total_dmg += maxi(6, int(round(float(run_state.base_atk) * 1.4)))
+							lines.append("[color=#ff66cc]Rend! -3 HP -> 1.4x DMG![/color]")
+						"nova":
+							aoe_dmg += maxi(6, int(round(float(run_state.base_atk) * 1.2)))
+							lines.append("[color=#ff66cc]Nova! 1.2x AoE DMG across all foes.[/color]")
 				else:
 					return {"ok": false, "bad": true, "silent": true, "lines": []}
 
@@ -900,12 +952,27 @@ static func get_room_inspect_entries(room: RoomData) -> Array[Dictionary]:
 				used_names[base_name] = 1
 			entries.append({"code": str(idx), "id": pid, "name": unique_name, "kind": "prop"})
 			idx += 1
+	if room.completed and not room.enemy_id.is_empty():
+		entries.append({"code": str(idx), "id": room.enemy_id, "name": "body", "kind": "corpse"})
+		idx += 1
 	entries.append({"code": "n", "id": "note", "name": "note", "kind": "note"})
 	return entries
+
+static func format_shop_list(run_state: Node) -> Array[String]:
+	var out: Array[String] = []
+	out.append("[color=aqua]SHOP (Coins: %d)[/color]" % run_state.money)
+	out.append("[color=gray]buy <1-%d|code> | examine <code> | enter next[/color]" % maxi(1, run_state.shop_stock.size()))
+	for idx in range(run_state.shop_stock.size()):
+		var slot: Dictionary = run_state.shop_stock[idx]
+		var tag := "[color=gray][SOLD][/color]" if bool(slot.get("sold", false)) else "[color=#ffd54f]%dc[/color]" % int(slot.get("price", 0))
+		out.append("  %d) [b]%s[/b] - %s (%s)" % [idx + 1, str(slot.get("code", "")), str(slot.get("label", "")), tag])
+	return out
 
 static func _handle_look(run_state: Node, room: RoomData) -> Dictionary:
 	var lines: Array[String] = []
 	var entries := get_room_inspect_entries(room)
+	if room != null and room.room_type == RoomData.RoomType.SHOP:
+		lines.append_array(format_shop_list(run_state))
 
 	if not room.character_ids.is_empty():
 		var npc_labels: Array[String] = []
@@ -950,6 +1017,18 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 				break
 	if not resolved_id.is_empty():
 		norm = resolved_id.to_lower()
+
+	# Check defeated enemy body in cleared fight/boss rooms
+	if room.completed and not room.enemy_id.is_empty() and norm in ["body", "corpse", room.enemy_id.to_lower()]:
+		var gdb := run_state.get_tree().root.get_node_or_null("GameDB") if run_state != null and run_state.is_inside_tree() else null
+		var en: EnemyData = gdb.get_enemy_by_id_or_tag(room.enemy_id) if gdb != null else null
+		var ename: String = en.display_name_key if en != null else room.enemy_id
+		var erule: String = en.rule_description_key if en != null else "Fallen combatant."
+		run_state.mark_inspected_target(room, room.enemy_id)
+		return {"ok": true, "free_action": true, "lines": [
+			"[color=aqua][INSPECT body][/color] %s (Defeated) — %s" % [ename, erule],
+			"[color=gray]Its motionless remains lie on the floor.[/color]",
+		]}
 
 	# Check NPCs in this room
 	for cid in room.character_ids:
@@ -999,7 +1078,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 				var ucmd := str(uc.get("cmd", ""))
 				if not ucmd.is_empty() and run_state.has_method("register_discovered_command"):
 					run_state.register_discovered_command(ucmd)
-				out.append("[color=#ff66cc][UNIQUE RUN COMMAND FOUND: %s][/color] [color=lime]%s[/color]" % [ucmd, str(uc.get("desc", ""))])
+				out.append("Scratched beneath it: \"If I type [color=#ff66cc][b]%s[/b][/color], it %s.\"" % [ucmd, str(uc.get("desc", ""))])
 
 	if not run_state.has_inspected_target(room, "__bonus__"):
 		run_state.mark_inspected_target(room, "__bonus__")
@@ -1182,23 +1261,20 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 				{"cmd": "bld", "sense": "trades your own health to hit the whole room"},
 				{"cmd": "mhl", "sense": "patches you up, though anything nearby might feel it too"},
 			])
-			for item in pool:
-				var c := str(item.get("cmd", ""))
-				if not c.is_empty() and not run_state.discovered_commands.has(c):
-					code_hint = c
-					code_sense = str(item.get("sense", ""))
-					break
-			if code_hint.is_empty() and not pool.is_empty():
-				var fallback := pool[absi(hash(npc_id + str(run_state.run_seed))) % pool.size()]
-				code_hint = str(fallback.get("cmd", "hex"))
-				code_sense = str(fallback.get("sense", ""))
+			var picked_cmd: Dictionary = run_state.get_next_undiscovered_command(pool)
+			if not picked_cmd.is_empty():
+				code_hint = str(picked_cmd.get("cmd", ""))
+				code_sense = str(picked_cmd.get("desc", ""))
+			if code_hint.is_empty():
+				code_hint = "help"
+				code_sense = "you've already uncovered every trick I know — check help if you need a refresher"
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "info", 0, code_hint)
 			run_state.record_story_clue("code_" + npc_id)
 			run_state.mark_dialogue_read("dlg_%s_info" % npc_id)
 			if run_state.has_method("register_discovered_command"):
 				run_state.register_discovered_command(code_hint)
 			room.completed = true
-			lines.append("[color=#ff66cc][NEW WORD][/color] [color=aqua]%s mutters: 'Try [b]%s[/b]. It %s.'[/color]" % [str(st["name"]), code_hint, code_sense])
+			lines.append("[color=aqua]%s:[/color] 'Try [color=#ff66cc][b]%s[/b][/color] — it %s.'" % [str(st["name"]), code_hint, code_sense])
 		"3", "supplies", "coins":
 			var att_delta := 0 if npc_id == "arp" else -1
 			var st: Dictionary = run_state.record_npc_choice(npc_id, "supplies", att_delta, "")

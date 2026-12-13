@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://dkhq2lvvn7arh"
+path="res://.godot/imported/shoegaze example.ogg-1290874f706f22cca179180141924c1a.oggvorbisstr"
+
+[deps]
+
+source_file="res://assets/audio/music/shoegaze example.ogg"
+dest_files=["res://.godot/imported/shoegaze example.ogg-1290874f706f22cca179180141924c1a.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
