@@ -581,12 +581,53 @@ func _process(_delta: float) -> bool:
 			if st_node != null:
 				st_node.dev_sudo_unlocked = prev_dev_sudo
 
+		# CHK-CODE-29: Death -> DVD -> Startup Menu visual/state guards & RunState install ownership
+		if term != null and rs3 != null:
+			# Verify RunState install_id ownership check
+			var prev_iid_checked: bool = rs3._install_id_checked
+			var prev_iid_val: String = rs3._cached_install_id
+			rs3._install_id_checked = true
+			rs3._cached_install_id = "test-install-uuid-1"
+			var mid_now: String = rs3.get_machine_fingerprint()
+			if not rs3._is_save_owned_by_this_install({"save_machine_id": mid_now, "install_id": "test-install-uuid-1"}, mid_now):
+				failures.append("CHK-CODE-29 failed: matching install_id must own save")
+			if rs3._is_save_owned_by_this_install({"save_machine_id": mid_now, "install_id": "other-install-uuid-2"}, mid_now):
+				failures.append("CHK-CODE-29 failed: mismatched install_id must not own save")
+			rs3._install_id_checked = prev_iid_checked
+			rs3._cached_install_id = prev_iid_val
+
+			# Verify death -> DVD screensaver -> startup menu transition & text suppression while lowering
+			var prev_tut_flag: bool = rs3.tutorial_completed
+			var prev_tut_mid: String = rs3.tutorial_machine_id
+			rs3.mark_tutorial_completed("", false)
+			term._set_bios_open(true)
+			term._trigger_player_death()
+			if not term._death_screen_active or term._bios_open:
+				failures.append("CHK-CODE-29 failed: _trigger_player_death must activate death screen and close BIOS")
+			term._exit_death_screen()
+			if term._death_screen_active or term._startup_phase != term.StartupPhase.DVD_SCREENSAVER:
+				failures.append("CHK-CODE-29 failed: _exit_death_screen must transition to DVD_SCREENSAVER")
+			if term.log_output != null and not term.log_output.text.is_empty():
+				failures.append("CHK-CODE-29 failed: DVD_SCREENSAVER after death must not show menu text")
+			# Simulate _enter_startup_menu while still fullscreen -> must blank text & lock input until lowered
+			term._is_tablet_fullscreen = true
+			term._enter_startup_menu()
+			if term._startup_menu_input_ready or (term.log_output != null and not term.log_output.text.is_empty()):
+				failures.append("CHK-CODE-29 failed: _enter_startup_menu from fullscreen must defer text and input")
+			# When already docked -> menu text & input are immediately ready
+			term._is_tablet_fullscreen = false
+			term._enter_startup_menu()
+			if not term._startup_menu_input_ready or (term.log_output != null and term.log_output.text.find("New Game") < 0):
+				failures.append("CHK-CODE-29 failed: docked _enter_startup_menu must render menu and enable input")
+			rs3.tutorial_completed = prev_tut_flag
+			rs3.tutorial_machine_id = prev_tut_mid
+
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..28)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..29)")
 			quit(0)
 		else:
 			for f in failures:
@@ -608,7 +649,8 @@ func _run_step_1() -> void:
 	if not moved_ok or (start_z - end_z) < 0.5:
 		failures.append("CHK-CODE-15 failed: FlatHub3D walking did not move forward in -Z (start_z=%.3f end_z=%.3f)" % [start_z, end_z])
 	_flat.exit_flat()
-	_flat_host.free()
+	_flat_host.queue_free()
+	_flat_host = null
 
 	# CHK-CODE-16: Whole-run pre-generation (F1=6, F2=7, F3=Answer+FinalBoss), events, and Answer Room gate
 	var rs: Node = root.get_node_or_null("RunState")

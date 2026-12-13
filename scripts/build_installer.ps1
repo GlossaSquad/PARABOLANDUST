@@ -3,7 +3,8 @@
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $scriptDir
 $buildsDir = Join-Path $root "builds"
 $exePath = Join-Path $buildsDir "ParabolanDust.exe"
 $issPath = Join-Path $root "installer\ParabolanDust.iss"
@@ -16,10 +17,10 @@ if (Test-Path $versionFile) {
 
 if (-not $SkipExeBuild -and -not (Test-Path $exePath)) {
     Write-Host "Building ParabolanDust.exe first..." -ForegroundColor Cyan
-    & (Join-Path $root "build_exe.ps1")
+    & (Join-Path $scriptDir "build_exe.ps1")
 }
 if (-not (Test-Path $exePath)) {
-    throw "Missing $exePath. Run .\build_exe.ps1 first."
+    throw "Missing $exePath. Run .\scripts\build_exe.ps1 first."
 }
 
 # Look for Inno Setup Compiler (ISCC.exe)
@@ -59,8 +60,8 @@ if ($iscc) {
     if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
     Copy-Item $exePath (Join-Path $stageDir "ParabolanDust.exe") -Force
-    Copy-Item (Join-Path $root "install_windows.bat") $stageDir -Force
-    Copy-Item (Join-Path $root "install_windows.ps1") $stageDir -Force
+    Copy-Item (Join-Path $scriptDir "install_windows.bat") $stageDir -Force
+    Copy-Item (Join-Path $scriptDir "install_windows.ps1") $stageDir -Force
     Copy-Item (Join-Path $root "VERSION") $stageDir -Force
     foreach ($f in @("LICENSE", "README.md")) {
         $p = Join-Path $root $f
@@ -72,5 +73,5 @@ if ($iscc) {
     Remove-Item -Recurse -Force $stageDir
     $zinfo = Get-Item $zipOut
     Write-Host ("Done: {0} ({1:N1} MB)" -f $zinfo.FullName, ($zinfo.Length / 1MB)) -ForegroundColor Green
-    Write-Host "Tip: Install Inno Setup 6 (`winget install JRSoftware.InnoSetup`) and re-run .\build_installer.ps1 to compile single-file ParabolanDust-Setup.exe." -ForegroundColor DarkGray
+    Write-Host "Tip: Install Inno Setup 6 (`winget install JRSoftware.InnoSetup`) and re-run .\scripts\build_installer.ps1 to compile single-file ParabolanDust-Setup.exe." -ForegroundColor DarkGray
 }

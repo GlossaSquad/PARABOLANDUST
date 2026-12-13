@@ -53,6 +53,12 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function InitializeSetup(): Boolean;
+begin
+  Randomize;
+  Result := True;
+end;
+
 function GenerateRandomHex(Len: Integer): String;
 var
   I: Integer;
@@ -94,33 +100,74 @@ begin
   end;
 end;
 
-procedure WriteInstallManifest();
+function ExtractInstallIdFromFile(FilePath: String): String;
 var
-  ManifestPath, UserManifestDir, InstallId, JsonContent: String;
+  Raw: AnsiString;
+  S, Key: String;
+  P, Q: Integer;
 begin
-  InstallId := GenerateInstallId();
+  Result := '';
+  if not FileExists(FilePath) then
+    Exit;
+  if not LoadStringFromFile(FilePath, Raw) then
+    Exit;
+  S := String(Raw);
+  Key := '"install_id": "';
+  P := Pos(Key, S);
+  if P = 0 then
+    Exit;
+  Delete(S, 1, P + Length(Key) - 1);
+  Q := Pos('"', S);
+  if Q > 1 then
+    Result := Copy(S, 1, Q - 1);
+end;
+
+procedure WriteInstallManifest(FreshDb: Boolean);
+var
+  ManifestPath, UserManifestDir, UserManifestPath, InstallId, FreshFlag, JsonContent: String;
+begin
+  ManifestPath := ExpandConstant('{app}\install_manifest.json');
+  UserManifestDir := ExpandConstant('{userappdata}\Godot\app_userdata\ParabolanDust');
+  UserManifestPath := UserManifestDir + '\install_manifest.json';
+
+  InstallId := '';
+  if not FreshDb then
+  begin
+    InstallId := ExtractInstallIdFromFile(UserManifestPath);
+    if InstallId = '' then
+      InstallId := ExtractInstallIdFromFile(ManifestPath);
+  end;
+  if InstallId = '' then
+    InstallId := GenerateInstallId();
+
+  if FreshDb then
+    FreshFlag := 'true'
+  else
+    FreshFlag := 'false';
+
   JsonContent :=
     '{' + #13#10 +
     '  "version": 1,' + #13#10 +
     '  "app_version": "{#AppVersion}",' + #13#10 +
     '  "install_id": "' + InstallId + '",' + #13#10 +
-    '  "fresh_db": true' + #13#10 +
+    '  "fresh_db": ' + FreshFlag + #13#10 +
     '}' + #13#10;
-  ManifestPath := ExpandConstant('{app}\install_manifest.json');
   SaveStringToFile(ManifestPath, JsonContent, False);
 
-  UserManifestDir := ExpandConstant('{userappdata}\Godot\app_userdata\ParabolanDust');
   ForceDirectories(UserManifestDir);
-  SaveStringToFile(UserManifestDir + '\install_manifest.json', JsonContent, False);
+  SaveStringToFile(UserManifestPath, JsonContent, False);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  FreshDb: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
-    if WizardIsTaskSelected('freshdb') then
+    FreshDb := WizardIsTaskSelected('freshdb');
+    if FreshDb then
       ClearStalePlayerDb();
-    WriteInstallManifest();
+    WriteInstallManifest(FreshDb);
   end;
 end;
 

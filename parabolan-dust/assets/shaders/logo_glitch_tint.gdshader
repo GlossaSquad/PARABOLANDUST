@@ -12,20 +12,6 @@ float hash11(float p) {
 	return fract(p);
 }
 
-float sample_thick_alpha(sampler2D tex, vec2 uv, vec2 px) {
-	float a = texture(tex, uv).a;
-	vec2 o = px * line_thickness;
-	a = max(a, texture(tex, clamp(uv + vec2(o.x, 0.0), vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(-o.x, 0.0), vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(0.0, o.y), vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(0.0, -o.y), vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(o.x, o.y) * 0.75, vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(-o.x, o.y) * 0.75, vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(o.x, -o.y) * 0.75, vec2(0.0), vec2(1.0))).a);
-	a = max(a, texture(tex, clamp(uv + vec2(-o.x, -o.y) * 0.75, vec2(0.0), vec2(1.0))).a);
-	return clamp(a * 1.95, 0.0, 1.0);
-}
-
 void fragment() {
 	vec2 uv = UV;
 	vec2 px = TEXTURE_PIXEL_SIZE;
@@ -40,9 +26,28 @@ void fragment() {
 
 	// RGB chromatic split with thickened strokes
 	float rgb_off = (0.003 + 0.012 * pulse) * glitch_strength;
-	float mr = sample_thick_alpha(TEXTURE, vec2(clamp(guv.x + rgb_off, 0.0, 1.0), guv.y), px);
-	float mg = sample_thick_alpha(TEXTURE, guv, px);
-	float mb = sample_thick_alpha(TEXTURE, vec2(clamp(guv.x - rgb_off, 0.0, 1.0), guv.y), px);
+	vec2 uvr = vec2(clamp(guv.x + rgb_off, 0.0, 1.0), guv.y);
+	vec2 uvg = guv;
+	vec2 uvb = vec2(clamp(guv.x - rgb_off, 0.0, 1.0), guv.y);
+	vec2 o = px * line_thickness;
+
+	float mr = texture(TEXTURE, uvr).a;
+	float mg = texture(TEXTURE, uvg).a;
+	float mb = texture(TEXTURE, uvb).a;
+	vec2 dirs[8] = vec2[8](
+		vec2(o.x, 0.0), vec2(-o.x, 0.0), vec2(0.0, o.y), vec2(0.0, -o.y),
+		vec2(o.x, o.y) * 0.75, vec2(-o.x, o.y) * 0.75,
+		vec2(o.x, -o.y) * 0.75, vec2(-o.x, -o.y) * 0.75
+	);
+	for (int i = 0; i < 8; i++) {
+		vec2 d = dirs[i];
+		mr = max(mr, texture(TEXTURE, clamp(uvr + d, vec2(0.0), vec2(1.0))).a);
+		mg = max(mg, texture(TEXTURE, clamp(uvg + d, vec2(0.0), vec2(1.0))).a);
+		mb = max(mb, texture(TEXTURE, clamp(uvb + d, vec2(0.0), vec2(1.0))).a);
+	}
+	mr = clamp(mr * 1.95, 0.0, 1.0);
+	mg = clamp(mg * 1.95, 0.0, 1.0);
+	mb = clamp(mb * 1.95, 0.0, 1.0);
 
 	float scan = mix(0.88, 1.0, sin(uv.y * 160.0 + time_sec * 6.0) * 0.5 + 0.5);
 	vec3 col = vec3(mr, mg, mb) * tint_color.rgb * scan;

@@ -91,6 +91,8 @@ var _death_can_restart: bool = false
 var _death_hint_lbl: Label = null
 var _death_tween: Tween = null
 var _death_quote_idx: int = -1
+var _startup_transition_id: int = 0
+var _startup_menu_input_ready: bool = true
 
 const DEATH_MOTIVATIONAL_SETS: Array = [
 	[
@@ -977,6 +979,7 @@ func _ensure_fnf_desktop_app() -> Control:
 		_fnf_desktop_app.name = "FnfDesktopApp"
 		_fnf_desktop_app.battle_finished.connect(_on_fnf_battle_finished)
 		add_child(_fnf_desktop_app)
+	_fnf_desktop_app.process_mode = Node.PROCESS_MODE_INHERIT
 	return _fnf_desktop_app
 
 func _ensure_bsod_desktop_app() -> Control:
@@ -985,6 +988,7 @@ func _ensure_bsod_desktop_app() -> Control:
 		_bsod_desktop_app.name = "Win95BsodDesktop"
 		_bsod_desktop_app.boss_finished.connect(_on_bsod_boss_finished)
 		add_child(_bsod_desktop_app)
+	_bsod_desktop_app.process_mode = Node.PROCESS_MODE_INHERIT
 	return _bsod_desktop_app
 
 func _on_bsod_boss_finished(won: bool) -> void:
@@ -1014,6 +1018,7 @@ func _ensure_pencil_boss_overlay() -> Control:
 		_pencil_boss_overlay.name = "PencilPaperBoss"
 		_pencil_boss_overlay.boss_finished.connect(_on_pencil_boss_finished)
 		game_cont.add_child(_pencil_boss_overlay)
+	_pencil_boss_overlay.process_mode = Node.PROCESS_MODE_INHERIT
 	return _pencil_boss_overlay
 
 func _on_pencil_boss_finished(won: bool) -> void:
@@ -1458,8 +1463,21 @@ func _trigger_player_death() -> void:
 		return
 	_death_screen_active = true
 	_death_can_restart = false
+	_startup_transition_id += 1
 	_owo_active = false
+	if _bios_open:
+		_set_bios_open(false)
 	_close_dialog_menu()
+	if _fnf_desktop_app != null and is_instance_valid(_fnf_desktop_app):
+		_fnf_desktop_app.visible = false
+		_fnf_desktop_app.process_mode = Node.PROCESS_MODE_DISABLED
+	if _bsod_desktop_app != null and is_instance_valid(_bsod_desktop_app):
+		_bsod_desktop_app.visible = false
+		_bsod_desktop_app.process_mode = Node.PROCESS_MODE_DISABLED
+	if _pencil_boss_overlay != null and is_instance_valid(_pencil_boss_overlay):
+		_pencil_boss_overlay.visible = false
+		_pencil_boss_overlay.process_mode = Node.PROCESS_MODE_DISABLED
+	RunState.active_door_minigame.clear()
 	_room_loading = false
 	if _death_tween and _death_tween.is_valid():
 		_death_tween.kill()
@@ -1550,8 +1568,8 @@ func _exit_death_screen() -> void:
 	_lines.clear()
 	RunState.hp = RunState.max_hp
 	RunState.save_profile()
-	# _enter_startup_menu() lowers the raised laptop/tablet smoothly back down into the menu
-	_enter_startup_menu()
+	# _enter_dvd_screensaver() lowers the raised laptop/tablet smoothly into the DVD screensaver, then any key opens the menu
+	_enter_dvd_screensaver()
 
 func _execute_sudo_command(args: Array) -> void:
 	if not RunState.has_sudo():
@@ -3066,7 +3084,9 @@ func _reset_tablet_if_present() -> void:
 
 
 func _enter_dvd_screensaver() -> void:
+	_startup_transition_id += 1
 	if not RunState.is_tutorial_completed_on_this_machine():
+		_set_tablet_fullscreen(false, true)
 		_start_meowbert_tutorial(false)
 		return
 	_startup_phase = StartupPhase.DVD_SCREENSAVER
@@ -3368,6 +3388,8 @@ func _set_room3d_camera_locked(locked: bool) -> void:
 
 
 func _enter_startup_menu() -> void:
+	_startup_transition_id += 1
+	var tid := _startup_transition_id
 	_startup_phase = StartupPhase.STARTUP_MENU
 	_menu_row = 0
 	_sel_pulse_time = 0.0
@@ -3376,11 +3398,23 @@ func _enter_startup_menu() -> void:
 	_show_corner_logo(true)
 	_prepare_menu_backdrop()
 	_set_room3d_camera_locked(true)
-	if _is_tablet_fullscreen:
+	var was_fullscreen := _is_tablet_fullscreen
+	if was_fullscreen:
+		_startup_menu_input_ready = false
+		if log_output:
+			log_output.text = ""
 		_play_black_reveal(2.2)
 		_set_tablet_fullscreen(false, false, 2.6)
 	AudioManager.play_music("main_menu_plain", 0.75, false) if (AudioManager.get_current_track() != "main_menu_plain" and AudioManager.get_current_track() != "main_menu") else false
-	_redraw()
+	if was_fullscreen and is_inside_tree():
+		get_tree().create_timer(0.45).timeout.connect(func() -> void:
+			if _startup_transition_id == tid and _startup_phase == StartupPhase.STARTUP_MENU:
+				_startup_menu_input_ready = true
+				_redraw()
+		)
+	else:
+		_startup_menu_input_ready = true
+		_redraw()
 
 
 func _prepare_menu_backdrop() -> void:
@@ -3507,10 +3541,12 @@ func _handle_startup_input(k: InputEventKey) -> void:
 			_intro_skip_used = true
 			_finish_intro_sequence()
 	elif _startup_phase == StartupPhase.DVD_SCREENSAVER:
-		if not k.echo:
+		if not k.echo and _sel_pulse_time >= 0.45:
 			AudioManager.play_sfx("menu_select", 0.03, 0.12)
 			_enter_startup_menu()
 	elif _startup_phase == StartupPhase.STARTUP_MENU:
+		if not _startup_menu_input_ready:
+			return
 		var mcount := IntroSequenceData.STARTUP_MENU_ITEMS.size()
 		match k.keycode:
 			KEY_UP:

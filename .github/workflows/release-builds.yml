@@ -57,7 +57,13 @@ jobs:
 
       - name: Run consistency test suite
         working-directory: ${{ env.PROJECT_DIR }}
-        run: ../.godot-bin/godot --headless -s res://tests/test_consistency.gd
+        run: |
+          set -o pipefail
+          ../.godot-bin/godot --headless -s res://tests/test_consistency.gd 2>&1 | tee /tmp/godot_test.log
+          if grep -E "(^| )ERROR:|SCRIPT ERROR:" /tmp/godot_test.log; then
+            echo "Godot logged runtime or script errors during consistency tests!"
+            exit 1
+          fi
 
   build-and-release:
     name: Build Windows & Linux Executables + Release
@@ -138,22 +144,22 @@ jobs:
       - name: Build Windows executable
         run: |
           $ErrorActionPreference = "Stop"
-          & .\build_exe.ps1
+          & .\scripts\build_exe.ps1
 
       - name: Build Windows installer (ParabolanDust-Setup.exe)
         run: |
           $ErrorActionPreference = "Stop"
-          & .\build_installer.ps1 -SkipExeBuild
+          & .\scripts\build_installer.ps1 -SkipExeBuild
 
       - name: Build Linux executable
         run: |
           $ErrorActionPreference = "Stop"
-          & .\build_linux_exe.ps1
+          & .\scripts\build_linux_exe.ps1
 
       - name: Verify executables in builds/
         run: |
           $ErrorActionPreference = "Stop"
-          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64")
+          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
           foreach ($path in $expected) {
               if (-not (Test-Path $path)) {
                   throw "Missing build output: $path"
@@ -189,7 +195,7 @@ jobs:
           }
 
           $shortSha = $env:COMMIT_SHA.Substring(0, 7)
-          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64")
+          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
           $notes = "Automated build from master ($shortSha). Installers & Executables: ParabolanDust-Setup.exe (Windows Installer with fresh per-PC DB), ParabolanDust.exe (Windows x64 portable), ParabolanDust.x86_64 (Linux x64)."
 
           $prevPref = $ErrorActionPreference
