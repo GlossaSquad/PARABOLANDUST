@@ -1162,7 +1162,7 @@ func _on_tutorial_tablet_handed_over() -> void:
 	_tutorial_sub_done = false
 	_lines.clear()
 	AudioManager.play_music("shop_nyanbert", 0.5, true)
-	_meow_say("First, see what's in the room. Type look, then inspect n (or inspect note).")
+	_meow_say("I carved the basic commands on the back of that slab (press Alt or @flip). Type help anytime for new info. First: type look, then inspect n.")
 
 func _on_tutorial_tablet_back_changed() -> void:
 	if _tut_phase == TutPhase.BACK and RunState.has_current_tablet_back_writing():
@@ -1435,6 +1435,8 @@ func _on_flat_hub_exited() -> void:
 			_append_log("[color=#ff66cc][MEMORY ECHO][/color] [color=aqua]The corridor walls look familiar. Your tablet still remembers.[/color]")
 		for l in GameplayLoop.describe_room(RunState):
 			_append_log(l)
+		if RunState.current_floor == 1 and RunState.current_room_idx == 0:
+			_append_log("[color=#6b8f71]Tip: Nyanbert carved basic commands on the tablet back (Alt / @flip). Type help for new info.[/color]")
 		_redraw()
 	)
 
@@ -1566,7 +1568,8 @@ func _exit_death_screen() -> void:
 		_owo_rect.scale = Vector2.ONE
 		_owo_rect.modulate = Color.WHITE
 	_lines.clear()
-	RunState.hp = RunState.max_hp
+	RunState.reset_run(false)
+	RunState.last_loop_outcome = "defeat"
 	RunState.save_profile()
 	# _enter_dvd_screensaver() lowers the raised laptop/tablet smoothly into the DVD screensaver, then any key opens the menu
 	_enter_dvd_screensaver()
@@ -1712,6 +1715,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				_call_nyanbert_helper()
 		"help":
 			_append_log("[color=yellow]BASICS[/color]")
+			_append_log("  [color=gray](Nyanbert carved these on the tablet back — Alt or @flip)[/color]")
 			_append_log("  [color=#ffd54f]look[/color], [color=#ffd54f]inspect <target>[/color], [color=#4dd0e1]talk[/color], [color=#ffd54f]enter <forward|left|right>[/color], [color=#ff6b6b]%s[/color]" % RunState.end_turn_keyword)
 			var hint_pool: Array[Dictionary] = [
 				{"cmd": "foc | atk", "desc": "you sense some enemies might be weak to chained moves"},
@@ -3450,6 +3454,9 @@ func _redraw_startup_menu() -> void:
 
 
 func _begin_gameplay(load_existing: bool = false) -> void:
+	if not load_existing and not RunState.is_tutorial_completed_on_this_machine():
+		_start_meowbert_tutorial(false)
+		return
 	_startup_phase = StartupPhase.NONE
 	_close_dialog_menu()
 	_reset_tablet_if_present()
@@ -3468,6 +3475,8 @@ func _begin_gameplay(load_existing: bool = false) -> void:
 		_apply_current_run_room_3d()
 		for l in GameplayLoop.describe_room(RunState):
 			_append_log(l)
+		if RunState.current_floor == 1 and RunState.current_room_idx == 0:
+			_append_log("[color=#6b8f71]Tip: Nyanbert carved basic commands on the tablet back (Alt / @flip). Type help for new info.[/color]")
 		_redraw()
 	)
 

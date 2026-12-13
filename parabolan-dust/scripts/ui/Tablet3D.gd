@@ -90,14 +90,15 @@ func _refresh_tablet_back() -> void:
 			archived_commands.text = "[color=#16181d]%s[/color]" % archived_text
 	if carved_commands == null:
 		return
+	const NYANBERT_CARVED_HEADER := "-- carved by Nyanbert --\nlook | inspect <x> | talk | enter <dir>\n$atk | $def | $foc | ; (end turn)\ninv | st -i | help (more info)"
 	var note_text := ""
 	if rs != null:
 		var notes: Array = rs.get("tablet_back_notes")
 		note_text = "\n".join(notes)
 	if note_text.strip_edges().is_empty():
-		carved_commands.text = ""
+		carved_commands.text = "[color=#16181d]%s[/color]" % NYANBERT_CARVED_HEADER
 	else:
-		carved_commands.text = "[color=#16181d]%s[/color]" % note_text
+		carved_commands.text = "[color=#16181d]%s\n\n%s[/color]" % [NYANBERT_CARVED_HEADER, note_text]
 
 func _get_tablet_vp_mouse_pos() -> Vector2:
 	var my_vp := get_viewport()

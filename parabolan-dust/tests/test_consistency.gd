@@ -622,12 +622,32 @@ func _process(_delta: float) -> bool:
 			rs3.tutorial_completed = prev_tut_flag
 			rs3.tutorial_machine_id = prev_tut_mid
 
+			# CHK-CODE-30: Death resets run in save (start over at F1 R0) & Nyanbert tablet-back carvings + help
+			rs3.current_floor = 2
+			rs3.current_room_idx = 2
+			rs3.money = 77
+			rs3.hp = 5
+			term._trigger_player_death()
+			term._exit_death_screen()
+			if rs3.current_floor != 1 or rs3.current_room_idx != 0 or rs3.money != 0 or rs3.hp != rs3.max_hp or rs3.last_loop_outcome != "defeat":
+				failures.append("CHK-CODE-30 failed: death must reset run to Floor 1 Room 0 with full HP and 0 money")
+			var tab3d_chk30 := _bsod_main.find_child("Tablet3D", true, false)
+			if tab3d_chk30 != null:
+				tab3d_chk30._refresh_tablet_back()
+				if tab3d_chk30.carved_commands == null or tab3d_chk30.carved_commands.text.find("carved by Nyanbert") < 0 or tab3d_chk30.carved_commands.text.find("help") < 0:
+					failures.append("CHK-CODE-30 failed: Tablet3D back must show Nyanbert carved basic commands + help")
+			var before_help: int = term._lines.size()
+			term._execute_free_command("help", [])
+			var help_out := "\n".join(term._lines.slice(before_help))
+			if help_out.find("Nyanbert") < 0:
+				failures.append("CHK-CODE-30 failed: help output must reference Nyanbert's tablet-back carvings")
+
 		if _bsod_main != null:
 			_bsod_main.free()
 			_bsod_main = null
 
 		if failures.is_empty():
-			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..29)")
+			print("ALL CONSISTENCY CHECKS PASSED (CHK-CODE-01..30)")
 			quit(0)
 		else:
 			for f in failures:
