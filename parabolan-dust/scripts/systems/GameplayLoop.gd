@@ -158,8 +158,8 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 		var raw_verb: String = str(seg.get("verb", ""))
 		var sigil := _extract_sigil(raw_verb)
 		var bare := _strip_sigil(raw_verb).to_lower()
-		var allow_cross_free := free_zone and sigil in ["*", "#"] and bare in ["look", "inspect", "talk", "reply", "enter", "open", "loot", "glitch", "mystery", "answer", "bonus"]
-		var allow_fight_obs := (not free_zone) and ((sigil == "*" and bare in ["look", "ls_room", "inspect", "examine"]) or (sigil == "#" and bare in ["talk", "reply"]))
+		var allow_cross_free := free_zone and sigil in ["*", "#"] and bare in ["look", "inspect", "examine", "check", "read", "view", "scan", "observe", "study", "search", "find", "scavenge", "rummage", "talk", "speak", "chat", "ask", "reply", "enter", "open", "move", "go", "walk", "step", "advance", "proceed", "next", "leave", "loot", "rob", "take", "grab", "collect", "claim", "get", "pick", "steal", "buy", "purchase", "use", "heal", "drink", "consume", "glitch", "mystery", "answer", "bonus"]
+		var allow_fight_obs := (not free_zone) and ((sigil == "*" and bare in ["look", "ls_room", "inspect", "examine", "check", "read", "view", "scan", "observe", "study", "search", "find", "scavenge", "rummage"]) or (sigil == "#" and bare in ["talk", "speak", "chat", "ask", "reply"]))
 		if not is_sudo and not sigil.is_empty() and sigil != mode and sigil != "@" and not allow_cross_free and not allow_fight_obs:
 			return {"ok": false, "bad": true, "lines": ["Wrong mode sigil '%s' (expected '%s')." % [sigil, mode]]}
 
@@ -167,10 +167,12 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 		if not room.completed:
 			if first_verb in ["look", "ls_room"]:
 				return _handle_look(run_state, room)
-			if first_verb in ["inspect", "examine"]:
+			if first_verb in ["inspect", "examine", "check", "read", "view", "scan", "observe", "study"]:
 				var t_arg := str(tokens[0]) if not tokens.is_empty() else ""
 				return _handle_inspect(run_state, room, t_arg)
-			if first_verb == "talk":
+			if first_verb in ["search", "find", "scavenge", "rummage"]:
+				return _handle_search(run_state, room)
+			if first_verb in ["talk", "speak", "chat", "ask"]:
 				return _handle_fight_talk(run_state, room)
 			if first_verb == "reply":
 				var r_arg := str(tokens[0]) if not tokens.is_empty() else ""
@@ -180,17 +182,24 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 	match first_verb:
 		"look", "ls_room":
 			return _handle_look(run_state, room)
-		"inspect", "examine":
+		"inspect", "examine", "check", "read", "view", "scan", "observe", "study":
 			var target := str(tokens[0]) if not tokens.is_empty() else ""
 			return _handle_inspect(run_state, room, target)
-		"enter", "open":
+		"search", "find", "scavenge", "rummage":
+			return _handle_search(run_state, room)
+		"open":
+			if room.room_type == RoomData.RoomType.ACTION_CHEST and not room.completed:
+				var open_pick := str(tokens[0]) if not tokens.is_empty() else ""
+				return _handle_loot_chest(run_state, room, open_pick)
+			return _handle_enter_next(run_state, room)
+		"enter", "move", "go", "walk", "step", "advance", "proceed", "next", "leave":
 			return _handle_enter_next(run_state, room)
 		"bonus":
 			if not room.door_minigame_kind.is_empty() and not room.door_minigame_cleared:
 				run_state.active_door_minigame = DoorMinigame.create_state(room.door_minigame_kind, hash("door_%d_%d" % [room.floor_index, room.room_index]))
 				return {"ok": true, "free_action": true, "lines": DoorMinigame.format_intro(run_state.active_door_minigame)}
 			return {"ok": false, "bad": false, "free_action": true, "lines": ["No optional bonus door in this room."]}
-		"loot", "rob":
+		"loot", "rob", "take", "grab", "collect", "claim", "get", "pick", "steal":
 			if room.room_type == RoomData.RoomType.ACTION_CHEST and not room.completed:
 				var pick_arg := str(tokens[0]) if not tokens.is_empty() else ""
 				return _handle_loot_chest(run_state, room, pick_arg)
@@ -210,18 +219,18 @@ static func execute_action(run_state: Node, parsed: Dictionary) -> Dictionary:
 				var a_arg := str(tokens[0]) if not tokens.is_empty() else ""
 				return _handle_answer_room(run_state, room, a_arg)
 			return {"ok": false, "bad": true, "lines": ["No ringing phone here."]}
-		"buy":
+		"buy", "purchase":
 			if room.room_type == RoomData.RoomType.SHOP:
 				var arg := str(tokens[0]) if not tokens.is_empty() else ""
 				return _handle_shop_buy(run_state, room, arg)
 			return {"ok": false, "bad": true, "lines": ["Not in a shop."]}
-		"talk":
+		"talk", "speak", "chat", "ask":
 			return _handle_dialog_talk(run_state, room)
 		"reply", "help", "harass":
 			var choice_arg := str(tokens[0]) if not tokens.is_empty() else ("1" if first_verb == "help" else ("3" if first_verb == "harass" else ""))
 			return _handle_dialog_reply(run_state, room, choice_arg)
-		"use":
-			var pcode := str(tokens[0]) if not tokens.is_empty() else ""
+		"use", "heal", "drink", "consume":
+			var pcode := str(tokens[0]) if not tokens.is_empty() else ("med" if first_verb in ["heal", "drink", "consume"] else "")
 			var res: Dictionary = run_state.use_pickup(pcode)
 			return {"ok": res.get("ok", false), "bad": not res.get("ok", false), "lines": [str(res.get("msg", ""))]}
 		_:
@@ -536,9 +545,12 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 			if final_dmg > 0 or apply_stun or apply_hex:
 				var ce: Dictionary = run_state.combat_enemies[chosen]
 				if final_dmg > 0:
+					var was_alive := int(ce.get("hp", 0)) > 0
 					ce["hp"] = maxi(0, int(ce.get("hp", 0)) - final_dmg)
 					total_dealt += final_dmg
 					lines.append("[color=aqua]Dealt %d DMG to [%s] %s (%d/%d HP).[/color]" % [final_dmg, str(ce.get("code", str(chosen + 1))), str(ce.get("name", "")), int(ce["hp"]), int(ce.get("max_hp", 0))])
+					if was_alive and int(ce["hp"]) <= 0:
+						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(chosen + 1))), str(ce.get("name", ""))])
 				if apply_stun and int(ce.get("hp", 0)) > 0:
 					ce["stun_turns"] = int(ce.get("stun_turns", 0)) + 1
 					ce["atk"] = maxi(1, int(ce.get("atk", 1)) - 2)
@@ -547,16 +559,22 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 			if final_aoe > 0:
 				for idx in alive:
 					var ce2: Dictionary = run_state.combat_enemies[idx]
+					var was_alive2 := int(ce2.get("hp", 0)) > 0
 					ce2["hp"] = maxi(0, int(ce2.get("hp", 0)) - final_aoe)
 					total_dealt += final_aoe
 					lines.append("[color=aqua]AoE %d DMG to [%s] %s (%d/%d HP).[/color]" % [final_aoe, str(ce2.get("code", str(idx + 1))), str(ce2.get("name", "")), int(ce2["hp"]), int(ce2.get("max_hp", 0))])
+					if was_alive2 and int(ce2["hp"]) <= 0:
+						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce2.get("code", str(idx + 1))), str(ce2.get("name", ""))])
 		run_state.sync_legacy_enemy_fields()
 	else:
 		var legacy_hit := final_dmg + final_aoe
 		if legacy_hit > 0:
+			var was_alive_legacy: bool = int(run_state.enemy_hp) > 0
 			run_state.enemy_hp = maxi(0, run_state.enemy_hp - legacy_hit)
 			total_dealt = legacy_hit
 			lines.append("[color=aqua]Dealt %d DMG to %s (%d/%d HP).[/color]" % [legacy_hit, e.display_name_key, run_state.enemy_hp, e.max_hp])
+			if was_alive_legacy and run_state.enemy_hp <= 0:
+				lines.append("[color=lime][KILLED] %s![/color]" % e.display_name_key)
 
 	if run_state.enemy_hp <= 0:
 		_on_enemy_defeated(run_state, room, e, lines)
@@ -586,6 +604,7 @@ static func end_turn(run_state: Node) -> Array[String]:
 					ce["hp"] = maxi(0, int(ce["hp"]) - hex_dmg)
 					lines.append("[color=#ff66cc]Hex dealt %d DMG to %d) %s (%d HP).[/color]" % [hex_dmg, idx + 1, str(ce.get("name", "")), int(ce["hp"])])
 					if int(ce["hp"]) <= 0:
+						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
 						continue
 				if int(ce.get("stun_turns", 0)) > 0:
 					ce["stun_turns"] = int(ce["stun_turns"]) - 1
@@ -605,11 +624,17 @@ static func end_turn(run_state: Node) -> Array[String]:
 				if run_state.player_parry_active:
 					run_state.player_parry_active = false
 					var parry_dmg: int = run_state.base_atk
+					var was_alive_p := int(ce.get("hp", 0)) > 0
 					ce["hp"] = maxi(0, int(ce["hp"]) - parry_dmg)
 					lines.append("[color=aqua]Parry countered %d) %s for %d DMG![/color]" % [idx + 1, str(ce.get("name", "")), parry_dmg])
+					if was_alive_p and int(ce["hp"]) <= 0:
+						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
 				if run_state.has_passive_tag("reflect_5") and taken > 0:
+					var was_alive_r := int(ce.get("hp", 0)) > 0
 					ce["hp"] = maxi(0, int(ce["hp"]) - 5)
 					lines.append("[color=orange]Rust Thorns reflected 5 DMG (%d HP).[/color]" % int(ce["hp"]))
+					if was_alive_r and int(ce["hp"]) <= 0:
+						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
 			run_state.player_parry_active = false
 			run_state.sync_legacy_enemy_fields()
 			if run_state.enemy_hp <= 0 and e != null:
@@ -672,7 +697,8 @@ static func _on_enemy_defeated(run_state: Node, room: RoomData, e: EnemyData, li
 			var picked: String = missing[randi() % missing.size()]
 			run_state.add_item(picked)
 			lines.append("[color=magenta]+dropped item: %s[/color]" % picked)
-	lines.append("[color=gray]Type *enter next to advance.[/color]")
+	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_enter_next"):
+		lines.append("[color=gray]Type *enter next to advance.[/color]")
 
 static func _apply_active_item(run_state: Node, icode: String) -> Dictionary:
 	if not run_state.inventory_codes.has(icode):
@@ -723,7 +749,10 @@ static func _handle_loot_chest(run_state: Node, room: RoomData, pick_arg: String
 		if run_state.add_pickup(p_code, 1):
 			lines.append("[color=lime]Looted pickup: %s[/color]" % p_code)
 	run_state.add_pickup("coins", 8)
-	lines.append("[color=lime]Looted 8 coins. Type *enter next to advance.[/color]")
+	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_enter_next"):
+		lines.append("[color=lime]Looted 8 coins. Type *enter next to advance.[/color]")
+	else:
+		lines.append("[color=lime]Looted 8 coins.[/color]")
 	return {"ok": true, "free_action": true, "lines": lines}
 
 static func _handle_event_glitch(run_state: Node, room: RoomData, arg: String) -> Dictionary:
@@ -907,6 +936,35 @@ const PROP_INSPECT_CATALOG: Dictionary = {
 	"trashbag": {"name": "trashbag", "desc": "Tied black garbage bag. Light as paper when nudged."},
 	"wooden_bookshelf_worn": {"name": "bookshelf", "desc": "Sagging wooden bookshelf packed with blank-spined manuals."},
 	"wooden_crate_01": {"name": "crate", "desc": "Slatted shipping crate stamped with a faded floor number."},
+	"fern_02": {"name": "fronds", "desc": "Wild indoor fern thriving in fluorescent hum."},
+	"moss_01": {"name": "moss", "desc": "Damp patch of moss creeping across the floorboards."},
+	"rock_moss_set_01": {"name": "stone", "desc": "Moss-crusted chunk of concrete wedged against the wall."},
+	"root_cluster_01": {"name": "roots", "desc": "Tangled dry roots pushing up from beneath the tile."},
+	"weed_plant_02": {"name": "weed", "desc": "Stubborn little weed sprouting out of a floor crack."},
+	"mounted_fluorescent_lights": {"name": "tube", "desc": "Flickering fluorescent fixture humming at 60Hz."},
+	"flat/alarm_clock_01": {"name": "alarm", "desc": "Plastic alarm clock frozen at 03:17. No batteries inside."},
+	"flat/classicnightstand_01": {"name": "nightstand", "desc": "Scuffed bedside stand. Its single drawer slides with a dry scrape."},
+	"flat/drawer_cabinet": {"name": "cabinet", "desc": "Tall drawer cabinet smelling faintly of dust and rubbing alcohol."},
+	"flat/electric_stove": {"name": "stove", "desc": "Unplugged electric stove. One coil is still slightly warm."},
+	"flat/hanging_picture_frame_01": {"name": "frame", "desc": "Crooked picture frame holding a sun-bleached blank photo."},
+	"flat/metal_trash_can": {"name": "bin", "desc": "Dented steel trash can stuffed with crumpled receipts."},
+	"flat/modern_ceiling_lamp_01": {"name": "ceilinglamp", "desc": "Low-hanging dome lamp casting a pale circle below."},
+	"flat/modern_coffee_table_01": {"name": "coffeetable", "desc": "Low glass-and-wood table covered in faint ring stains."},
+	"flat/painted_wooden_cabinet": {"name": "cupboard", "desc": "Chipped painted cupboard with a loose brass latch."},
+	"flat/pot_enamel_01": {"name": "pot", "desc": "Chipped enamel pot sitting empty on its side."},
+	"flat/power_box_01": {"name": "breaker", "desc": "Steel breaker box. A hand-written sticker reads 'DO NOT FLIP'."},
+	"flat/sofa_02": {"name": "sofa", "desc": "Sagged fabric sofa with a spring poking through the cushion."},
+	"flat/vintage_day_bed": {"name": "daybed", "desc": "Narrow iron daybed stripped down to bare ticking."},
+	"kaykit_dungeon/banner_red": {"name": "banner", "desc": "Faded crimson banner hanging stiffly from an iron rod."},
+	"kaykit_dungeon/bottle_a_labeled_green": {"name": "greenbottle", "desc": "Thick green glass bottle with a smudged apothecary label."},
+	"kaykit_dungeon/bottle_b_brown": {"name": "brownbottle", "desc": "Amber glass bottle. Something bitter still coats the bottom."},
+	"kaykit_dungeon/candle_lit": {"name": "candle", "desc": "Stubby wax candle burning with a steady, smokeless flame."},
+	"kaykit_dungeon/candle_triple": {"name": "candelabra", "desc": "Three-branched candle holder dripping tallow onto the floor."},
+	"kaykit_dungeon/crates_stacked": {"name": "crates", "desc": "Stacked supply crates bound with frayed twine."},
+	"kaykit_dungeon/keg_decorated": {"name": "keg", "desc": "Iron-hooped wooden keg stenciled with a faded cross."},
+	"kaykit_dungeon/rubble_half": {"name": "rubble", "desc": "Broken plaster and brick chunks from a collapsed partition."},
+	"kaykit_dungeon/table_medium_broken": {"name": "brokentable", "desc": "Split wooden table held together by old duct tape."},
+	"kaykit_dungeon/torch_mounted": {"name": "torchwall", "desc": "Wall-mounted iron sconce smelling of old pitch."},
 }
 
 static func get_prop_display_name(prop_id: String) -> String:
@@ -1064,11 +1122,18 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 
 	var out: Array[String] = []
 	if norm == "note" or norm == "clue" or norm == "wall":
+		if run_state.has_inspected_target(room, "note"):
+			return {"ok": true, "free_action": true, "lines": ["[color=gray]You already read this note.[/color]"]}
 		var hint: Dictionary = run_state.get_next_fight_note_hint(room) if run_state.has_method("get_next_fight_note_hint") else {"cmd": "$foc | $atk", "text": "Pipes break armor."}
 		var hint_cmd := str(hint.get("cmd", ""))
+		var hint_text := str(hint.get("text", ""))
 		if not hint_cmd.is_empty() and run_state.has_method("register_discovered_command"):
 			run_state.register_discovered_command(hint_cmd)
-		out.append("[color=aqua][INSPECT note][/color] Note scratched by the frame: \"%s\"" % str(hint.get("text", "")))
+		if run_state.has_method("mark_info_shown_once") and not run_state.mark_info_shown_once("note:" + hint_text):
+			out.append("[color=gray]Note scratched by the frame — nothing you haven't seen already.[/color]")
+		else:
+			out.append("[color=aqua][INSPECT note][/color] Note scratched by the frame: \"%s\"" % hint_text)
+		run_state.mark_inspected_target(room, "note")
 	else:
 		var shown_name := resolved_name if not resolved_name.is_empty() else get_prop_display_name(norm)
 		out.append("[color=aqua][INSPECT %s][/color] %s" % [shown_name, get_prop_description(norm)])
@@ -1080,6 +1145,14 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 					run_state.register_discovered_command(ucmd)
 				out.append("Scratched beneath it: \"If I type [color=#ff66cc][b]%s[/b][/color], it %s.\"" % [ucmd, str(uc.get("desc", ""))])
 
+	if not run_state.has_inspected_target(room, norm):
+		var med_props := ["medical_box", "flat/drawer_cabinet", "flat/painted_wooden_cabinet", "flat/classicnightstand_01", "kaykit_dungeon/crates_stacked", "treasure_chest"]
+		if norm in med_props:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash("med_%d_%d_%s" % [room.floor_index, room.room_index, norm])
+			if norm == "medical_box" or rng.randf() < 0.6:
+				run_state.add_pickup("med", 1)
+				out.append("[color=lime]Found a Medkit (+25 HP) inside! (use: *use med)[/color]")
 	if not run_state.has_inspected_target(room, "__bonus__"):
 		run_state.mark_inspected_target(room, "__bonus__")
 		run_state.add_pickup("coins", 2)
@@ -1091,6 +1164,30 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 		out.append("[color=lime][TACTICAL EDGE] Reading the room clears your head (+3 chars this turn: %d left).[/color]" % run_state.turn_chars_remaining)
 	run_state.mark_inspected_target(room, norm)
 	return {"ok": true, "free_action": true, "lines": out}
+
+static func _handle_search(run_state: Node, room: RoomData) -> Dictionary:
+	if room == null:
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["Nothing to search here."]}
+	if run_state.has_inspected_target(room, "__search__"):
+		return {"ok": true, "free_action": true, "lines": ["[color=gray]You already searched this room. Nothing else turns up.[/color]"]}
+	run_state.mark_inspected_target(room, "__search__")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("search_%d_%d" % [room.floor_index, room.room_index])
+	var has_medbox := false
+	for p in room.prop_placements:
+		if str(p.get("prop_id", "")).to_lower() == "medical_box":
+			has_medbox = true
+			break
+	var med_qty := 2 if (has_medbox or room.room_type == RoomData.RoomType.ACTION_CHEST or room.room_type == RoomData.RoomType.BOSS) else 1
+	run_state.add_pickup("med", med_qty)
+	var coins := rng.randi_range(2, 5)
+	run_state.add_pickup("coins", coins)
+	var search_lines: Array[String] = [
+		"[color=lime][SEARCH] Scoured the corners: +%dx Medkit (+25 HP) and +%d coins![/color]" % [med_qty, coins],
+	]
+	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_use_med"):
+		search_lines.append("[color=gray]Type *use med to heal anytime.[/color]")
+	return {"ok": true, "free_action": true, "lines": search_lines}
 
 static func get_npc_dialog_choices(npc_id: String) -> Array[Dictionary]:
 	match npc_id:

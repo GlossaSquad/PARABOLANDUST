@@ -9,31 +9,39 @@ const RoomData = preload("res://scripts/data/RoomData.gd")
 const PROP_POOLS: Dictionary = {
 	RoomData.RoomType.SPAWN: [
 		"classic_laptop", "binder_notebook", "korean_fire_extinguisher_01",
-		"WetFloorSign_01", "Barrel_01", "korean_public_payphone_01", "desk_lamp_arm_01"
+		"WetFloorSign_01", "Barrel_01", "korean_public_payphone_01", "desk_lamp_arm_01",
+		"flat/alarm_clock_01", "flat/ClassicNightstand_01", "flat/sofa_02", "flat/modern_coffee_table_01"
 	],
 	RoomData.RoomType.SHOP: [
 		"CashRegister_01", "treasure_chest", "brass_blowtorch", "medical_box",
-		"metal_toolbox", "vintage_radio_transceiver", "old_gas_mask", "Barrel_01"
+		"metal_toolbox", "vintage_radio_transceiver", "old_gas_mask", "Barrel_01",
+		"flat/drawer_cabinet", "flat/painted_wooden_cabinet", "kaykit_dungeon/keg_decorated"
 	],
 	RoomData.RoomType.BOSS: [
 		"Barrel_01", "stick_grenade", "old_gas_mask", "crowbar_01",
-		"security_camera_01", "metal_toolbox", "WetFloorSign_01"
+		"security_camera_01", "metal_toolbox", "WetFloorSign_01", "medical_box",
+		"kaykit_dungeon/banner_red", "kaykit_dungeon/torch_mounted", "kaykit_dungeon/rubble_half"
 	],
 	RoomData.RoomType.ACTION_FIGHT: [
 		"Barrel_01", "can_rusted", "crowbar_01", "stick_grenade",
-		"metal_toolbox", "WetFloorSign_01", "security_camera_01"
+		"metal_toolbox", "WetFloorSign_01", "security_camera_01", "medical_box",
+		"flat/metal_trash_can", "flat/power_box_01", "kaykit_dungeon/crates_stacked",
+		"kaykit_dungeon/table_medium_broken", "kaykit_dungeon/rubble_half"
 	],
 	RoomData.RoomType.ACTION_DIALOG: [
 		"binder_notebook", "classic_laptop", "Television_01", "vintage_radio_transceiver",
-		"korean_public_payphone_01", "desk_lamp_arm_01", "russian_food_cans_01"
+		"korean_public_payphone_01", "desk_lamp_arm_01", "russian_food_cans_01",
+		"flat/hanging_picture_frame_01", "flat/vintage_day_bed", "flat/pot_enamel_01", "fern_02"
 	],
 	RoomData.RoomType.ACTION_CHEST: [
 		"treasure_chest", "medical_box", "can_rusted", "russian_food_cans_01",
-		"brass_blowtorch", "metal_toolbox", "Barrel_01"
+		"brass_blowtorch", "metal_toolbox", "Barrel_01",
+		"flat/drawer_cabinet", "flat/painted_wooden_cabinet", "kaykit_dungeon/crates_stacked"
 	],
 	RoomData.RoomType.LOCKED_BONUS: [
 		"treasure_chest", "Television_01", "medical_box", "brass_blowtorch",
-		"vintage_radio_transceiver", "old_gas_mask"
+		"vintage_radio_transceiver", "old_gas_mask",
+		"flat/electric_stove", "kaykit_dungeon/candle_triple", "kaykit_dungeon/bottle_A_labeled_green"
 	],
 }
 

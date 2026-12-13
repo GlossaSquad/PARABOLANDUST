@@ -137,7 +137,10 @@ func _on_pickup_pressed() -> void:
 	_pickup_collected = true
 	hidden_pickup.visible = false
 	AudioManager.play_sfx("item_attained")
-	pickup_found.emit("Rusted Can (+1 Scrap)")
+	var rs := get_tree().root.get_node_or_null("RunState")
+	if rs != null and rs.has_method("add_pickup"):
+		rs.add_pickup("med", 1)
+	pickup_found.emit("Medkit (+25 HP)")
 	var term := get_tree().root.find_child("TerminalUI", true, false)
 	if term and term.has_method("_append_log"):
-		term._append_log("[color=lime]@Picked up: Rusted Can (+1 Scrap)[/color]")
+		term._append_log("[color=lime]@Picked up: Medkit (+25 HP) — use *use med to heal![/color]")

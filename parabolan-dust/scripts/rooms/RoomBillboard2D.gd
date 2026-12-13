@@ -152,6 +152,12 @@ func play_oneshot(paths: Array[String], fps: float = 8.0, pixel_h: int = 128, ho
 	_frame_timer = 0.0
 	set_texture_from_path(_oneshot_frames[0], _oneshot_pixel_h)
 
+func clear_oneshot() -> void:
+	_oneshot_active = false
+	_oneshot_frames.clear()
+	_frame_idx = 0
+	_frame_timer = 0.0
+
 func set_jitter(amount: float) -> void:
 	_jitter_amount = clampf(amount, 0.0, 1.5)
 	if _jitter_amount <= 0.001 and _mesh_inst != null:

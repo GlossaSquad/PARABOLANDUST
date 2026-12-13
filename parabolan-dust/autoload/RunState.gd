@@ -158,6 +158,7 @@ func should_trigger_emma_final_boss() -> bool:
 
 # Free-time zone inspection & persistent cross-floor NPC state
 var inspected_rooms: Dictionary = {} # "F1-R0" -> Array[String] of inspected targets
+var shown_info_keys: Dictionary = {} # info_key -> true (shown once per run)
 var npc_states: Dictionary = {} # npc_id -> { name, role, attitude (-2..2), scene_count, met_floors, last_choice, choices_history, taught_codes }
 var taught_battle_codes: Array[String] = []
 
@@ -520,6 +521,7 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	clickbait_used_in_room = false
 	shop_stock.clear()
 	inspected_rooms.clear()
+	shown_info_keys.clear()
 	enemy_atk_override = -1
 	support_enemy_id = ""
 	support_enemy_hp = 0
@@ -783,6 +785,14 @@ func get_next_undiscovered_command(extra_pool: Array[Dictionary] = []) -> Dictio
 			return {"cmd": c, "desc": str(uc.get("desc", ""))}
 	return {}
 
+func mark_info_shown_once(key: String) -> bool:
+	if key.is_empty():
+		return true
+	if shown_info_keys.has(key):
+		return false
+	shown_info_keys[key] = true
+	return true
+
 func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
 	if room == null or run_unique_commands.is_empty():
 		return {}
@@ -948,6 +958,7 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 			r.draft_item_ids = draft
 			if not draft.is_empty():
 				r.reward_item_ids.append(draft[0])
+			r.reward_pickup_ids.append("med")
 			r.reward_pickup_ids.append("med")
 			r.door_minigame_kind = "simon_says" if floor_idx % 2 == 1 else "depressed_door"
 		elif r.room_type == RoomData.RoomType.ACTION_DIALOG:
@@ -1347,6 +1358,7 @@ func debug_spawn_chest(item_code: String = "") -> Dictionary:
 		var codes := GameDB.items_by_code.keys()
 		if not codes.is_empty():
 			room.reward_item_ids.append(str(codes[randi() % codes.size()]))
+	room.reward_pickup_ids.append("med")
 	room.reward_pickup_ids.append("med")
 	turn_action_used = false
 	_init_room_state(room)

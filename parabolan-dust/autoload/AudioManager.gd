@@ -140,7 +140,13 @@ const EXPLORE_VARIANTS: Array[String] = [
 ]
 
 func pick_explore_track() -> String:
-	return EXPLORE_VARIANTS[randi() % EXPLORE_VARIANTS.size()]
+	var pool: Array[String] = []
+	for t in EXPLORE_VARIANTS:
+		if t != _current_track:
+			pool.append(t)
+	if pool.is_empty():
+		pool = EXPLORE_VARIANTS.duplicate()
+	return pool[randi() % pool.size()]
 
 func pick_shop_track() -> String:
 	return "shop_nyanbert" if randf() < 0.5 else "shop_nyanbert_alt"
@@ -149,16 +155,16 @@ func pick_bsod_track() -> String:
 	return "boss_bsod_rare" if randf() < 0.15 else "boss_bsod"
 
 const SFX_VOLUME_SCALE: Dictionary = {
-	"key_type": 0.22,
-	"key_enter": 0.25,
-	"menu_move": 0.22,
-	"menu_select": 0.28,
-	"tablet_flip": 0.35,
-	"tablet_zoom": 0.30,
-	"dvd_bounce": 0.22,
-	"voice_duo_1": 0.35,
-	"voice_duo_2": 0.35,
-	"voice_nyanbert": 0.35,
+	"key_type": 0.45,
+	"key_enter": 0.55,
+	"menu_move": 0.45,
+	"menu_select": 0.60,
+	"tablet_flip": 0.75,
+	"tablet_zoom": 0.65,
+	"dvd_bounce": 0.45,
+	"voice_duo_1": 0.70,
+	"voice_duo_2": 0.70,
+	"voice_nyanbert": 0.70,
 }
 
 const SFX_MAX_DURATION: Dictionary = {
@@ -174,7 +180,7 @@ var _verge_dying_mode: bool = false
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_pool_idx: int = 0
 var _stream_cache: Dictionary = {}
-var _sfx_volume_linear: float = 0.85
+var _sfx_volume_linear: float = 1.0
 var _music_volume_linear: float = 0.80
 var _current_track: String = ""
 var _current_track_loop: bool = true
@@ -375,38 +381,12 @@ func _ensure_verge_stream() -> AudioStream:
 	return _verge_player.stream
 
 func _update_verge_of_death_audio() -> void:
-	if _verge_player == null or _verge_dying_mode:
-		return
-	var rs := get_node_or_null("/root/RunState")
-	if rs == null:
-		return
-	var hp_val: int = int(rs.get("hp"))
-	var max_hp_val: int = maxi(1, int(rs.get("max_hp")))
-	var hp_ratio := float(hp_val) / float(max_hp_val)
-	if hp_val <= 0 or hp_ratio > 0.35:
-		if _verge_player.playing:
-			_verge_player.stop()
-		return
-	var stream := _ensure_verge_stream()
-	if stream == null:
-		return
-	var intensity := clampf((0.35 - hp_ratio) / 0.34, 0.08, 1.0)
-	_verge_player.volume_db = linear_to_db(maxf(intensity * _sfx_volume_linear * 0.95, 0.0001))
-	var total_len := stream.get_length()
-	var loop_end := maxf(total_len - 10.0, 1.0)
-	if not _verge_player.playing:
-		_verge_player.play(0.0)
-	elif _verge_player.get_playback_position() >= loop_end:
-		_verge_player.seek(0.0)
+	if _verge_player != null and _verge_player.playing:
+		_verge_player.stop()
 
 func play_verge_death_finale() -> void:
-	var stream := _ensure_verge_stream()
-	if stream == null or _verge_player == null:
-		return
-	_verge_dying_mode = true
-	var start_pos := maxf(stream.get_length() - 10.0, 0.0)
-	_verge_player.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
-	_verge_player.play(start_pos)
+	if _verge_player != null and _verge_player.playing:
+		_verge_player.stop()
 
 func sync_needs_music(is_deprived: bool) -> void:
 	var explore_tracks := ["explore", "explore_alt", "explore_deep", "explore_dercdes", "explore_uppeal", "explore_testautoeq", "explore_shoegaze", "explore_starving"]
@@ -431,7 +411,7 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 	player.stop()
 	player.stream = stream
 	var scale := float(SFX_VOLUME_SCALE.get(sfx_id, 1.0)) * volume_scale
-	player.volume_db = linear_to_db(maxf(_sfx_volume_linear * scale, 0.0001))
+	player.volume_db = linear_to_db(maxf(scale, 0.0001)) + 4.0
 	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
 	player.play()
 	var eff_max_dur := max_duration
@@ -461,9 +441,8 @@ func set_sfx_volume(linear_0_to_1: float) -> void:
 	_sfx_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)
 	var idx := AudioServer.get_bus_index("SFX")
 	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(_sfx_volume_linear, 0.0001)))
-	for p in _sfx_pool:
-		p.volume_db = linear_to_db(maxf(_sfx_volume_linear, 0.0001))
+		var db := linear_to_db(maxf(_sfx_volume_linear, 0.0001)) + (4.0 if _sfx_volume_linear > 0.01 else 0.0)
+		AudioServer.set_bus_volume_db(idx, db)
 
 func get_placeholder_sfx_ids() -> Array[String]:
 	var out: Array[String] = []

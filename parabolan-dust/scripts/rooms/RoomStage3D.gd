@@ -75,6 +75,7 @@ var _enemy_hurt_frames: Array[String] = []
 var _enemy_pixel_h: int = 128
 var _enemy_attack_lunge: float = 0.0
 var _npc_root: Node3D = null
+var _chest_root: Node3D = null
 var _npc_billboard: RoomBillboard2D = null
 var _npc_id: String = ""
 var _npc_talk_frames: Array[String] = []
@@ -979,14 +980,14 @@ func _update_low_hp_render_effects() -> void:
 	var hp_val: float = float(rs.get("hp")) if rs != null else 100.0
 	var max_hp_val: float = float(rs.get("max_hp")) if rs != null else 100.0
 	var hp_ratio := clampf(hp_val / maxf(max_hp_val, 1.0), 0.0, 1.0)
-	var low_hp := clampf((0.55 - hp_ratio) / 0.55, 0.0, 1.0) if hp_ratio < 0.55 else 0.0
+	var low_hp := clampf((0.65 - hp_ratio) / 0.65, 0.0, 1.0) if hp_ratio < 0.65 else 0.0
 
 	if world_env and world_env.environment:
-		var total_fog := _room_fog_density + low_hp * 0.16
+		var total_fog := _room_fog_density + low_hp * 0.20
 		world_env.environment.fog_enabled = (total_fog > 0.01)
 		world_env.environment.fog_density = total_fog
-		if low_hp > 0.25:
-			world_env.environment.fog_light_color = world_env.environment.fog_light_color.lerp(Color(0.55, 0.06, 0.06), low_hp * 0.65)
+		if low_hp > 0.15:
+			world_env.environment.fog_light_color = world_env.environment.fog_light_color.lerp(Color(0.72, 0.03, 0.03), low_hp * 0.88)
 
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as CanvasItem
 	if r3d_cont and r3d_cont.material is ShaderMaterial:
@@ -1069,20 +1070,30 @@ func clear_enemy() -> void:
 	_enemy_hit_flash = 0.0
 	_enemy_attack_lunge = 0.0
 
-func show_enemy_dead(fallback_enemy_id: String = "") -> void:
-	_enemy_hover = false
-	_enemy_base_y = 0.0
-	_enemy_hit_flash = 0.0
-	_enemy_attack_lunge = 0.0
-	_enemy_attack_frames.clear()
-	_enemy_hurt_frames.clear()
+func show_enemy_dead(fallback_enemy_id: String = "", slot_idx: int = -1) -> void:
+	if slot_idx < 0:
+		_enemy_hover = false
+		_enemy_base_y = 0.0
+		_enemy_hit_flash = 0.0
+		_enemy_attack_lunge = 0.0
+		_enemy_attack_frames.clear()
+		_enemy_hurt_frames.clear()
 	if _enemy_root == null:
 		return
+	var slot_prefix := "EnemyPivot_%d_" % slot_idx if slot_idx >= 0 else ""
+	var need_retarget := (slot_idx < 0)
 	for ch in _enemy_root.get_children():
 		if not (ch is Node3D):
 			continue
 		var pivot := ch as Node3D
+		if not slot_prefix.is_empty() and not pivot.name.begins_with(slot_prefix):
+			continue
+		pivot.set_meta("dead", true)
 		pivot.position.y = 0.0
+		pivot.position.z = ENEMY_BASE_Z
+		pivot.scale = Vector3.ONE
+		if pivot == _enemy_mesh_pivot:
+			need_retarget = true
 		for sub in pivot.get_children():
 			if sub is RoomBillboard2D:
 				var bb := sub as RoomBillboard2D
@@ -1092,12 +1103,26 @@ func show_enemy_dead(fallback_enemy_id: String = "") -> void:
 				var folder := "emma" if eid == "motherly_figure" else eid
 				var dead_path := PNGS_DIR + folder + "/dead.png"
 				if ResourceLoader.exists(dead_path) or FileAccess.file_exists(ProjectSettings.globalize_path(dead_path)):
+					if bb.has_method("clear_oneshot"):
+						bb.clear_oneshot()
 					bb.set_jitter(0.0)
 					bb.set_idle_frames([dead_path], 1.0, _enemy_pixel_h)
 					bb._world_height = minf(bb._world_height, 1.05)
 					bb.set_texture_from_path(dead_path, _enemy_pixel_h)
 			elif sub is OmniLight3D:
 				(sub as OmniLight3D).light_energy = 0.35
+	if need_retarget:
+		_enemy_mesh_pivot = null
+		_enemy_billboard = null
+		if slot_idx >= 0:
+			for ch in _enemy_root.get_children():
+				if ch is Node3D and not bool(ch.get_meta("dead", false)):
+					_enemy_mesh_pivot = ch as Node3D
+					for sub in ch.get_children():
+						if sub is RoomBillboard2D:
+							_enemy_billboard = sub as RoomBillboard2D
+							break
+					break
 
 func play_enemy_hit_flash() -> void:
 	_enemy_hit_flash = 1.0
@@ -1610,6 +1635,32 @@ func _apply_npc_visual_state(npc_id: String, attitude: int) -> void:
 	if _npc_rim_light != null:
 		_npc_rim_light.light_color = Color(1.0, 0.92, 0.80)
 		_npc_rim_light.light_energy = 1.0
+
+func clear_chest() -> void:
+	if _chest_root != null:
+		for ch in _chest_root.get_children():
+			ch.queue_free()
+
+func spawn_chest(opened: bool = false) -> bool:
+	clear_chest()
+	var chest_path := "res://assets/objects/catalog/treasure_chest.png"
+	if not ResourceLoader.exists(chest_path):
+		return false
+	if _chest_root == null:
+		_chest_root = Node3D.new()
+		_chest_root.name = "ChestRoot"
+		add_child(_chest_root)
+	var holder := Node3D.new()
+	holder.name = "ChestHolder"
+	holder.position = Vector3(0.0, 0.0, ENEMY_BASE_Z)
+	_chest_root.add_child(holder)
+	var bb := RoomBillboard2D.new()
+	bb.name = "ChestBillboard"
+	holder.add_child(bb)
+	bb.setup(chest_path, 1.35, 96, true, 0.52)
+	if opened:
+		bb.set_tint(Color(0.55, 0.55, 0.55))
+	return true
 
 func spawn_npc(npc_id: String, attitude: int = 0) -> bool:
 	clear_npc()

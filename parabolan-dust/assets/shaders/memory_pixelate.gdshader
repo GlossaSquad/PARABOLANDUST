@@ -38,9 +38,9 @@ void fragment() {
 	col.rgb = floor(col.rgb * color_steps + 0.5) / color_steps;
 
 	if (red_tint > 0.01) {
-		float vig = clamp(dist_edge * 1.15, 0.2, 1.0);
-		vec3 blood = vec3(col.r * 1.35 + 0.18, col.g * 0.35, col.b * 0.35);
-		col.rgb = mix(col.rgb, blood, red_tint * vig * 0.78);
+		float vig = clamp(dist_edge * 1.25, 0.40, 1.0);
+		vec3 blood = vec3(col.r * 1.60 + 0.30, col.g * 0.20, col.b * 0.20);
+		col.rgb = mix(col.rgb, blood, clamp(red_tint * vig * 0.94, 0.0, 0.96));
 	}
 	COLOR = col;
 }

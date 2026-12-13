@@ -20,6 +20,9 @@ const RoomStage3DScript = preload("res://scripts/rooms/RoomStage3D.gd")
 
 @onready var log_output: RichTextLabel = %LogOutput
 @onready var screen_bg: ColorRect = get_node_or_null("ScreenBG")
+var _term_shake_offset: Vector2 = Vector2.ZERO
+var _term_base_bg_color: Color = Color(0.03, 0.04, 0.05, 1.0)
+var _term_bg_captured: bool = false
 
 const MODE_PROMPTS := {
 	"world": "user*>",
@@ -242,6 +245,23 @@ func _process(delta: float) -> void:
 		if _ed_merge_active:
 			_tick_ed_merge(delta)
 		_tick_idle_owo(delta)
+		_tick_low_hp_terminal_fx()
+
+func _tick_low_hp_terminal_fx() -> void:
+	if log_output != null:
+		log_output.position -= _term_shake_offset
+		_term_shake_offset = Vector2.ZERO
+	if screen_bg != null and not _term_bg_captured:
+		_term_base_bg_color = screen_bg.color
+		_term_bg_captured = true
+	var hp_ratio := clampf(float(RunState.hp) / maxf(float(RunState.max_hp), 1.0), 0.0, 1.0)
+	var low_hp := clampf((0.55 - hp_ratio) / 0.55, 0.0, 1.0) if (RunState.hp > 0 and hp_ratio < 0.55) else 0.0
+	if low_hp > 0.01 and log_output != null:
+		var mag := 1.5 + low_hp * 6.5
+		_term_shake_offset = Vector2(randf_range(-mag, mag), randf_range(-mag * 0.7, mag * 0.7))
+		log_output.position += _term_shake_offset
+	if screen_bg != null and _term_bg_captured:
+		screen_bg.color = _term_base_bg_color.lerp(Color(0.28, 0.02, 0.03, _term_base_bg_color.a), low_hp * 0.85)
 
 func _is_any_modal_active() -> bool:
 	if _fnf_desktop_app != null and _fnf_desktop_app.has_method("is_battle_active") and bool(_fnf_desktop_app.is_battle_active()):
@@ -716,8 +736,9 @@ func _submit_current() -> void:
 			for l in GameplayLoop.end_turn(RunState):
 				_append_log(l)
 			var et_room := RunState.get_current_room()
+			_sync_dead_enemies_3d()
 			if et_room != null and et_room.completed:
-				AudioManager.play_music("explore", 0.85, true)
+				AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
 			elif et_room != null and not et_room.completed and RunState.enemy_hp > 0:
 				var s3d_atk := get_tree().root.find_child("RoomStage3D", true, false)
 				if s3d_atk != null and s3d_atk.has_method("play_enemy_attack"):
@@ -749,6 +770,7 @@ func _submit_current() -> void:
 			if bool(parsed.get("auto_end_turn", false)) and not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
 				for l in GameplayLoop.end_turn(RunState):
 					_append_log(l)
+				_sync_dead_enemies_3d()
 				if RunState.hp <= 0:
 					_trigger_player_death()
 					_redraw()
@@ -832,17 +854,11 @@ func _submit_current() -> void:
 								hit_fx.play_hit_fx("", dmg_dealt)
 							var s3d_hit := get_tree().root.find_child("RoomStage3D", true, false)
 							var cleared_r := RunState.get_current_room()
-							if s3d_hit != null:
-								if RunState.enemy_hp <= 0:
-									var dead_eid := cleared_r.enemy_id if cleared_r != null else ""
-									if s3d_hit.has_method("show_enemy_dead"):
-										s3d_hit.show_enemy_dead(dead_eid)
-									elif s3d_hit.has_method("clear_enemy"):
-										s3d_hit.clear_enemy()
-								elif s3d_hit.has_method("play_enemy_hit_flash"):
-									s3d_hit.play_enemy_hit_flash()
+							_sync_dead_enemies_3d()
+							if s3d_hit != null and RunState.enemy_hp > 0 and s3d_hit.has_method("play_enemy_hit_flash"):
+								s3d_hit.play_enemy_hit_flash()
 							if cleared_r != null and cleared_r.completed:
-								AudioManager.play_music("explore", 0.85, true)
+								AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
 					var r_sigil := GameplayLoop.get_room_mode(RunState.get_current_room())
 					current_mode = "attack" if r_sigil == "$" else ("dialog" if r_sigil == "#" else "world")
 					var cur_shop_r := RunState.get_current_room()
@@ -898,6 +914,7 @@ func _submit_current() -> void:
 							if cur_r != null and not cur_r.completed:
 								for l in GameplayLoop.end_turn(RunState):
 									_append_log(l)
+								_sync_dead_enemies_3d()
 								var et_r2 := RunState.get_current_room()
 								if et_r2 != null and not et_r2.completed and RunState.enemy_hp > 0:
 									var s3d_atk2 := get_tree().root.find_child("RoomStage3D", true, false)
@@ -975,6 +992,20 @@ func _spawn_stage3d_boss(boss_id: String) -> void:
 		if stage3d.has_method("spawn_enemy"):
 			stage3d.spawn_enemy(boss_id, true)
 
+func _sync_dead_enemies_3d() -> void:
+	if not is_inside_tree():
+		return
+	var s3d := get_tree().root.find_child("RoomStage3D", true, false)
+	if s3d == null or not s3d.has_method("show_enemy_dead"):
+		return
+	var cur_r := RunState.get_current_room()
+	if RunState.enemy_hp <= 0:
+		s3d.show_enemy_dead(cur_r.enemy_id if cur_r != null else "")
+		return
+	for i in range(RunState.combat_enemies.size()):
+		if int(RunState.combat_enemies[i].get("hp", 0)) <= 0:
+			s3d.show_enemy_dead(str(RunState.combat_enemies[i].get("id", "")), i)
+
 func _clear_stage3d_boss() -> void:
 	if not is_inside_tree():
 		return
@@ -1003,7 +1034,7 @@ func _ensure_bsod_desktop_app() -> Control:
 func _on_bsod_boss_finished(won: bool) -> void:
 	_clear_stage3d_boss()
 	if _door_prev_music.is_empty():
-		AudioManager.play_music("explore", 0.6, true)
+		AudioManager.play_music(AudioManager.pick_explore_track(), 0.6, true)
 	else:
 		_restore_door_music()
 	if won:
@@ -1597,7 +1628,10 @@ func _execute_sudo_command(args: Array) -> void:
 			var room := RunState.get_current_room()
 			if room != null and not room.completed and RunState.enemy_hp > 0:
 				RunState.enemy_hp = 0
+				for ce in RunState.combat_enemies:
+					ce["hp"] = 0
 				room.completed = true
+				_sync_dead_enemies_3d()
 				_append_log("[color=#ff66cc][SUDO] Process terminated. Enemy HP -> 0; room cleared![/color]")
 			else:
 				_append_log("[color=gray][SUDO] No active enemy to terminate.[/color]")
@@ -1970,6 +2004,48 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					_log_examined_pickup(q, int(RunState.pickup_counts.get(q, 0)))
 				else:
 					_append_log("[color=red]No item, pickup, or body matching '%s'.[/color]" % q)
+		"search", "find", "scavenge", "rummage":
+			var sres := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*search", "tokens": args}]})
+			for l in sres.get("lines", []):
+				_append_log(l)
+		"check", "read", "view", "scan", "observe", "study":
+			var cres := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*inspect" if not args.is_empty() else "*look", "tokens": args}]})
+			for l in cres.get("lines", []):
+				_append_log(l)
+		"loot", "rob", "take", "grab", "collect", "claim", "get", "pick", "steal":
+			var lres := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*loot", "tokens": args}]})
+			for l in lres.get("lines", []):
+				_append_log(l)
+			var l_room := RunState.get_current_room()
+			if l_room != null and l_room.room_type == RoomData.RoomType.ACTION_CHEST and l_room.completed:
+				var s3d_c := get_tree().root.find_child("RoomStage3D", true, false)
+				if s3d_c != null and s3d_c.has_method("spawn_chest"):
+					s3d_c.spawn_chest(true)
+		"open":
+			var o_room := RunState.get_current_room()
+			if o_room != null and o_room.room_type == RoomData.RoomType.ACTION_CHEST and not o_room.completed:
+				var ores := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*loot", "tokens": args}]})
+				for l in ores.get("lines", []):
+					_append_log(l)
+				if o_room.completed:
+					var s3d_o := get_tree().root.find_child("RoomStage3D", true, false)
+					if s3d_o != null and s3d_o.has_method("spawn_chest"):
+						s3d_o.spawn_chest(true)
+			else:
+				_handle_enter_door(args)
+		"heal", "drink", "consume":
+			var u_args: Array = args if not args.is_empty() else ["med"]
+			var ures := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*use", "tokens": u_args}]})
+			for l in ures.get("lines", []):
+				_append_log(l)
+		"speak", "chat", "ask":
+			var tres := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "#talk", "tokens": args}]})
+			for l in tres.get("lines", []):
+				_append_log(l)
+		"purchase":
+			var bres := GameplayLoop.execute_action(RunState, {"segments": [{"verb": "*buy", "tokens": args}]})
+			for l in bres.get("lines", []):
+				_append_log(l)
 		"cat", "inspect":
 			if args.is_empty():
 				_append_log("[color=yellow]usage: cat </room/...|/inv/...|code> (items: %d, pickups: %d, enemies: %d)[/color]" % [GameDB.items.size(), GameDB.pickups.size(), GameDB.enemies.size()])
@@ -2065,7 +2141,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			_start_intro_sequence(false)
 		"@menu":
 			_enter_startup_menu()
-		"@enter", "enter":
+		"@enter", "enter", "move", "go", "walk", "step", "advance", "proceed", "next", "leave":
 			_handle_enter_door(args)
 		"@debugslots":
 			var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
@@ -2447,16 +2523,19 @@ func _apply_current_run_room_3d() -> void:
 		if is_fight and not room.enemy_id.is_empty():
 			if stage3d.has_method("clear_npc"):
 				stage3d.clear_npc()
+			if stage3d.has_method("clear_chest"):
+				stage3d.clear_chest()
 			var is_boss_room := (room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
 			if stage3d.has_method("spawn_enemies") and not room.enemy_ids.is_empty():
 				stage3d.spawn_enemies(room.enemy_ids, is_boss_room)
 			elif stage3d.has_method("spawn_enemy"):
 				stage3d.spawn_enemy(room.enemy_id, is_boss_room)
-			if room.completed and stage3d.has_method("show_enemy_dead"):
-				stage3d.show_enemy_dead(room.enemy_id)
+			_sync_dead_enemies_3d()
 		elif room.room_type == RoomData.RoomType.ACTION_DIALOG or room.room_type == RoomData.RoomType.SHOP:
 			if stage3d.has_method("clear_enemy"):
 				stage3d.clear_enemy()
+			if stage3d.has_method("clear_chest"):
+				stage3d.clear_chest()
 			var npc_id := str(room.character_ids[0]) if not room.character_ids.is_empty() else ("meowbert" if room.room_type == RoomData.RoomType.SHOP else "arp")
 			var npc_att := int(RunState.get_npc_state(npc_id).get("attitude", 0))
 			if stage3d.has_method("spawn_npc"):
@@ -2472,6 +2551,10 @@ func _apply_current_run_room_3d() -> void:
 				stage3d.clear_npc()
 			if stage3d.has_method("clear_shop_items"):
 				stage3d.clear_shop_items()
+			if room.room_type == RoomData.RoomType.ACTION_CHEST and stage3d.has_method("spawn_chest"):
+				stage3d.spawn_chest(room.completed)
+			elif stage3d.has_method("clear_chest"):
+				stage3d.clear_chest()
 	var target_track := "explore"
 	match room.room_type:
 		RoomData.RoomType.SHOP:
