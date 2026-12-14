@@ -1,0 +1,158 @@
+extends SceneTree
+
+## Headless regression checks for the multi-enemy combat fixes:
+##  1. tactical rules belong to the enemy that owns them (not the room's first enemy)
+##  2. standalone `use bmb` damages an enemy in a real fight
+##  3. each pipe stage hits its own target
+##  4. Answer Room needs the clues BEFORE the phone answer is recorded
+## Run: godot --headless --path . -s res://tests/test_combat_fixes.gd
+
+var failures: Array[String] = []
+var rs: Node
+
+func _check(cond: bool, msg: String) -> void:
+	if not cond:
+		failures.append(msg)
+
+func _spawn(ids: Array[String]) -> RoomData:
+	rs.reset_run(true)
+	var room: RoomData = rs.get_current_room()
+	room.room_type = RoomData.RoomType.ACTION_FIGHT
+	room.enemy_ids.clear()
+	for id in ids:
+		room.enemy_ids.append(id)
+	room.enemy_id = ids[0]
+	room.completed = false
+	rs._init_room_state(room)
+	rs.last_combat_verb = ""
+	rs.hp = 100
+	rs.max_hp = 100
+	return room
+
+func _act(cmd: String) -> Dictionary:
+	return GameplayLoop.execute_action(rs, CommandParser.parse_command(cmd, 99, ";"))
+
+func _idx(code: String) -> int:
+	for i in range(rs.combat_enemies.size()):
+		if str(rs.combat_enemies[i]["code"]) == code:
+			return i
+	return -1
+
+func _hp(code: String) -> int:
+	return int(rs.combat_enemies[_idx(code)]["hp"])
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	rs = root.get_node("RunState")
+
+	# --- 1a. Rabbit first: attacking the Jammer must NOT trigger the rabbit counter
+	_spawn(["fluffy_rabbit", "flag_jammer"])
+	var fj := _hp("fj1")
+	var hp0: int = rs.hp
+	_act("atk fj1")
+	_check(_hp("fj1") < fj, "1a: atk fj1 should damage the jammer")
+	_check(rs.hp == hp0, "1a: rabbit must not counter an attack aimed at the jammer")
+
+	# --- 1b. Jammer second in list still blocks a repeated verb
+	var res := _act("atk fj1")
+	_check(not bool(res.get("ok", true)), "1b: jammer (not first) must block repeated 'atk'")
+
+	# --- 1c. Single atk on the rabbit is countered
+	rs.last_combat_verb = ""
+	var fr := _hp("fr1")
+	hp0 = rs.hp
+	_act("atk fr1")
+	_check(_hp("fr1") == fr and rs.hp == hp0 - 4, "1c: rabbit must counter unpiped atk on itself")
+
+	# --- 1d. Dead rabbit no longer counters
+	rs.combat_enemies[_idx("fr1")]["hp"] = 0
+	rs.sync_legacy_enemy_fields()
+	rs.last_combat_verb = ""
+	fj = _hp("fj1")
+	hp0 = rs.hp
+	_act("atk fj1")
+	_check(rs.hp == hp0 and _hp("fj1") < fj, "1d: dead rabbit must not counter")
+
+	# --- 1e. Rabbit second in list still counters; stunned rabbit does not
+	_spawn(["flag_jammer", "fluffy_rabbit"])
+	fr = _hp("fr1")
+	hp0 = rs.hp
+	_act("atk fr1")
+	_check(_hp("fr1") == fr and rs.hp == hp0 - 4, "1e: rabbit (not first) must counter atk on itself")
+	rs.last_combat_verb = ""
+	rs.combat_enemies[_idx("fr1")]["stun_turns"] = 1
+	_act("atk fr1")
+	_check(_hp("fr1") < fr, "1e: stunned rabbit must not counter")
+
+	# --- 1f. Syntax Leech not first still shrinks the buffer at end of turn
+	_spawn(["flag_jammer", "syntax_leech"])
+	rs.char_limit_override = 0
+	GameplayLoop.end_turn(rs)
+	_check(int(rs.char_limit_override) == 18, "1f: leech (not first) must shrink char limit")
+
+	# --- 1g. 'clear' resets the verb lock when the jammer isn't first
+	_spawn(["fluffy_rabbit", "flag_jammer"])
+	rs.last_combat_verb = "swp"
+	_check(GameplayLoop.clear_verb_lock_on_clear(rs), "1g: clear must reset jammer lock")
+
+	# --- 3a. Per-stage targets: brk fj1 | drn sl1
+	_spawn(["flag_jammer", "syntax_leech", "fluffy_rabbit"])
+	fj = _hp("fj1")
+	var sl := _hp("sl1")
+	_act("brk fj1 | drn sl1")
+	_check(_hp("fj1") < fj, "3a: brk fj1 must damage fj1")
+	_check(_hp("sl1") < sl, "3a: drn sl1 must damage sl1")
+	_check(int(rs.combat_enemies[_idx("fj1")]["stun_turns"]) > 0, "3a: fj1 must be stunned")
+	_check(int(rs.combat_enemies[_idx("sl1")]["stun_turns"]) == 0, "3a: sl1 must NOT be stunned")
+
+	# --- 3b. Untargeted stage inherits the pipe's explicit target
+	_spawn(["flag_jammer", "syntax_leech"])
+	fj = _hp("fj1")
+	sl = _hp("sl1")
+	_act("brk | drn sl1")
+	_check(_hp("fj1") == fj and _hp("sl1") < sl, "3b: 'brk | drn sl1' should hit only sl1")
+	_check(int(rs.combat_enemies[_idx("sl1")]["stun_turns"]) > 0, "3b: sl1 must be stunned")
+
+	# --- 3c. Focus multiplier still applies to the targeted stage
+	_spawn(["syntax_leech", "flag_jammer"])
+	var base_atk: int = rs.base_atk
+	fj = _hp("fj1")
+	_act("foc fj1 | atk fj1")
+	_check(fj - _hp("fj1") == int(round(base_atk * 1.5)), "3c: foc|atk should deal 1.5x ATK to fj1 (got %d)" % (fj - _hp("fj1")))
+
+	# --- 2. Standalone bomb damages the chosen enemy
+	_spawn(["fluffy_rabbit", "flag_jammer"])
+	fj = _hp("fj1")
+	var b := GameplayLoop.apply_bomb_in_combat(rs, "fj1")
+	_check(fj - _hp("fj1") == 30 and int(b.get("dmg_dealt", 0)) == 30, "2: bomb must deal 30 to fj1")
+	rs.combat_enemies[_idx("fr1")]["hp"] = 10
+	rs.combat_enemies[_idx("fj1")]["hp"] = 0
+	rs.sync_legacy_enemy_fields()
+	var room: RoomData = rs.get_current_room()
+	GameplayLoop.apply_bomb_in_combat(rs, "")
+	_check(_hp("fr1") == 0 and room.completed, "2: bomb killing the last enemy must clear the room")
+
+	# --- 4. Answer Room: 1 clue is not enough, 2 clues unlock
+	rs.reset_run(true)
+	var ar := RoomData.new()
+	ar.room_type = RoomData.RoomType.ANSWER_ROOM
+	rs.story_clues.clear()
+	rs.phone_answers.clear()
+	rs.story_clues["clue_a"] = true
+	var a1 := GameplayLoop._handle_answer_room(rs, ar, "1")
+	_check(not bool(a1.get("transition", false)), "4: 1 clue must NOT unlock the final boss")
+	var a1b := GameplayLoop._handle_answer_room(rs, ar, "1")
+	_check(not bool(a1b.get("transition", false)), "4: retrying with 1 clue must still be refused")
+	rs.story_clues["clue_b"] = true
+	var a2 := GameplayLoop._handle_answer_room(rs, ar, "1")
+	_check(bool(a2.get("transition", false)), "4: 2 clues must unlock the final boss")
+
+	if failures.is_empty():
+		print("COMBAT_FIXES: ALL PASSED")
+	else:
+		for f in failures:
+			print("FAIL: ", f)
+		print("COMBAT_FIXES: %d FAILED" % failures.size())
+	quit(0 if failures.is_empty() else 1)

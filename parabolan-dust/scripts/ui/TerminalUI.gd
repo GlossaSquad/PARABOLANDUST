@@ -2093,11 +2093,15 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						_lines.pop_back()
 		"use", "*use":
 			var target_code := ""
+			var bomb_target := ""
 			for a in args:
 				var s := str(a).to_lower()
-				if s != "-i":
+				if s == "-i":
+					continue
+				if target_code.is_empty():
 					target_code = s
-					break
+				elif bomb_target.is_empty():
+					bomb_target = s
 			if target_code.is_empty():
 				_append_log("[color=yellow]usage: use <code> (med, key, pick, bmb, ptr)[/color]")
 			elif _tut_phase == TutPhase.FIGHT and _tut_turn_used:
@@ -2114,6 +2118,20 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						AudioManager.play_sfx("bomb_explode", 0.04)
 				var col := "lime" if ok else "red"
 				_append_log("[color=%s]%s[/color]" % [col, str(res.get("msg", ""))])
+				if _tut_phase == TutPhase.OFF and ok and target_code == "bmb":
+					# Real fight: the bomb actually damages an enemy (target code optional).
+					var b_res := GameplayLoop.apply_bomb_in_combat(RunState, bomb_target)
+					for l in b_res.get("lines", []):
+						_append_log(l)
+					var b_dmg := int(b_res.get("dmg_dealt", 0))
+					if b_dmg > 0:
+						var b_fx := get_tree().root.find_child("HitFxOverlay", true, false)
+						if b_fx != null and b_fx.has_method("play_hit_fx"):
+							b_fx.play_hit_fx("", b_dmg)
+						_sync_dead_enemies_3d()
+						var b_room := RunState.get_current_room()
+						if b_room != null and b_room.completed:
+							AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
 				if _tut_phase == TutPhase.FIGHT and ok and target_code == "bmb":
 					_tut_meow_hp = maxi(0, _tut_meow_hp - 30)
 					var hit_fx := get_tree().root.find_child("HitFxOverlay", true, false)
