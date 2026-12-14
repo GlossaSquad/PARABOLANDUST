@@ -634,6 +634,10 @@ func _submit_current() -> void:
 				_trigger_player_death()
 				_redraw()
 				return
+			else:
+				# Fled the chase: show the real fallback fight, not a stale header.
+				for fl in GameplayLoop.fallback_boss_lines(RunState):
+					_append_log(fl)
 		elif not bool(cres.get("ok", false)):
 			AudioManager.play_sfx("take_damage")
 			var s3d_db_hit := get_tree().root.find_child("RoomStage3D", true, false)
@@ -1062,7 +1066,16 @@ func _on_bsod_boss_finished(won: bool) -> void:
 		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type *enter next for the Answer Room.[/color]")
 	else:
 		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
+		# Deferred so a 'reset' that aborted the BSOD has already moved the run on.
+		call_deferred("_print_boss_fallback")
 	_redraw()
+
+func _print_boss_fallback() -> void:
+	var lines := GameplayLoop.fallback_boss_lines(RunState)
+	for fl in lines:
+		_append_log(fl)
+	if not lines.is_empty():
+		_redraw()
 
 func _ensure_pencil_boss_overlay() -> Control:
 	if _pencil_boss_overlay == null or not is_instance_valid(_pencil_boss_overlay):

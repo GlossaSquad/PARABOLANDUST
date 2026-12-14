@@ -5,6 +5,9 @@ extends SceneTree
 ##  2. standalone `use bmb` damages an enemy in a real fight
 ##  3. each pipe stage hits its own target
 ##  4. Answer Room needs the clues BEFORE the phone answer is recorded
+##  6. Null Auditor's banned char is shown before the first turn
+##  7. minigame floor bosses show their own header; fallback fight shows the stat-boss
+##  8. forbidden-key heal updates the real (scaled) boss HP
 ## Run: godot --headless --path . -s res://tests/test_combat_fixes.gd
 
 var failures: Array[String] = []
@@ -148,6 +151,35 @@ func _run() -> void:
 	rs.story_clues["clue_b"] = true
 	var a2 := GameplayLoop._handle_answer_room(rs, ar, "1")
 	_check(bool(a2.get("transition", false)), "4: 2 clues must unlock the final boss")
+
+	# --- 6. Banned char visible in the fight header before the first turn
+	var nroom := _spawn(["null_auditor"])
+	nroom.room_type = RoomData.RoomType.BOSS
+	var hdr := "\n".join(GameplayLoop.describe_room(rs))
+	_check(not str(rs.boss_banned_char).is_empty() and hdr.find("banned char: '%s'" % rs.boss_banned_char) >= 0, "6: banned char must be in the header (%s)" % hdr)
+
+	# --- 8. Forbidden key heals the scaled boss entry, message uses its max HP
+	var na: Dictionary = rs.combat_enemies[0]
+	var na_max := int(na["max_hp"])
+	na["hp"] = na_max - 20
+	rs.sync_legacy_enemy_fields()
+	var bc: String = rs.boss_banned_char
+	var fk := _act("foc %s" % bc)
+	var fk_txt := "\n".join(fk.get("lines", []))
+	_check(int(na["hp"]) == na_max - 10, "8: boss entry must heal +10 (hp %d, max %d)" % [int(na["hp"]), na_max])
+	_check(fk_txt.find("(%d/%d)" % [na_max - 10, na_max]) >= 0, "8: heal message must use the real HP/max (%s)" % fk_txt)
+
+	# --- 7. Minigame boss header / fallback header
+	var dh := "\n".join(GameplayLoop.minigame_boss_header(rs, "door_boss"))
+	_check(dh.find("Door Boss") >= 0 and dh.find("Rust Warden") < 0, "7: door chase header must name the Door Boss (%s)" % dh)
+	var bh := "\n".join(GameplayLoop.minigame_boss_header(rs, "win95_bsod"))
+	_check(bh.find("BSOD") >= 0 and bh.find("Null Auditor") < 0, "7: BSOD header must name Win95 BSOD (%s)" % bh)
+	var wroom := _spawn(["rust_warden"])
+	wroom.room_type = RoomData.RoomType.BOSS
+	var fb := "\n".join(GameplayLoop.fallback_boss_lines(rs))
+	_check(fb.find("Rust Warden") >= 0, "7: fallback after fleeing must show Rust Warden (%s)" % fb)
+	wroom.completed = true
+	_check(GameplayLoop.fallback_boss_lines(rs).is_empty(), "7: no fallback header once the boss room is cleared")
 
 	if failures.is_empty():
 		print("COMBAT_FIXES: ALL PASSED")

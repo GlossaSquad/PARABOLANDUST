@@ -64,6 +64,27 @@ static func get_room_mode(room: RoomData) -> String:
 		_:
 			return "*"
 
+## Header for floor bosses that are minigames (Door Boss chase, Win95 BSOD).
+## The room's stat-boss (Rust Warden / Null Auditor) is only the fallback fight
+## after fleeing / aborting, so it must not be shown while the minigame runs.
+static func minigame_boss_header(run_state: Node, boss_id: String) -> Array[String]:
+	var db := _get_game_db(run_state)
+	var be: EnemyData = db.enemies.get(boss_id, null) if db != null else null
+	var bname := be.display_name_key if be != null else boss_id
+	var out: Array[String] = []
+	out.append("[color=red][BOSS] %s[/color]" % bname)
+	return out
+
+## Header for the fallback stat-boss after the player fled / aborted a minigame boss.
+static func fallback_boss_lines(run_state: Node) -> Array[String]:
+	var out: Array[String] = []
+	var room: RoomData = run_state.get_current_room()
+	if room == null or room.completed or room.room_type != RoomData.RoomType.BOSS:
+		return out
+	out.append("[color=yellow]The floor guardian blocks the way instead:[/color]")
+	out.append_array(describe_room(run_state))
+	return out
+
 static func describe_room(run_state: Node, detailed: bool = false) -> Array[String]:
 	var lines: Array[String] = []
 	var room: RoomData = run_state.get_current_room()
@@ -92,10 +113,12 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 					lines.append("[color=red]%s (%d/%d HP | ATK %d)[/color]" % [e.display_name_key, run_state.enemy_hp, max_hp_shown, run_state.get_effective_enemy_atk(e)])
 				if detailed and e != null:
 					lines.append("[color=gray]%s (chars: %d, end: %s)[/color]" % [e.rule_description_key, run_state.turn_chars_remaining, run_state.end_turn_keyword])
-					if e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
-						lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
-					elif e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
-						lines.append("[color=red]BANNED CHAR: '%s'[/color]" % run_state.boss_banned_char)
+				# Boss twists must be visible from the first turn, otherwise the
+				# player is punished for a rule they could not see yet.
+				if e != null and e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
+					lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
+				elif e != null and e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
+					lines.append("[color=yellow]%s banned char: '%s' (using it heals the boss)[/color]" % [e.display_name_key, run_state.boss_banned_char])
 			RoomData.RoomType.ACTION_CHEST:
 				if not room.draft_item_ids.is_empty():
 					var opts: Array[String] = []
@@ -267,9 +290,23 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				continue
 			var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
 			if full_seg.to_lower().find(run_state.boss_banned_char.to_lower()) >= 0:
-				run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
+				var heal_hp := 0
+				var heal_max := e.max_hp
+				var boss_ce: Dictionary = {}
+				for ce_fk in run_state.combat_enemies:
+					if int(ce_fk.get("hp", 0)) > 0 and _enemy_rule_of(db, ce_fk) == "forbidden_key":
+						boss_ce = ce_fk
+						break
+				if not boss_ce.is_empty():
+					boss_ce["hp"] = mini(int(boss_ce.get("max_hp", 0)), int(boss_ce.get("hp", 0)) + 10)
+					heal_hp = int(boss_ce["hp"])
+					heal_max = int(boss_ce.get("max_hp", heal_max))
+					run_state.sync_legacy_enemy_fields()
+				else:
+					run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
+					heal_hp = run_state.enemy_hp
 				return {"ok": true, "lines": [
-					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & Null Auditor heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, run_state.enemy_hp, e.max_hp],
+					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
 					"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
 				]}
 
@@ -1033,7 +1070,12 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 				if has_pair_clues and (next_room.character_ids.has("arp") or next_room.character_ids.has("gio")):
 					next_room.character_ids = ["arp", "gio"]
 					launch_ed_merge = true
-		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
+		var entry_lines: Array[String] = describe_room(run_state)
+		if launch_door_boss:
+			entry_lines = minigame_boss_header(run_state, "door_boss")
+		elif launch_bsod:
+			entry_lines = minigame_boss_header(run_state, "win95_bsod")
+		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": entry_lines}
 	if room.room_type == RoomData.RoomType.BOSS:
 		if run_state.current_floor == 1:
 			run_state.generate_floor(2)
