@@ -139,8 +139,13 @@ jobs:
           path: ~/AppData/Roaming/Godot/export_templates/4.7.2.stable
           key: godot-templates-${{ env.GODOT_VERSION }}-win-linux-v1
 
-      - name: Ensure Windows & Linux export templates
-        run: python tools/fetch_export_templates.py --target all
+      - name: Ensure Windows export templates (and Linux on release tags)
+        run: |
+          if ("${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}" -eq "True") {
+              python tools/fetch_export_templates.py --target all
+          } else {
+              python tools/fetch_export_templates.py --target windows
+          }
 
       - name: Cache Godot imported assets (Windows)
         uses: actions/cache@v4
@@ -180,6 +185,7 @@ jobs:
           & .\scripts\build_installer.ps1 -SkipExeBuild
 
       - name: Build Linux executable
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         run: |
           $ErrorActionPreference = "Stop"
           & .\scripts\build_linux_exe.ps1
@@ -187,7 +193,10 @@ jobs:
       - name: Verify executables in builds/
         run: |
           $ErrorActionPreference = "Stop"
-          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
+          $expected = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe")
+          if ("${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}" -eq "True") {
+              $expected += @("builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
+          }
           foreach ($path in $expected) {
               if (-not (Test-Path $path)) {
                   throw "Missing build output: $path"
@@ -223,8 +232,12 @@ jobs:
           }
 
           $shortSha = $env:COMMIT_SHA.Substring(0, 7)
-          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe", "builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
-          $notes = "Automated build from master ($shortSha). Installers & Executables: ParabolanDust-Setup.exe (Windows Installer with fresh per-PC DB), ParabolanDust.exe (Windows x64 portable), ParabolanDust.x86_64 (Linux x64)."
+          $assets = @("builds/ParabolanDust.exe", "builds/ParabolanDust-Setup.exe")
+          $notes = "Automated build from master ($shortSha). Windows: ParabolanDust-Setup.exe & ParabolanDust.exe."
+          if ("${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}" -eq "True") {
+              $assets += @("builds/ParabolanDust.x86_64", "builds/ParabolanDust-Linux.tar.gz")
+              $notes = "Automated build from master ($shortSha). Installers & Executables: ParabolanDust-Setup.exe (Windows Installer with fresh per-PC DB), ParabolanDust.exe (Windows x64 portable), ParabolanDust.x86_64 (Linux x64)."
+          }
 
           $prevPref = $ErrorActionPreference
           $ErrorActionPreference = "Continue"

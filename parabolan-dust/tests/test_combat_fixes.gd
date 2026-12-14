@@ -164,7 +164,7 @@ func _run() -> void:
 	na["hp"] = na_max - 20
 	rs.sync_legacy_enemy_fields()
 	var bc: String = rs.boss_banned_char
-	var fk := _act("foc %s" % bc)
+	var fk := _act("foc | atk" if bc == "|" else "foc %s" % bc)
 	var fk_txt := "\n".join(fk.get("lines", []))
 	_check(int(na["hp"]) == na_max - 10, "8: boss entry must heal +10 (hp %d, max %d)" % [int(na["hp"]), na_max])
 	_check(fk_txt.find("(%d/%d)" % [na_max - 10, na_max]) >= 0, "8: heal message must use the real HP/max (%s)" % fk_txt)
