@@ -24,10 +24,26 @@ static func clear_verb_lock_on_clear(run_state: Node) -> bool:
 	if db == null:
 		return false
 	var e: EnemyData = db.enemies.get(room.enemy_id, null)
-	var se: EnemyData = db.enemies.get(run_state.support_enemy_id, null) if int(run_state.support_enemy_hp) > 0 else null
-	if (e != null and e.tactical_rule_id == "verb_lock") or (se != null and se.tactical_rule_id == "verb_lock"):
+	if _any_alive_with_rule(run_state, db, e, "verb_lock"):
 		run_state.last_combat_verb = ""
 		return true
+	return false
+
+## Tactical rule of one combat_enemies entry (looked up by its own enemy id).
+static func _enemy_rule_of(db, ce: Dictionary) -> String:
+	if db == null:
+		return ""
+	var ed = db.enemies.get(str(ce.get("id", "")), null)
+	return str(ed.tactical_rule_id) if ed != null else ""
+
+## True if any living enemy in the fight has this rule. Falls back to the
+## room's primary enemy for legacy single-enemy fights.
+static func _any_alive_with_rule(run_state: Node, db, e: EnemyData, rule: String) -> bool:
+	if run_state.combat_enemies.is_empty():
+		return e != null and e.tactical_rule_id == rule and int(run_state.enemy_hp) > 0
+	for ce in run_state.combat_enemies:
+		if int(ce.get("hp", 0)) > 0 and _enemy_rule_of(db, ce) == rule:
+			return true
 	return false
 
 static func is_free_time_zone(room: RoomData) -> bool:
@@ -47,6 +63,27 @@ static func get_room_mode(room: RoomData) -> String:
 			return "#"
 		_:
 			return "*"
+
+## Header for floor bosses that are minigames (Door Boss chase, Win95 BSOD).
+## The room's stat-boss (Rust Warden / Null Auditor) is only the fallback fight
+## after fleeing / aborting, so it must not be shown while the minigame runs.
+static func minigame_boss_header(run_state: Node, boss_id: String) -> Array[String]:
+	var db := _get_game_db(run_state)
+	var be: EnemyData = db.enemies.get(boss_id, null) if db != null else null
+	var bname := be.display_name_key if be != null else boss_id
+	var out: Array[String] = []
+	out.append("[color=red][BOSS] %s[/color]" % bname)
+	return out
+
+## Header for the fallback stat-boss after the player fled / aborted a minigame boss.
+static func fallback_boss_lines(run_state: Node) -> Array[String]:
+	var out: Array[String] = []
+	var room: RoomData = run_state.get_current_room()
+	if room == null or room.completed or room.room_type != RoomData.RoomType.BOSS:
+		return out
+	out.append("[color=yellow]The floor guardian blocks the way instead:[/color]")
+	out.append_array(describe_room(run_state))
+	return out
 
 static func describe_room(run_state: Node, detailed: bool = false) -> Array[String]:
 	var lines: Array[String] = []
@@ -76,10 +113,12 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 					lines.append("[color=red]%s (%d/%d HP | ATK %d)[/color]" % [e.display_name_key, run_state.enemy_hp, max_hp_shown, run_state.get_effective_enemy_atk(e)])
 				if detailed and e != null:
 					lines.append("[color=gray]%s (chars: %d, end: %s)[/color]" % [e.rule_description_key, run_state.turn_chars_remaining, run_state.end_turn_keyword])
-					if e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
-						lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
-					elif e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
-						lines.append("[color=red]BANNED CHAR: '%s'[/color]" % run_state.boss_banned_char)
+				# Boss twists must be visible from the first turn, otherwise the
+				# player is punished for a rule they could not see yet.
+				if e != null and e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
+					lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
+				elif e != null and e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
+					lines.append("[color=yellow]%s banned char: '%s' (using it heals the boss)[/color]" % [e.display_name_key, run_state.boss_banned_char])
 			RoomData.RoomType.ACTION_CHEST:
 				if not room.draft_item_ids.is_empty():
 					var opts: Array[String] = []
@@ -112,10 +151,7 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 					lines.append("  answer 1 (or answer truth)")
 					lines.append("  answer 2 (or answer leave)")
 			RoomData.RoomType.SHOP:
-				if detailed:
-					lines.append_array(format_shop_list(run_state))
-				else:
-					lines.append("[color=aqua]SHOP (Coins: %d)[/color]" % run_state.money)
+				lines.append_array(format_shop_list(run_state))
 			RoomData.RoomType.ACTION_DIALOG:
 				var npc_id: String = room.character_ids[0] if not room.character_ids.is_empty() else "arp"
 				var st: Dictionary = run_state.get_npc_state(npc_id)
@@ -251,16 +287,29 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				continue
 			var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
 			if full_seg.to_lower().find(run_state.boss_banned_char.to_lower()) >= 0:
-				run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
+				var heal_hp := 0
+				var heal_max := e.max_hp
+				var boss_ce: Dictionary = {}
+				for ce_fk in run_state.combat_enemies:
+					if int(ce_fk.get("hp", 0)) > 0 and _enemy_rule_of(db, ce_fk) == "forbidden_key":
+						boss_ce = ce_fk
+						break
+				if not boss_ce.is_empty():
+					boss_ce["hp"] = mini(int(boss_ce.get("max_hp", 0)), int(boss_ce.get("hp", 0)) + 10)
+					heal_hp = int(boss_ce["hp"])
+					heal_max = int(boss_ce.get("max_hp", heal_max))
+					run_state.sync_legacy_enemy_fields()
+				else:
+					run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
+					heal_hp = run_state.enemy_hp
 				return {"ok": true, "lines": [
-					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & Null Auditor heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, run_state.enemy_hp, e.max_hp],
+					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
 					"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
 				]}
 
 	var total_dmg := 0
 	var aoe_dmg := 0
 	var mult := 1.0
-	var target_idx := -1
 	var apply_stun := false
 	var apply_hex := false
 	var lines: Array[String] = []
@@ -268,6 +317,14 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 	var has_1char: bool = is_sudo or run_state.has_passive_tag("unlock_1char_combat")
 	var stage_verbs: Array[String] = []
 	var stage_targets: Array[String] = []
+	# Per-stage bookkeeping so each pipe stage hits its own target.
+	var stage_target_idx: Array[int] = []
+	var stage_dmg: Array[int] = []
+	var stage_stun: Array[bool] = []
+	var stage_hex: Array[bool] = []
+	var any_stun := false
+	var any_hex := false
+	var jammer_active := _any_alive_with_rule(run_state, db, e, "verb_lock")
 
 	for seg in segs:
 		var verb := _strip_sigil(str(seg.get("verb", "")))
@@ -311,25 +368,29 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				verb = "mhl"
 
 		# Flag Jammer: Verb Lock check (post-normalization)
-		if e.tactical_rule_id == "verb_lock" and verb == run_state.last_combat_verb:
+		if jammer_active and verb == run_state.last_combat_verb:
 			return {"ok": false, "bad": true, "lines": ["[color=red]Flag Jammer blocked repeated verb '%s'! (Rotate verbs or type 'clear')[/color]" % verb]}
 
 		stage_verbs.append(verb)
 
 		# Optional target by enemy code (e.g. sl1, fr2) or numeric index (1-3)
+		var st_target := -1
 		for tk in tokens:
 			var ts := str(tk).strip_edges().to_lower()
 			if ts == "1" or ts == "2" or ts == "3":
-				target_idx = int(ts) - 1
+				st_target = int(ts) - 1
 				break
 			var matched_code := false
 			for ci in range(run_state.combat_enemies.size()):
 				if str(run_state.combat_enemies[ci].get("code", "")).to_lower() == ts:
-					target_idx = ci
+					st_target = ci
 					matched_code = true
 					break
 			if matched_code:
 				break
+		var dmg_before := total_dmg
+		apply_stun = false
+		apply_hex = false
 
 		# Handle active item flag (-i <code>)
 		var item_idx := tokens.find("-i")
@@ -503,6 +564,15 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				else:
 					return {"ok": false, "bad": true, "silent": true, "lines": []}
 
+		stage_target_idx.append(st_target)
+		stage_dmg.append(total_dmg - dmg_before)
+		stage_stun.append(apply_stun)
+		stage_hex.append(apply_hex)
+		any_stun = any_stun or apply_stun
+		any_hex = any_hex or apply_hex
+
+	apply_stun = any_stun
+	apply_hex = any_hex
 	if not stage_verbs.is_empty():
 		run_state.last_combat_verb = stage_verbs[stage_verbs.size() - 1]
 
@@ -512,61 +582,33 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 
 	var final_dmg := int(round(float(total_dmg) * mult))
 	var final_aoe := int(round(float(aoe_dmg) * mult))
-
-	# Enemy Tactical Counters
-	if e.tactical_rule_id == "bait_and_punish" and segs.size() == 1 and stage_verbs[0] == "atk":
-		final_dmg = 0
-		run_state.hp = maxi(0, run_state.hp - 4)
-		lines.append("[color=red]Fluffy Rabbit countered unpiped $atk! 0 DMG & -4 HP.[/color]")
-	elif e.tactical_rule_id == "pipe_armor" and final_dmg > 0 and not stage_verbs.has("void"):
-		var hardened: bool = int(run_state.enemy_hp) <= int(ceil(float(e.max_hp) * 0.5))
-		var req_stages := 3 if hardened else 2
-		if segs.size() < req_stages:
-			final_dmg = 0
-			if hardened:
-				lines.append("[color=red]Static Hound Pipe Armor HARDENED (<=50%% HP)! 0 DMG (needs 3 '|' stages or 'void').[/color]")
-			else:
-				lines.append("[color=red]Static Hound Pipe Armor! 0 DMG (use 2+ '|' stages).[/color]")
-	elif e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
-		if stage_targets == run_state.boss_wire_order:
-			final_dmg += 20
-			lines.append("[color=lime]WIRE ORDER CRACKED! +20 bonus DMG![/color]")
-			run_state.roll_boss_twist(e)
-		else:
-			final_dmg = int(floor(float(final_dmg) * 0.5))
-			lines.append("[color=yellow]Armor resisted (wrong wire order).[/color]")
-
-	# Apply damage & statuses to combat_enemies (or legacy single enemy_hp)
 	var total_dealt := 0
+
 	if not run_state.combat_enemies.is_empty():
-		var alive: Array[int] = run_state.get_alive_enemy_indices()
-		if not alive.is_empty():
-			var chosen := target_idx if (target_idx >= 0 and target_idx < run_state.combat_enemies.size() and int(run_state.combat_enemies[target_idx].get("hp", 0)) > 0) else alive[0]
-			if final_dmg > 0 or apply_stun or apply_hex:
-				var ce: Dictionary = run_state.combat_enemies[chosen]
-				if final_dmg > 0:
-					var was_alive := int(ce.get("hp", 0)) > 0
-					ce["hp"] = maxi(0, int(ce.get("hp", 0)) - final_dmg)
-					total_dealt += final_dmg
-					lines.append("[color=aqua]Dealt %d DMG to [%s] %s (%d/%d HP).[/color]" % [final_dmg, str(ce.get("code", str(chosen + 1))), str(ce.get("name", "")), int(ce["hp"]), int(ce.get("max_hp", 0))])
-					if was_alive and int(ce["hp"]) <= 0:
-						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(chosen + 1))), str(ce.get("name", ""))])
-				if apply_stun and int(ce.get("hp", 0)) > 0:
-					ce["stun_turns"] = int(ce.get("stun_turns", 0)) + 1
-					ce["atk"] = maxi(1, int(ce.get("atk", 1)) - 2)
-				if apply_hex and int(ce.get("hp", 0)) > 0:
-					ce["hex_turns"] = 3
-			if final_aoe > 0:
-				for idx in alive:
-					var ce2: Dictionary = run_state.combat_enemies[idx]
-					var was_alive2 := int(ce2.get("hp", 0)) > 0
-					ce2["hp"] = maxi(0, int(ce2.get("hp", 0)) - final_aoe)
-					total_dealt += final_aoe
-					lines.append("[color=aqua]AoE %d DMG to [%s] %s (%d/%d HP).[/color]" % [final_aoe, str(ce2.get("code", str(idx + 1))), str(ce2.get("name", "")), int(ce2["hp"]), int(ce2.get("max_hp", 0))])
-					if was_alive2 and int(ce2["hp"]) <= 0:
-						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce2.get("code", str(idx + 1))), str(ce2.get("name", ""))])
-		run_state.sync_legacy_enemy_fields()
+		total_dealt = _apply_multi_enemy_damage(run_state, db, e, segs, stage_verbs, stage_targets, stage_target_idx, stage_dmg, stage_stun, stage_hex, mult, final_aoe, lines)
 	else:
+		# Enemy Tactical Counters
+		if e.tactical_rule_id == "bait_and_punish" and segs.size() == 1 and stage_verbs[0] == "atk":
+			final_dmg = 0
+			run_state.hp = maxi(0, run_state.hp - 4)
+			lines.append("[color=red]Fluffy Rabbit countered unpiped $atk! 0 DMG & -4 HP.[/color]")
+		elif e.tactical_rule_id == "pipe_armor" and final_dmg > 0 and not stage_verbs.has("void"):
+			var hardened: bool = int(run_state.enemy_hp) <= int(ceil(float(e.max_hp) * 0.5))
+			var req_stages := 3 if hardened else 2
+			if segs.size() < req_stages:
+				final_dmg = 0
+				if hardened:
+					lines.append("[color=red]Static Hound Pipe Armor HARDENED (<=50%% HP)! 0 DMG (needs 3 '|' stages or 'void').[/color]")
+				else:
+					lines.append("[color=red]Static Hound Pipe Armor! 0 DMG (use 2+ '|' stages).[/color]")
+		elif e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
+			if stage_targets == run_state.boss_wire_order:
+				final_dmg += 20
+				lines.append("[color=lime]WIRE ORDER CRACKED! +20 bonus DMG![/color]")
+				run_state.roll_boss_twist(e)
+			else:
+				final_dmg = int(floor(float(final_dmg) * 0.5))
+				lines.append("[color=yellow]Armor resisted (wrong wire order).[/color]")
 		var legacy_hit := final_dmg + final_aoe
 		if legacy_hit > 0:
 			var was_alive_legacy: bool = int(run_state.enemy_hp) > 0
@@ -580,6 +622,157 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 		_on_enemy_defeated(run_state, room, e, lines)
 
 	return {"ok": true, "lines": lines, "dmg_dealt": total_dealt}
+
+## Resolves per-stage targets, applies each enemy's own tactical rule, then
+## deals damage / stun / hex to the right enemies. Returns total damage dealt.
+static func _apply_multi_enemy_damage(run_state: Node, db, e: EnemyData, segs: Array, stage_verbs: Array[String], stage_targets: Array[String], stage_target_idx: Array[int], stage_dmg: Array[int], stage_stun: Array[bool], stage_hex: Array[bool], mult: float, final_aoe: int, lines: Array[String]) -> int:
+	var alive: Array[int] = run_state.get_alive_enemy_indices()
+	if alive.is_empty():
+		run_state.sync_legacy_enemy_fields()
+		return 0
+	var n: int = run_state.combat_enemies.size()
+
+	# A stage without its own target inherits the nearest earlier explicit
+	# target, else the first explicit target in the pipe, else the first alive enemy.
+	var first_explicit := -1
+	for t in stage_target_idx:
+		if t >= 0:
+			first_explicit = t
+			break
+	var resolved: Array[int] = []
+	var last_explicit := -1
+	for t in stage_target_idx:
+		if t >= 0:
+			last_explicit = t
+		var pick := t if t >= 0 else (last_explicit if last_explicit >= 0 else first_explicit)
+		if pick < 0 or pick >= n or int(run_state.combat_enemies[pick].get("hp", 0)) <= 0:
+			pick = alive[0]
+		resolved.append(pick)
+
+	var raw_by_target := {}
+	var stun_targets := {}
+	var hex_targets := {}
+	var order: Array[int] = []
+	for i in range(resolved.size()):
+		var ti: int = resolved[i]
+		if not raw_by_target.has(ti):
+			raw_by_target[ti] = 0
+			order.append(ti)
+		raw_by_target[ti] = int(raw_by_target[ti]) + stage_dmg[i]
+		if stage_stun[i]:
+			stun_targets[ti] = true
+		if stage_hex[i]:
+			hex_targets[ti] = true
+
+	var final_by_target := {}
+	for ti in order:
+		final_by_target[ti] = int(round(float(raw_by_target[ti]) * mult))
+
+	# Enemy tactical counters: each rule belongs to the enemy that owns it.
+	if segs.size() == 1 and not stage_verbs.is_empty() and stage_verbs[0] == "atk" and not resolved.is_empty():
+		var rt: int = resolved[0]
+		var rce: Dictionary = run_state.combat_enemies[rt]
+		if _enemy_rule_of(db, rce) == "bait_and_punish" and int(rce.get("hp", 0)) > 0 and int(rce.get("stun_turns", 0)) <= 0:
+			final_by_target[rt] = 0
+			run_state.hp = maxi(0, run_state.hp - 4)
+			lines.append("[color=red]%s countered unpiped $atk! 0 DMG & -4 HP.[/color]" % str(rce.get("name", "Fluffy Rabbit")))
+	for ti in order:
+		var tce: Dictionary = run_state.combat_enemies[ti]
+		if _enemy_rule_of(db, tce) == "pipe_armor" and int(final_by_target[ti]) > 0 and not stage_verbs.has("void"):
+			var hardened: bool = int(tce.get("hp", 0)) <= int(ceil(float(tce.get("max_hp", 1)) * 0.5))
+			var req_stages := 3 if hardened else 2
+			if segs.size() < req_stages:
+				final_by_target[ti] = 0
+				if hardened:
+					lines.append("[color=red]Static Hound Pipe Armor HARDENED (<=50%% HP)! 0 DMG (needs 3 '|' stages or 'void').[/color]")
+				else:
+					lines.append("[color=red]Static Hound Pipe Armor! 0 DMG (use 2+ '|' stages).[/color]")
+	if e != null and e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
+		if stage_targets == run_state.boss_wire_order:
+			final_by_target[order[0]] = int(final_by_target[order[0]]) + 20
+			lines.append("[color=lime]WIRE ORDER CRACKED! +20 bonus DMG![/color]")
+			run_state.roll_boss_twist(e)
+		else:
+			for ti in order:
+				final_by_target[ti] = int(floor(float(final_by_target[ti]) * 0.5))
+			lines.append("[color=yellow]Armor resisted (wrong wire order).[/color]")
+
+	var cur_room: RoomData = run_state.get_current_room()
+	var is_boss_room := cur_room != null and (cur_room.room_type == RoomData.RoomType.BOSS or cur_room.room_type == RoomData.RoomType.FINAL_BOSS)
+	var total_dealt := 0
+	for ti in order:
+		var ce: Dictionary = run_state.combat_enemies[ti]
+		var dmg := int(final_by_target[ti])
+		var code := str(ce.get("code", str(ti + 1)))
+		if dmg > 0 and int(ce.get("hp", 0)) > 0:
+			ce["hp"] = maxi(0, int(ce.get("hp", 0)) - dmg)
+			total_dealt += dmg
+			lines.append("[color=aqua]Dealt %d DMG to [%s] %s (%d/%d HP).[/color]" % [dmg, code, str(ce.get("name", "")), int(ce["hp"]), int(ce.get("max_hp", 0))])
+			if int(ce["hp"]) <= 0:
+				lines.append("[color=lime][KILLED] [%s] %s![/color]" % [code, str(ce.get("name", ""))])
+		if stun_targets.has(ti) and int(ce.get("hp", 0)) > 0:
+			if is_boss_room:
+				if int(ce.get("stun_turns", 0)) > 0 or int(ce.get("stun_immune_turns", 0)) > 0:
+					lines.append("[color=yellow][%s] %s resists stun (recovering)![/color]" % [code, str(ce.get("name", ""))])
+				else:
+					ce["stun_turns"] = 1
+					ce["stun_immune_turns"] = 2
+					ce["atk"] = maxi(1, int(ce.get("atk", 1)) - 1)
+			else:
+				ce["stun_turns"] = int(ce.get("stun_turns", 0)) + 1
+				ce["atk"] = maxi(1, int(ce.get("atk", 1)) - 2)
+		if hex_targets.has(ti) and int(ce.get("hp", 0)) > 0:
+			ce["hex_turns"] = 3
+	if final_aoe > 0:
+		for idx in run_state.get_alive_enemy_indices():
+			var ce2: Dictionary = run_state.combat_enemies[idx]
+			ce2["hp"] = maxi(0, int(ce2.get("hp", 0)) - final_aoe)
+			total_dealt += final_aoe
+			lines.append("[color=aqua]AoE %d DMG to [%s] %s (%d/%d HP).[/color]" % [final_aoe, str(ce2.get("code", str(idx + 1))), str(ce2.get("name", "")), int(ce2["hp"]), int(ce2.get("max_hp", 0))])
+			if int(ce2["hp"]) <= 0:
+				lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce2.get("code", str(idx + 1))), str(ce2.get("name", ""))])
+	run_state.sync_legacy_enemy_fields()
+	return total_dealt
+
+## Bomb used as a standalone `use bmb [target]` during a real fight
+## (the pickup itself is consumed by RunState.use_pickup before this call).
+static func apply_bomb_in_combat(run_state: Node, target_token: String = "") -> Dictionary:
+	var room: RoomData = run_state.get_current_room()
+	if room == null or room.completed:
+		return {"lines": [], "dmg_dealt": 0}
+	if not (room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS):
+		return {"lines": [], "dmg_dealt": 0}
+	var db := _get_game_db(run_state)
+	var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
+	var lines: Array[String] = []
+	var dealt := 0
+	const BOMB_DMG := 30
+	if not run_state.combat_enemies.is_empty():
+		var alive: Array[int] = run_state.get_alive_enemy_indices()
+		if alive.is_empty():
+			return {"lines": [], "dmg_dealt": 0}
+		var ti: int = alive[0]
+		var tok := target_token.strip_edges().to_lower()
+		for ci in range(run_state.combat_enemies.size()):
+			var ce0: Dictionary = run_state.combat_enemies[ci]
+			if (str(ce0.get("code", "")).to_lower() == tok or tok == str(ci + 1)) and int(ce0.get("hp", 0)) > 0:
+				ti = ci
+				break
+		var ce: Dictionary = run_state.combat_enemies[ti]
+		ce["hp"] = maxi(0, int(ce.get("hp", 0)) - BOMB_DMG)
+		dealt = BOMB_DMG
+		var code := str(ce.get("code", str(ti + 1)))
+		lines.append("[color=aqua]Bomb hit [%s] %s for %d DMG (%d/%d HP).[/color]" % [code, str(ce.get("name", "")), BOMB_DMG, int(ce["hp"]), int(ce.get("max_hp", 0))])
+		if int(ce["hp"]) <= 0:
+			lines.append("[color=lime][KILLED] [%s] %s![/color]" % [code, str(ce.get("name", ""))])
+		run_state.sync_legacy_enemy_fields()
+	elif e != null and int(run_state.enemy_hp) > 0:
+		run_state.enemy_hp = maxi(0, int(run_state.enemy_hp) - BOMB_DMG)
+		dealt = BOMB_DMG
+		lines.append("[color=aqua]Bomb hit %s for %d DMG (%d/%d HP).[/color]" % [e.display_name_key, BOMB_DMG, run_state.enemy_hp, e.max_hp])
+	if e != null and run_state.enemy_hp <= 0 and not room.completed:
+		_on_enemy_defeated(run_state, room, e, lines)
+	return {"lines": lines, "dmg_dealt": dealt}
 
 static func end_turn(run_state: Node) -> Array[String]:
 	var lines: Array[String] = []
@@ -606,6 +799,8 @@ static func end_turn(run_state: Node) -> Array[String]:
 					if int(ce["hp"]) <= 0:
 						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
 						continue
+				if int(ce.get("stun_immune_turns", 0)) > 0:
+					ce["stun_immune_turns"] = int(ce["stun_immune_turns"]) - 1
 				if int(ce.get("stun_turns", 0)) > 0:
 					ce["stun_turns"] = int(ce["stun_turns"]) - 1
 					lines.append("[color=yellow]%d) %s is stunned and skips attack![/color]" % [idx + 1, str(ce.get("name", ""))])
@@ -653,10 +848,10 @@ static func end_turn(run_state: Node) -> Array[String]:
 			lines.append("[color=red]%s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [e.display_name_key, taken, blocked, run_state.hp, run_state.max_hp])
 
 		if e != null and run_state.enemy_hp > 0:
-			if e.tactical_rule_id == "buffer_shrink":
+			if _any_alive_with_rule(run_state, db, e, "buffer_shrink"):
 				run_state.char_limit_override = 18
 				lines.append("[color=yellow]Syntax Leech shrank char limit to 18! ($def to clear)[/color]")
-			elif e.tactical_rule_id == "forbidden_key":
+			if e.tactical_rule_id == "forbidden_key":
 				run_state.roll_boss_twist(e)
 				lines.append("[color=yellow]Null Auditor banned char: '%s'[/color]" % run_state.boss_banned_char)
 
@@ -813,8 +1008,10 @@ static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) ->
 	var choice := arg.strip_edges().to_lower()
 	match choice:
 		"1", "truth", "boss", "fight":
-			run_state.record_phone_answer("endgame_call", "truth")
+			# Check BEFORE recording this answer, otherwise the call itself counts
+			# toward the clue requirement and 1 clue always unlocks the boss.
 			if run_state.can_unlock_final_boss():
+				run_state.record_phone_answer("endgame_call", "truth")
 				room.completed = true
 				room.event_resolved = true
 				run_state.enter_room(1)
@@ -833,7 +1030,9 @@ static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) ->
 
 static func _handle_shop_buy(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	if arg.is_empty():
-		return {"ok": false, "bad": true, "lines": ["Usage: *buy <1-5|code>"]}
+		var shop_lines := format_shop_list(run_state)
+		shop_lines.append("[color=yellow]Usage: *buy <1-%d|code>[/color]" % maxi(1, run_state.shop_stock.size()))
+		return {"ok": false, "bad": true, "lines": shop_lines}
 	var target_idx := -1
 	if arg.is_valid_int():
 		target_idx = arg.to_int() - 1
@@ -882,7 +1081,12 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
 				if has_pair_clues and (next_room.character_ids.has("arp") or next_room.character_ids.has("gio")):
 					next_room.character_ids = ["arp", "gio"]
 					launch_ed_merge = true
-		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
+		var entry_lines: Array[String] = describe_room(run_state)
+		if launch_door_boss:
+			entry_lines = minigame_boss_header(run_state, "door_boss")
+		elif launch_bsod:
+			entry_lines = minigame_boss_header(run_state, "win95_bsod")
+		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": entry_lines}
 	if room.room_type == RoomData.RoomType.BOSS:
 		if run_state.current_floor == 1:
 			run_state.generate_floor(2)
@@ -1268,10 +1472,12 @@ static func _handle_dialog_talk(run_state: Node, room: RoomData) -> Dictionary:
 	var lines: Array[String] = []
 
 	if room.room_type == RoomData.RoomType.SHOP:
+		var max_slot := maxi(1, run_state.shop_stock.size())
 		if int(run_state.loop_count) >= 2:
-			lines.append("[color=aqua]%s:[/color] 'Back on the slab again? That chalky static behind the glass smells nice, sure, but there's actual air outside. buy <1-5|code> or enter next.'" % npc_name)
+			lines.append("[color=aqua]%s:[/color] 'Back on the slab again? That chalky static behind the glass smells nice, sure, but there's actual air outside. buy <1-%d|code> or enter next.'" % [npc_name, max_slot])
 		else:
-			lines.append("[color=aqua]%s:[/color] 'Everything down here runs on thirty characters at a time. Stock up with buy <1-5|code>, or enter next.'" % npc_name)
+			lines.append("[color=aqua]%s:[/color] 'Everything down here runs on thirty characters at a time. Stock up with buy <1-%d|code>, or enter next.'" % [npc_name, max_slot])
+		lines.append_array(format_shop_list(run_state))
 		return {"ok": true, "free_action": true, "lines": lines}
 
 	if sc >= 2:

@@ -178,6 +178,10 @@ const DVD_COLORS: Array[Color] = [
 const MIN_FONT_SIZE: int = 12
 const MAX_FONT_SIZE: int = 32
 
+## Scrollback: true while the player has scrolled the log up (wheel / PageUp).
+## While locked, redraws keep the scroll position instead of jumping to the input line.
+var _log_scroll_locked: bool = false
+
 func _ready() -> void:
 	if log_output:
 		var sb := log_output.get_v_scroll_bar()
@@ -189,12 +193,23 @@ func _ready() -> void:
 			log_output.meta_clicked.connect(_on_log_meta_clicked)
 	_cmd_history = Settings.cmd_history.duplicate()
 	Settings.aspect_changed.connect(_on_aspect_changed)
+	Settings.settings_changed.connect(_apply_terminal_mouse_setting)
+	_apply_terminal_mouse_setting()
 	if RunState.has_signal("tablet_back_changed"):
 		RunState.tablet_back_changed.connect(_on_tutorial_tablet_back_changed)
 	call_deferred("_enter_disclaimer")
 	call_deferred("_sync_hidden_subviewports")
 
+func _apply_terminal_mouse_setting() -> void:
+	var enabled: bool = Settings.terminal_mouse_enabled
+	mouse_filter = Control.MOUSE_FILTER_PASS if enabled else Control.MOUSE_FILTER_IGNORE
+	if log_output:
+		log_output.mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
+		log_output.scroll_active = enabled
+
 func _on_log_meta_clicked(meta: Variant) -> void:
+	if not Settings.terminal_mouse_enabled:
+		return
 	var url := str(meta)
 	if url.begins_with("https://") or url.begins_with("http://"):
 		OS.shell_open(url)
@@ -223,7 +238,7 @@ func _process(delta: float) -> void:
 		_cursor_timer = 0.0
 		_cursor_on = not _cursor_on
 		var flat_open := (_flat_hub_overlay != null and is_instance_valid(_flat_hub_overlay) and _flat_hub_overlay.has_method("is_flat_active") and bool(_flat_hub_overlay.is_flat_active()))
-		if not _bios_open and _startup_phase == StartupPhase.NONE and not flat_open:
+		if not _bios_open and _startup_phase == StartupPhase.NONE and not flat_open and not _log_scroll_locked:
 			_redraw()
 	if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
 		_disclaimer_elapsed += delta
@@ -410,7 +425,14 @@ func _toggle_window_fullscreen() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
+		if not Settings.terminal_mouse_enabled:
+			return
 		var mb := event as InputEventMouseButton
+		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			# Let RichTextLabel scroll itself, then decide whether we left the bottom.
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_lock_log_scroll()
+			call_deferred("_update_log_scroll_lock")
 		if mb.pressed:
 			_wake_from_idle_owo()
 			if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
@@ -468,6 +490,12 @@ func _input(event: InputEvent) -> void:
 			_handle_dialog_menu_input(k)
 		get_viewport().set_input_as_handled()
 		return
+	if k.keycode == KEY_PAGEUP or k.keycode == KEY_PAGEDOWN:
+		_scroll_log_page(-1 if k.keycode == KEY_PAGEUP else 1)
+		get_viewport().set_input_as_handled()
+		return
+	if _log_scroll_locked and not (k.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]):
+		_unlock_log_scroll()
 	if k.ctrl_pressed and k.shift_pressed:
 		if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]:
 			adjust_font_size(2)
@@ -619,6 +647,10 @@ func _submit_current() -> void:
 				_trigger_player_death()
 				_redraw()
 				return
+			else:
+				# Fled the chase: show the real fallback fight, not a stale header.
+				for fl in GameplayLoop.fallback_boss_lines(RunState):
+					_append_log(fl)
 		elif not bool(cres.get("ok", false)):
 			AudioManager.play_sfx("take_damage")
 			var s3d_db_hit := get_tree().root.find_child("RoomStage3D", true, false)
@@ -1047,7 +1079,16 @@ func _on_bsod_boss_finished(won: bool) -> void:
 		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type *enter next for the Answer Room.[/color]")
 	else:
 		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
+		# Deferred so a 'reset' that aborted the BSOD has already moved the run on.
+		call_deferred("_print_boss_fallback")
 	_redraw()
+
+func _print_boss_fallback() -> void:
+	var lines := GameplayLoop.fallback_boss_lines(RunState)
+	for fl in lines:
+		_append_log(fl)
+	if not lines.is_empty():
+		_redraw()
 
 func _ensure_pencil_boss_overlay() -> Control:
 	if _pencil_boss_overlay == null or not is_instance_valid(_pencil_boss_overlay):
@@ -2078,11 +2119,15 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						_lines.pop_back()
 		"use", "*use":
 			var target_code := ""
+			var bomb_target := ""
 			for a in args:
 				var s := str(a).to_lower()
-				if s != "-i":
+				if s == "-i":
+					continue
+				if target_code.is_empty():
 					target_code = s
-					break
+				elif bomb_target.is_empty():
+					bomb_target = s
 			if target_code.is_empty():
 				_append_log("[color=yellow]usage: use <code> (med, key, pick, bmb, ptr)[/color]")
 			elif _tut_phase == TutPhase.FIGHT and _tut_turn_used:
@@ -2099,6 +2144,20 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						AudioManager.play_sfx("bomb_explode", 0.04)
 				var col := "lime" if ok else "red"
 				_append_log("[color=%s]%s[/color]" % [col, str(res.get("msg", ""))])
+				if _tut_phase == TutPhase.OFF and ok and target_code == "bmb":
+					# Real fight: the bomb actually damages an enemy (target code optional).
+					var b_res := GameplayLoop.apply_bomb_in_combat(RunState, bomb_target)
+					for l in b_res.get("lines", []):
+						_append_log(l)
+					var b_dmg := int(b_res.get("dmg_dealt", 0))
+					if b_dmg > 0:
+						var b_fx := get_tree().root.find_child("HitFxOverlay", true, false)
+						if b_fx != null and b_fx.has_method("play_hit_fx"):
+							b_fx.play_hit_fx("", b_dmg)
+						_sync_dead_enemies_3d()
+						var b_room := RunState.get_current_room()
+						if b_room != null and b_room.completed:
+							AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
 				if _tut_phase == TutPhase.FIGHT and ok and target_code == "bmb":
 					_tut_meow_hp = maxi(0, _tut_meow_hp - 30)
 					var hit_fx := get_tree().root.find_child("HitFxOverlay", true, false)
@@ -2724,10 +2783,10 @@ func _redraw() -> void:
 		log_output.text = intro_body
 		return
 	if _room_loading:
-		log_output.text = "\n".join(_lines)
+		_set_log_text("\n".join(_lines))
 		return
 	if _death_screen_active:
-		log_output.text = "\n".join(_lines)
+		_set_log_text("\n".join(_lines))
 		return
 	if _owo_active:
 		log_output.text = ""
@@ -2775,7 +2834,73 @@ func _redraw() -> void:
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: atk | def | foc | use <item> | ; (end turn) | help[/font_size][/color][/left]"
 		else:
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: look | inspect | talk | inv | enter forward | help[/font_size][/color][/left]"
-	log_output.text = "\n".join(_lines) + "\n" + live_line + starter_hint
+	_set_log_text("\n".join(_lines) + "\n" + live_line + starter_hint)
+
+
+# --- Scrollback ------------------------------------------------------------
+
+func _is_log_at_bottom() -> bool:
+	var sb := log_output.get_v_scroll_bar() if log_output else null
+	if sb == null:
+		return true
+	return sb.value >= sb.max_value - sb.page - 2.0
+
+func _lock_log_scroll() -> void:
+	if log_output == null:
+		return
+	_log_scroll_locked = true
+	log_output.scroll_following = false
+
+func _unlock_log_scroll() -> void:
+	_log_scroll_locked = false
+	if log_output == null:
+		return
+	log_output.scroll_following = true
+	var sb := log_output.get_v_scroll_bar()
+	if sb:
+		sb.value = sb.max_value
+	_redraw()
+
+## Called after the wheel event was processed by the label.
+func _update_log_scroll_lock() -> void:
+	if log_output == null:
+		return
+	if _is_log_at_bottom():
+		if _log_scroll_locked:
+			_unlock_log_scroll()
+	else:
+		_lock_log_scroll()
+
+func _scroll_log_page(dir: int) -> void:
+	if log_output == null:
+		return
+	var sb := log_output.get_v_scroll_bar()
+	if sb == null:
+		return
+	if dir < 0:
+		_lock_log_scroll()
+	sb.value = clampf(sb.value + dir * sb.page * 0.8, sb.min_value, sb.max_value)
+	if dir > 0:
+		_update_log_scroll_lock()
+
+## Sets log text; when the player is reading scrollback, keeps their position.
+func _set_log_text(t: String) -> void:
+	if not _log_scroll_locked:
+		log_output.text = t
+		return
+	var sb := log_output.get_v_scroll_bar()
+	var keep: float = sb.value if sb else 0.0
+	log_output.text = t
+	_restore_log_scroll(keep)
+	call_deferred("_restore_log_scroll", keep)
+
+func _restore_log_scroll(v: float) -> void:
+	if log_output == null or not _log_scroll_locked:
+		return
+	log_output.get_content_height() # forces line layout so max_value is current
+	var sb := log_output.get_v_scroll_bar()
+	if sb:
+		sb.value = v
 
 
 var _bios_secret_buf: String = ""
@@ -2808,7 +2933,7 @@ func _bios_digit_from_key(k: InputEventKey) -> String:
 func _bios_row_count() -> int:
 	match _bios_tab:
 		0: return 3 # Aspect Ratio, Music Volume, SFX Volume
-		1: return 1 # End-Turn Keyword
+		1: return 2 # End-Turn Keyword, Terminal Mouse
 		_: return 0 # Aliases list (read-only view for now)
 
 
@@ -2895,12 +3020,15 @@ func _bios_adjust(dir: int) -> void:
 			Settings.set_music_volume(Settings.music_volume + dir * 0.05)
 		elif _bios_row == 2:
 			Settings.set_sfx_volume(Settings.sfx_volume + dir * 0.05)
-	elif _bios_tab == 1 and _bios_row == 0:
-		var idx := Settings.END_TURN_OPTIONS.find(Settings.end_turn_key)
-		if idx < 0:
-			idx = 0
-		idx = (idx + dir + Settings.END_TURN_OPTIONS.size()) % Settings.END_TURN_OPTIONS.size()
-		Settings.set_end_turn_key(Settings.END_TURN_OPTIONS[idx])
+	elif _bios_tab == 1:
+		if _bios_row == 0:
+			var idx := Settings.END_TURN_OPTIONS.find(Settings.end_turn_key)
+			if idx < 0:
+				idx = 0
+			idx = (idx + dir + Settings.END_TURN_OPTIONS.size()) % Settings.END_TURN_OPTIONS.size()
+			Settings.set_end_turn_key(Settings.END_TURN_OPTIONS[idx])
+		elif _bios_row == 1:
+			Settings.set_terminal_mouse_enabled(not Settings.terminal_mouse_enabled)
 	_redraw()
 
 
@@ -2935,9 +3063,17 @@ func _redraw_bios() -> void:
 			var vcol := "#b8ffaa" if sel else "#40f259"
 			out.append("[color=%s]%s%s[/color]  [color=%s][b]%s[/b][/color]" % [col, pref, rows[i][0], vcol, rows[i][1]])
 	elif _bios_tab == 1:
-		var sel := (_bios_row == 0)
-		var col := "yellow" if sel else "#6ee787"
-		out.append("[color=%s]%sEnd-Turn Key [/color]  [color=#b8ffaa][b]< %s >[/b][/color]" % [col, "> " if sel else "  ", Settings.end_turn_key])
+		var mouse_box := "[X] ENABLED" if Settings.terminal_mouse_enabled else "[ ] DISABLED"
+		var ctrl_rows := [
+			["End-Turn Key   ", "< %s >" % Settings.end_turn_key],
+			["Terminal Mouse ", mouse_box],
+		]
+		for i in range(ctrl_rows.size()):
+			var sel := (i == _bios_row)
+			var pref := "> " if sel else "  "
+			var col := "yellow" if sel else "#6ee787"
+			var vcol := "#b8ffaa" if sel else "#40f259"
+			out.append("[color=%s]%s%s[/color]  [color=%s][b]%s[/b][/color]" % [col, pref, ctrl_rows[i][0], vcol, ctrl_rows[i][1]])
 		out.append("")
 		out.append("[color=#40f259]Copy/Paste : Ctrl+C/Ins | Ctrl+V/Shift+Ins[/color]")
 		out.append("[color=#40f259]Zoom Text  : Ctrl+Shift +/-  | Flip: @flip[/color]")

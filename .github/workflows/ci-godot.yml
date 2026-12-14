@@ -29,6 +29,14 @@ jobs:
           path: .godot-bin
           key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
 
+      - name: Cache Godot imported assets
+        uses: actions/cache@v4
+        with:
+          path: parabolan-dust/.godot/imported
+          key: godot-import-linux-${{ env.GODOT_VERSION }}-${{ hashFiles('parabolan-dust/assets/**', 'parabolan-dust/project.godot') }}
+          restore-keys: |
+            godot-import-linux-${{ env.GODOT_VERSION }}-
+
       - name: Download Godot ${{ env.GODOT_VERSION }}
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
@@ -43,12 +51,13 @@ jobs:
         run: |
           ../.godot-bin/godot --headless --import --quit
 
-      - name: Run consistency test suite
+      - name: Run consistency and combat test suites
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -o pipefail
           mkdir -p ../ci-artifacts
           ../.godot-bin/godot --headless -s res://tests/test_consistency.gd | tee ../ci-artifacts/test-consistency.log
+          ../.godot-bin/godot --headless -s res://tests/test_combat_fixes.gd | tee -a ../ci-artifacts/test-consistency.log
 
       - name: Upload test log artifact
         if: always()

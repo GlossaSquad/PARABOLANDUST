@@ -109,6 +109,10 @@ func finish_boss(won: bool) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_finished.emit(won)
 
+func _get_mine_target() -> int:
+	var rs := _get_rs()
+	return MS_MINES + (1 if (rs != null and int(rs.get("loop_count")) >= 2) else 0)
+
 func _init_minesweeper() -> void:
 	_ms_mines.clear()
 	_ms_open.clear()
@@ -120,8 +124,7 @@ func _init_minesweeper() -> void:
 	var placed := 0
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	var rs := _get_rs()
-	var mine_target := MS_MINES + (1 if (rs != null and int(rs.get("loop_count")) >= 2) else 0)
+	var mine_target := _get_mine_target()
 	while placed < mine_target:
 		var idx := rng.randi_range(0, MS_W * MS_H - 1)
 		if not _ms_mines[idx]:
@@ -441,7 +444,7 @@ func _draw() -> void:
 					elif _ms_flag[idx]:
 						draw_string(_font, cr.position + Vector2(cell * 0.32, cell * 0.68), "F", HORIZONTAL_ALIGNMENT_LEFT, cell, 15, Color.RED)
 		if _font:
-			draw_string(_font, Vector2(wr.position.x + 12.0, wr.end.y - 12.0), "L-Click: Reveal | R-Click: Flag (4 mines)", HORIZONTAL_ALIGNMENT_LEFT, wr.size.x - 24.0, 11, Color.BLACK)
+			draw_string(_font, Vector2(wr.position.x + 12.0, wr.end.y - 12.0), "L-Click: Reveal | R-Click: Flag (%d mines)" % _get_mine_target(), HORIZONTAL_ALIGNMENT_LEFT, wr.size.x - 24.0, 11, Color.BLACK)
 
 	elif _current_app == "paint":
 		var cell := minf(44.0, (wr.size.y - 96.0) / float(PT_H))

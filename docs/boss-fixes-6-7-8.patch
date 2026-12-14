@@ -1,0 +1,172 @@
+diff --git a/parabolan-dust/scripts/systems/GameplayLoop.gd b/parabolan-dust/scripts/systems/GameplayLoop.gd
+index 54fbedd..5e739cc 100644
+--- a/parabolan-dust/scripts/systems/GameplayLoop.gd
++++ b/parabolan-dust/scripts/systems/GameplayLoop.gd
+@@ -64,6 +64,27 @@ static func get_room_mode(room: RoomData) -> String:
+ 		_:
+ 			return "*"
+ 
++## Header for floor bosses that are minigames (Door Boss chase, Win95 BSOD).
++## The room's stat-boss (Rust Warden / Null Auditor) is only the fallback fight
++## after fleeing / aborting, so it must not be shown while the minigame runs.
++static func minigame_boss_header(run_state: Node, boss_id: String) -> Array[String]:
++	var db := _get_game_db(run_state)
++	var be: EnemyData = db.enemies.get(boss_id, null) if db != null else null
++	var bname := be.display_name_key if be != null else boss_id
++	var out: Array[String] = []
++	out.append("[color=red][BOSS] %s[/color]" % bname)
++	return out
++
++## Header for the fallback stat-boss after the player fled / aborted a minigame boss.
++static func fallback_boss_lines(run_state: Node) -> Array[String]:
++	var out: Array[String] = []
++	var room: RoomData = run_state.get_current_room()
++	if room == null or room.completed or room.room_type != RoomData.RoomType.BOSS:
++		return out
++	out.append("[color=yellow]The floor guardian blocks the way instead:[/color]")
++	out.append_array(describe_room(run_state))
++	return out
++
+ static func describe_room(run_state: Node, detailed: bool = false) -> Array[String]:
+ 	var lines: Array[String] = []
+ 	var room: RoomData = run_state.get_current_room()
+@@ -92,10 +113,12 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
+ 					lines.append("[color=red]%s (%d/%d HP | ATK %d)[/color]" % [e.display_name_key, run_state.enemy_hp, max_hp_shown, run_state.get_effective_enemy_atk(e)])
+ 				if detailed and e != null:
+ 					lines.append("[color=gray]%s (chars: %d, end: %s)[/color]" % [e.rule_description_key, run_state.turn_chars_remaining, run_state.end_turn_keyword])
+-					if e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
+-						lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
+-					elif e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
+-						lines.append("[color=red]BANNED CHAR: '%s'[/color]" % run_state.boss_banned_char)
++				# Boss twists must be visible from the first turn, otherwise the
++				# player is punished for a rule they could not see yet.
++				if e != null and e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
++					lines.append("[color=aqua]WIRE ORDER: %s[/color]" % " - ".join(run_state.boss_wire_order))
++				elif e != null and e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
++					lines.append("[color=yellow]%s banned char: '%s' (using it heals the boss)[/color]" % [e.display_name_key, run_state.boss_banned_char])
+ 			RoomData.RoomType.ACTION_CHEST:
+ 				if not room.draft_item_ids.is_empty():
+ 					var opts: Array[String] = []
+@@ -267,9 +290,23 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
+ 				continue
+ 			var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
+ 			if full_seg.to_lower().find(run_state.boss_banned_char.to_lower()) >= 0:
+-				run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
++				var heal_hp := 0
++				var heal_max := e.max_hp
++				var boss_ce: Dictionary = {}
++				for ce_fk in run_state.combat_enemies:
++					if int(ce_fk.get("hp", 0)) > 0 and _enemy_rule_of(db, ce_fk) == "forbidden_key":
++						boss_ce = ce_fk
++						break
++				if not boss_ce.is_empty():
++					boss_ce["hp"] = mini(int(boss_ce.get("max_hp", 0)), int(boss_ce.get("hp", 0)) + 10)
++					heal_hp = int(boss_ce["hp"])
++					heal_max = int(boss_ce.get("max_hp", heal_max))
++					run_state.sync_legacy_enemy_fields()
++				else:
++					run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
++					heal_hp = run_state.enemy_hp
+ 				return {"ok": true, "lines": [
+-					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & Null Auditor heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, run_state.enemy_hp, e.max_hp],
++					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
+ 					"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
+ 				]}
+ 
+@@ -1033,7 +1070,12 @@ static func _handle_enter_next(run_state: Node, room: RoomData) -> Dictionary:
+ 				if has_pair_clues and (next_room.character_ids.has("arp") or next_room.character_ids.has("gio")):
+ 					next_room.character_ids = ["arp", "gio"]
+ 					launch_ed_merge = true
+-		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": describe_room(run_state)}
++		var entry_lines: Array[String] = describe_room(run_state)
++		if launch_door_boss:
++			entry_lines = minigame_boss_header(run_state, "door_boss")
++		elif launch_bsod:
++			entry_lines = minigame_boss_header(run_state, "win95_bsod")
++		return {"ok": true, "transition": true, "launch_door_boss": launch_door_boss, "launch_bsod": launch_bsod, "launch_emma_boss": launch_emma_boss, "launch_ed_merge": launch_ed_merge, "dest_label": "F%d-R%d" % [run_state.current_floor, next_idx + 1], "lines": entry_lines}
+ 	if room.room_type == RoomData.RoomType.BOSS:
+ 		if run_state.current_floor == 1:
+ 			run_state.generate_floor(2)
+diff --git a/parabolan-dust/scripts/ui/TerminalUI.gd b/parabolan-dust/scripts/ui/TerminalUI.gd
+index fbe6a60..7d8968d 100644
+--- a/parabolan-dust/scripts/ui/TerminalUI.gd
++++ b/parabolan-dust/scripts/ui/TerminalUI.gd
+@@ -619,6 +619,10 @@ func _submit_current() -> void:
+ 				_trigger_player_death()
+ 				_redraw()
+ 				return
++			else:
++				# Fled the chase: show the real fallback fight, not a stale header.
++				for fl in GameplayLoop.fallback_boss_lines(RunState):
++					_append_log(fl)
+ 		elif not bool(cres.get("ok", false)):
+ 			AudioManager.play_sfx("take_damage")
+ 			var s3d_db_hit := get_tree().root.find_child("RoomStage3D", true, false)
+@@ -1047,8 +1051,17 @@ func _on_bsod_boss_finished(won: bool) -> void:
+ 		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type *enter next for the Answer Room.[/color]")
+ 	else:
+ 		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
++		# Deferred so a 'reset' that aborted the BSOD has already moved the run on.
++		call_deferred("_print_boss_fallback")
+ 	_redraw()
+ 
++func _print_boss_fallback() -> void:
++	var lines := GameplayLoop.fallback_boss_lines(RunState)
++	for fl in lines:
++		_append_log(fl)
++	if not lines.is_empty():
++		_redraw()
++
+ func _ensure_pencil_boss_overlay() -> Control:
+ 	if _pencil_boss_overlay == null or not is_instance_valid(_pencil_boss_overlay):
+ 		var game_cont := get_tree().root.find_child("GameContainer", true, false)
+diff --git a/parabolan-dust/tests/test_combat_fixes.gd b/parabolan-dust/tests/test_combat_fixes.gd
+index 4c3db28..a3fd193 100644
+--- a/parabolan-dust/tests/test_combat_fixes.gd
++++ b/parabolan-dust/tests/test_combat_fixes.gd
+@@ -5,6 +5,9 @@ extends SceneTree
+ ##  2. standalone `use bmb` damages an enemy in a real fight
+ ##  3. each pipe stage hits its own target
+ ##  4. Answer Room needs the clues BEFORE the phone answer is recorded
++##  6. Null Auditor's banned char is shown before the first turn
++##  7. minigame floor bosses show their own header; fallback fight shows the stat-boss
++##  8. forbidden-key heal updates the real (scaled) boss HP
+ ## Run: godot --headless --path . -s res://tests/test_combat_fixes.gd
+ 
+ var failures: Array[String] = []
+@@ -149,6 +152,35 @@ func _run() -> void:
+ 	var a2 := GameplayLoop._handle_answer_room(rs, ar, "1")
+ 	_check(bool(a2.get("transition", false)), "4: 2 clues must unlock the final boss")
+ 
++	# --- 6. Banned char visible in the fight header before the first turn
++	var nroom := _spawn(["null_auditor"])
++	nroom.room_type = RoomData.RoomType.BOSS
++	var hdr := "\n".join(GameplayLoop.describe_room(rs))
++	_check(not str(rs.boss_banned_char).is_empty() and hdr.find("banned char: '%s'" % rs.boss_banned_char) >= 0, "6: banned char must be in the header (%s)" % hdr)
++
++	# --- 8. Forbidden key heals the scaled boss entry, message uses its max HP
++	var na: Dictionary = rs.combat_enemies[0]
++	var na_max := int(na["max_hp"])
++	na["hp"] = na_max - 20
++	rs.sync_legacy_enemy_fields()
++	var bc: String = rs.boss_banned_char
++	var fk := _act("foc %s" % bc)
++	var fk_txt := "\n".join(fk.get("lines", []))
++	_check(int(na["hp"]) == na_max - 10, "8: boss entry must heal +10 (hp %d, max %d)" % [int(na["hp"]), na_max])
++	_check(fk_txt.find("(%d/%d)" % [na_max - 10, na_max]) >= 0, "8: heal message must use the real HP/max (%s)" % fk_txt)
++
++	# --- 7. Minigame boss header / fallback header
++	var dh := "\n".join(GameplayLoop.minigame_boss_header(rs, "door_boss"))
++	_check(dh.find("Door Boss") >= 0 and dh.find("Rust Warden") < 0, "7: door chase header must name the Door Boss (%s)" % dh)
++	var bh := "\n".join(GameplayLoop.minigame_boss_header(rs, "win95_bsod"))
++	_check(bh.find("BSOD") >= 0 and bh.find("Null Auditor") < 0, "7: BSOD header must name Win95 BSOD (%s)" % bh)
++	var wroom := _spawn(["rust_warden"])
++	wroom.room_type = RoomData.RoomType.BOSS
++	var fb := "\n".join(GameplayLoop.fallback_boss_lines(rs))
++	_check(fb.find("Rust Warden") >= 0, "7: fallback after fleeing must show Rust Warden (%s)" % fb)
++	wroom.completed = true
++	_check(GameplayLoop.fallback_boss_lines(rs).is_empty(), "7: no fallback header once the boss room is cleared")
++
+ 	if failures.is_empty():
+ 		print("COMBAT_FIXES: ALL PASSED")
+ 	else:

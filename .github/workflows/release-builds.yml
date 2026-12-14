@@ -39,6 +39,14 @@ jobs:
           path: .godot-bin
           key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
 
+      - name: Cache Godot imported assets (Linux)
+        uses: actions/cache@v4
+        with:
+          path: parabolan-dust/.godot/imported
+          key: godot-import-linux-${{ env.GODOT_VERSION }}-${{ hashFiles('parabolan-dust/assets/**', 'parabolan-dust/project.godot') }}
+          restore-keys: |
+            godot-import-linux-${{ env.GODOT_VERSION }}-
+
       - name: Download Godot ${{ env.GODOT_VERSION }} Linux binary
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
@@ -55,13 +63,14 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: ../.godot-bin/godot --headless --import --quit
 
-      - name: Run consistency test suite
+      - name: Run consistency and combat test suites
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -o pipefail
           ../.godot-bin/godot --headless -s res://tests/test_consistency.gd 2>&1 | tee /tmp/godot_test.log
-          if grep -E "(^| )ERROR:|SCRIPT ERROR:" /tmp/godot_test.log; then
-            echo "Godot logged runtime or script errors during consistency tests!"
+          ../.godot-bin/godot --headless -s res://tests/test_combat_fixes.gd 2>&1 | tee -a /tmp/godot_test.log
+          if grep -v "Failed to open log file for writing" /tmp/godot_test.log | grep -E "(^| )ERROR:|SCRIPT ERROR:"; then
+            echo "Godot logged runtime or script errors during tests!"
             exit 1
           fi
 
@@ -82,7 +91,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Pillow for Linux build script
-        run: python -m pip install --upgrade pillow
+        run: python -m pip install --disable-pip-version-check pillow
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} Win64 binary
         id: cache-godot-win
@@ -132,6 +141,25 @@ jobs:
 
       - name: Ensure Windows & Linux export templates
         run: python tools/fetch_export_templates.py --target all
+
+      - name: Cache Godot imported assets (Windows)
+        uses: actions/cache@v4
+        with:
+          path: parabolan-dust/.godot/imported
+          key: godot-import-win-${{ env.GODOT_VERSION }}-${{ hashFiles('parabolan-dust/assets/**', 'parabolan-dust/project.godot') }}
+          restore-keys: |
+            godot-import-win-${{ env.GODOT_VERSION }}-
+
+      - name: Ensure Inno Setup 6
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+              choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc) -and -not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+              throw "Inno Setup (ISCC.exe) is still missing after install."
+          }
 
       - name: Headless project import before export
         run: |

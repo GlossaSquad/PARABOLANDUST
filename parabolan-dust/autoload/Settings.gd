@@ -25,6 +25,7 @@ var aspect_mode: String = "4:3"
 var music_volume: float = 0.80
 var sfx_volume: float = 0.85
 var end_turn_key: String = ";"
+var terminal_mouse_enabled: bool = false
 var boot_count: int = 0
 var dev_sudo_unlocked: bool = false
 var cmd_history: Array[String] = []
@@ -97,6 +98,11 @@ func set_end_turn_key(key_str: String) -> void:
 	_save_settings()
 	settings_changed.emit()
 
+func set_terminal_mouse_enabled(enabled: bool) -> void:
+	terminal_mouse_enabled = enabled
+	_save_settings()
+	settings_changed.emit()
+
 func set_alias(short_cmd: String, target_cmd: String) -> void:
 	var k := short_cmd.strip_edges().to_lower()
 	var v := target_cmd.strip_edges()
@@ -151,6 +157,7 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("controls", "end_turn_key", end_turn_key)
+	cfg.set_value("controls", "terminal_mouse_enabled", terminal_mouse_enabled)
 	cfg.set_value("aliases", "map", aliases)
 	cfg.set_value("meta", "boot_count", boot_count)
 	cfg.set_value("dev", "sudo_unlocked", dev_sudo_unlocked)
@@ -167,6 +174,7 @@ func _load_settings() -> void:
 		music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.80)), 0.0, 1.0)
 		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 		end_turn_key = str(cfg.get_value("controls", "end_turn_key", ";"))
+		terminal_mouse_enabled = bool(cfg.get_value("controls", "terminal_mouse_enabled", false))
 		boot_count = maxi(int(cfg.get_value("meta", "boot_count", 0)), 0)
 		dev_sudo_unlocked = bool(cfg.get_value("dev", "sudo_unlocked", false))
 		var saved_aliases: Variant = cfg.get_value("aliases", "map", aliases)
