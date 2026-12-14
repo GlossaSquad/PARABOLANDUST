@@ -211,6 +211,55 @@ func _run() -> void:
 	var settings_node := root.get_node_or_null("Settings")
 	_check(settings_node != null and not bool(settings_node.get("terminal_mouse_enabled")), "11: terminal_mouse_enabled must default to false")
 
+	# --- 12. tip command & non-repeatable limited help
+	var tip_p := CommandParser.parse_command("tip", 30, ";")
+	_check(bool(tip_p.get("ok", false)) and str(tip_p.get("type", "")) == "free", "12: tip must parse as free command")
+	rs.reset_run(true)
+	var t1: String = rs.next_tip_line()
+	var t2: String = rs.next_tip_line()
+	_check(not t1.is_empty() and t1 != t2, "12: tip must rotate through non-empty tips")
+	var pool: Array[Dictionary] = [
+		{"cmd": "foc | atk", "desc": "chained"},
+		{"cmd": "brk", "desc": "stun"},
+		{"cmd": "pry", "desc": "counter"},
+		{"cmd": "drn", "desc": "drain"},
+	]
+	var h1: Dictionary = rs.consume_next_help_hint(pool)
+	var h2: Dictionary = rs.consume_next_help_hint(pool)
+	var h3: Dictionary = rs.consume_next_help_hint(pool)
+	var h4: Dictionary = rs.consume_next_help_hint(pool)
+	_check(str(h1.get("status", "")) == "ok" and str(h2.get("status", "")) == "ok" and str(h3.get("status", "")) == "ok", "12: first 3 help calls must succeed")
+	_check(str(h1.get("cmd", "")) != str(h2.get("cmd", "")) and str(h2.get("cmd", "")) != str(h3.get("cmd", "")), "12: help must not repeat commands")
+	_check(str(h4.get("status", "")) == "limit", "12: 4th help call must hit run limit")
+
+	# --- 13. Repeating commands punished (DMG decay, recoil, 100% memory fault/3x tax) & more room commands
+	rs.reset_run(true)
+	_check(rs.run_unique_commands.size() >= 10, "13: run must generate at least 10 unique commands (got %d)" % rs.run_unique_commands.size())
+	var spawn_r: RoomData = rs.get_current_room()
+	if spawn_r != null and spawn_r.prop_placements.size() >= 2:
+		var p0: String = str(spawn_r.prop_placements[0].get("prop_id", ""))
+		var p1: String = str(spawn_r.prop_placements[1].get("prop_id", ""))
+		var uc0: Dictionary = rs.get_prop_unique_command(spawn_r, p0)
+		if not uc0.is_empty():
+			rs.register_discovered_command(str(uc0.get("cmd", "")))
+		var uc1: Dictionary = rs.get_prop_unique_command(spawn_r, p1)
+		_check(not uc0.is_empty() and not uc1.is_empty() and str(uc0.get("cmd", "")) != str(uc1.get("cmd", "")), "13: SPAWN must yield 2 distinct commands on first 2 props")
+	_spawn(["syntax_leech"])
+	var r1 := _act("atk")
+	var d1 := int(r1.get("dmg_dealt", 0))
+	var r2 := _act("atk")
+	var d2 := int(r2.get("dmg_dealt", 0))
+	_check(d2 < d1 and rs.command_memory.has("atk"), "13: repeating atk must reduce DMG (%d < %d) and flag memory" % [d2, d1])
+	var hp_pre_recoil := int(rs.hp)
+	_act("atk")
+	_check(int(rs.hp) == hp_pre_recoil - 3, "13: 3rd consecutive atk must deal 3 HP recoil")
+	rs.begin_player_turn()
+	_check(rs.turn_locked_verbs.has("atk") or rs.turn_double_cost_verbs.has("atk"), "13: flagged verb must always be locked or taxed next turn")
+	var base_def_cost: int = rs.get_command_char_cost([{"verb": "def", "tokens": []}], 3)
+	var arc_cost: int = rs.get_command_char_cost([{"verb": "arc", "tokens": []}], 3)
+	var nova_cost: int = rs.get_command_char_cost([{"verb": "nova", "tokens": []}], 4)
+	_check(arc_cost == 6 and nova_cost == 8 and arc_cost > base_def_cost, "13: discovered commands must cost extra chars (def=%d, arc=%d, nova=%d)" % [base_def_cost, arc_cost, nova_cost])
+
 	if failures.is_empty():
 		print("COMBAT_FIXES: ALL PASSED")
 	else:

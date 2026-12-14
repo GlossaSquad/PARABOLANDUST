@@ -15,7 +15,7 @@ var _boss_max_hp: int = 60
 var _strokes: Array = [] # Array of Array[Vector2]
 var _drawing: bool = false
 var _command_buf: String = ""
-var _status_line: String = "Tablet stolen! Draw a letter on the pad, click ADD CHAR, then RUN CODE (e.g. $atk)."
+var _status_line: String = "Tablet stolen! Draw a letter on the pad, click ADD CHAR, then RUN CODE (e.g. atk)."
 var _btn_rects: Dictionary = {}
 
 func _ready() -> void:
@@ -192,7 +192,7 @@ func _execute_handwritten_command(rs: Node, am: Node) -> void:
 		elif blocked:
 			_status_line = "Parsed '%s' -> Braced! Reduced counterattack." % raw_cmd
 		else:
-			_status_line = "Parsed '%s' (no combat verb like $atk / $foc / $def)." % raw_cmd
+			_status_line = "Parsed '%s' (no combat verb like atk / foc / def)." % raw_cmd
 
 		# Boss counterattack
 		var inc := 4 if blocked else 10

@@ -642,7 +642,7 @@ func _submit_current() -> void:
 					cur_b.completed = true
 					RunState.enemy_hp = 0
 					RunState.save_profile()
-					_append_log("[color=lime][FLOOR 1 BOSS CLEARED] Type *enter next to ascend to Floor 2![/color]")
+					_append_log("[color=lime][FLOOR 1 BOSS CLEARED] Type enter next to ascend to Floor 2![/color]")
 			elif RunState.hp <= 0:
 				_trigger_player_death()
 				_redraw()
@@ -787,12 +787,12 @@ func _submit_current() -> void:
 			if f_in_fight and not f_meta_exempt:
 				if RunState.turn_chars_remaining <= 0:
 					AudioManager.play_sfx("bad_command")
-					_append_log("[color=red]no chars left (%d). enter %s to end turn.[/color]" % [RunState.turn_chars_remaining, RunState.end_turn_keyword])
+					_append_log("[color=red]Out of chars. Type %s to end turn.[/color]" % RunState.end_turn_keyword)
 					_redraw()
 					return
 				elif f_cost > RunState.turn_chars_remaining:
 					AudioManager.play_sfx("bad_command")
-					_append_log("[color=red][BLOCKED] Needs %d chars, only %d left. Enter %s to end turn.[/color]" % [f_cost, RunState.turn_chars_remaining, RunState.end_turn_keyword])
+					_append_log("[color=red]Too long for this turn. Type %s to end turn.[/color]" % RunState.end_turn_keyword)
 					_redraw()
 					return
 				RunState.turn_chars_remaining = maxi(0, RunState.turn_chars_remaining - f_cost)
@@ -836,7 +836,7 @@ func _submit_current() -> void:
 			var locked_hit := ""
 			if not is_free_zone:
 				for seg in segs:
-					var sv := str(seg.get("verb", "")).to_lower()
+					var sv := str(seg.get("verb", "")).to_lower().trim_prefix("$").trim_prefix("*").trim_prefix("#").trim_prefix("@")
 					if RunState.turn_locked_verbs.has(sv):
 						locked_hit = sv
 						break
@@ -847,10 +847,10 @@ func _submit_current() -> void:
 				_append_log("[color=red]command not found: '%s' (memory fault this turn).[/color]" % locked_hit)
 			elif not is_free_zone and RunState.turn_chars_remaining <= 0:
 				AudioManager.play_sfx("bad_command")
-				_append_log("[color=red]no chars left (%d). enter %s to end turn.[/color]" % [RunState.turn_chars_remaining, RunState.end_turn_keyword])
+				_append_log("[color=red]Out of chars. Type %s to end turn.[/color]" % RunState.end_turn_keyword)
 			elif not is_free_zone and cmd_cost > RunState.turn_chars_remaining:
 				AudioManager.play_sfx("bad_command")
-				_append_log("[color=red][BLOCKED] Needs %d chars, only %d left. Enter %s to end turn.[/color]" % [cmd_cost, RunState.turn_chars_remaining, RunState.end_turn_keyword])
+				_append_log("[color=red]Too long for this turn. Type %s to end turn.[/color]" % RunState.end_turn_keyword)
 			else:
 				var res := GameplayLoop.execute_action(RunState, parsed)
 				if bool(res.get("silent", false)):
@@ -1076,7 +1076,7 @@ func _on_bsod_boss_finished(won: bool) -> void:
 			room.completed = true
 			RunState.enemy_hp = 0
 		RunState.save_profile()
-		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type *enter next for the Answer Room.[/color]")
+		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type enter next for the Answer Room.[/color]")
 	else:
 		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
 		# Deferred so a 'reset' that aborted the BSOD has already moved the run on.
@@ -1189,7 +1189,7 @@ func _handle_dialog_menu_input(k: InputEventKey) -> void:
 						_append_log("[color=lime]+5 coins (Coins: %d)[/color]" % RunState.money)
 						reaction = "Fine, five coins. "
 					"2":
-						reaction = "Chain moves with | and $foc — it melts armor. "
+						reaction = "Chain moves with | and foc — it melts armor. "
 					_:
 						reaction = "Me? Just a cat watching the halls. "
 				_enter_tutorial_gear(reaction)
@@ -1243,7 +1243,7 @@ func _on_tutorial_tablet_handed_over() -> void:
 	_tutorial_sub_done = false
 	_lines.clear()
 	AudioManager.play_music(AudioManager.pick_shop_track(), 0.5, true)
-	_meow_say("I carved the basic commands on the back of that slab (press Alt or @flip). Type help anytime for new info. First: type look, then inspect n.")
+	_meow_say("Basic commands are on the back (Alt / @flip). First: type look, then inspect n.")
 
 func _on_tutorial_tablet_back_changed() -> void:
 	if _tut_phase == TutPhase.BACK and RunState.has_current_tablet_back_writing():
@@ -1517,7 +1517,7 @@ func _on_flat_hub_exited() -> void:
 		for l in GameplayLoop.describe_room(RunState):
 			_append_log(l)
 		if RunState.current_floor == 1 and RunState.current_room_idx == 0:
-			_append_log("[color=#6b8f71]Tip: Nyanbert carved basic commands on the tablet back (Alt / @flip). Type help for new info.[/color]")
+			_append_log("[color=#6b8f71]Alt / @flip: tablet back | help | tip[/color]")
 		_redraw()
 	)
 
@@ -1837,32 +1837,28 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			else:
 				_call_nyanbert_helper()
 		"help":
-			_append_log("[color=yellow]BASICS[/color]")
-			_append_log("  [color=gray](Nyanbert carved these on the tablet back — Alt or @flip)[/color]")
-			_append_log("  [color=#ffd54f]look[/color], [color=#ffd54f]inspect <target>[/color], [color=#ffd54f]examine [item][/color], [color=#4dd0e1]talk[/color], [color=#ffd54f]enter <forward|left|right>[/color], [color=#ff6b6b]%s[/color]" % RunState.end_turn_keyword)
 			var hint_pool: Array[Dictionary] = [
-				{"cmd": "foc | atk", "desc": "you sense some enemies might be weak to chained moves"},
-				{"cmd": "brk", "desc": "feels like it could knock a stubborn foe off balance"},
-				{"cmd": "pry", "desc": "you sense a careful stance might turn a blow back"},
-				{"cmd": "drn", "desc": "seems like it could pull a little warmth back from a hit"},
-				{"cmd": "hex", "desc": "feels like a static that might linger on a target"},
-				{"cmd": "swp", "desc": "you sense it might catch everyone in the room at once"},
+				{"cmd": "foc | atk", "desc": "chained hit, breaks armor"},
+				{"cmd": "brk", "desc": "stuns target"},
+				{"cmd": "pry", "desc": "counters next hit"},
+				{"cmd": "drn", "desc": "drains HP on hit"},
+				{"cmd": "hex", "desc": "lingering DoT"},
+				{"cmd": "swp", "desc": "hits all enemies"},
 			]
 			for uc in RunState.run_unique_commands:
 				hint_pool.append({"cmd": str(uc.get("cmd", "")), "desc": str(uc.get("desc", ""))})
-			var unknown_hints: Array[String] = []
-			for hp_item in hint_pool:
-				var c := str(hp_item.get("cmd", ""))
-				if not c.is_empty() and not RunState.discovered_commands.has(c):
-					unknown_hints.append("  [color=#ff66cc]%s[/color] — %s" % [c, str(hp_item.get("desc", ""))])
-				if unknown_hints.size() >= 3:
-					break
-			if not unknown_hints.is_empty():
-				_append_log("[color=aqua]INTUITION:[/color]")
-				for uh in unknown_hints:
-					_append_log(uh)
+			var hres: Dictionary = RunState.consume_next_help_hint(hint_pool)
+			var hstatus := str(hres.get("status", "empty"))
+			if hstatus == "ok":
+				_append_log("[color=#ff66cc]%s[/color] — %s [color=gray](%d/%d)[/color]" % [str(hres["cmd"]), str(hres["desc"]), int(hres["used"]), int(hres["limit"])])
+			elif hstatus == "limit":
+				_append_log("[color=gray]Help limit reached (%d/%d). Check tablet back (Alt) or type tip.[/color]" % [int(hres["used"]), int(hres["limit"])])
 			else:
-				_append_log("[color=gray]Check the back of the tablet (Alt) or look around.[/color]")
+				_append_log("[color=gray]Nothing new left. Check tablet back (Alt) or type tip.[/color]")
+		"tip":
+			var tip_line := RunState.next_tip_line()
+			if not tip_line.is_empty():
+				_append_log("[color=#6b8f71]Tip: %s[/color]" % tip_line)
 		"clear", "cls":
 			_lines.clear()
 			if GameplayLoop.clear_verb_lock_on_clear(RunState):
@@ -1887,12 +1883,12 @@ func _execute_free_command(verb: String, args: Array) -> void:
 		"note":
 			var note_body := _get_raw_tail("note")
 			if note_body.is_empty():
-				_append_log("[color=yellow]usage: note <anything>  (or press Alt to flip tablet & type/draw directly — FOREVER, fades to 20% on new runs)[/color]")
+				_append_log("[color=yellow]usage: note <text> (or Alt to write on tablet back)[/color]")
 			else:
 				RunState.add_tablet_back_note(note_body)
 				if RunState.has_save_profile():
 					RunState.save_profile()
-				_append_log("[color=lime]Carved note onto tablet back (FOREVER — fades to 20% in future runs).[/color]")
+				_append_log("[color=lime]Note saved to tablet back.[/color]")
 		"py", "python":
 			var py_src := _get_raw_tail(verb)
 			var py_res := _code_interp.run_python(py_src)
@@ -1962,7 +1958,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 				_append_log("[color=aqua]Returning to your small flat (WASD + Mouse, E to interact)...[/color]")
 				flat.enter_flat()
 		"s":
-			_append_log("s, st [-i|-e|-m], inv, ls [/room|/inv], cat </room/...|code>, worm <path> <key> <±1..3>, *look, *inspect <target>, bios, @flip, @quit")
+			_append_log("s, st [-i|-e|-m], inv, ls [/room|/inv], cat </room/...|code>, worm <path> <key> <±1..3>, look, inspect <target>, bios, @flip, tip, help, @quit")
 		"ls":
 			var target_dir := str(args[0]) if not args.is_empty() else "/"
 			var ls_res := WorldFilesystem.list_dir(RunState, target_dir)
@@ -3790,7 +3786,7 @@ func _begin_gameplay(load_existing: bool = false) -> void:
 		for l in GameplayLoop.describe_room(RunState):
 			_append_log(l)
 		if RunState.current_floor == 1 and RunState.current_room_idx == 0:
-			_append_log("[color=#6b8f71]Tip: Nyanbert carved basic commands on the tablet back (Alt / @flip). Type help for new info.[/color]")
+			_append_log("[color=#6b8f71]Alt / @flip: tablet back | help | tip[/color]")
 		_redraw()
 	)
 

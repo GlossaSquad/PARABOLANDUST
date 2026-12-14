@@ -131,6 +131,7 @@ var support_enemy_hp: int = 0
 var player_block: int = 0
 var shield_active: bool = false
 var last_combat_verb: String = ""
+var verb_repeat_streak: int = 0
 var char_limit_override: int = 0
 var active_used_in_room: Dictionary = {}
 var fs_edits_in_room: int = 0
@@ -165,6 +166,20 @@ var taught_battle_codes: Array[String] = []
 # Per-run tablet back scratchpad & discovered commands (current writings archive at 20% opacity on new runs)
 var discovered_commands: Array[String] = []
 var run_unique_commands: Array[Dictionary] = []
+const HELP_LIMIT_PER_RUN: int = 3
+var help_uses_in_run: int = 0
+var help_given_cmds: Array[String] = []
+var tip_index: int = 0
+
+const GAMEPLAY_TIPS: Array[String] = [
+	"Pipe verbs with '|' (e.g. foc | atk) to multiply DMG and crack armor.",
+	"Target a foe by code: brk fj1 | drn sl1.",
+	"Type clear to reset Flag Jammer's verb lock.",
+	"Press Alt or type @flip to check or write on the tablet back.",
+	"Use 'use bmb [target]' for 30 DMG, or 'use med' to heal.",
+	"Inspecting a room during combat grants +3 chars once per room.",
+	"Type 'st -e' for enemy stats, 'inv' for gear, 'bios' for settings.",
+]
 
 const UNIQUE_RUN_COMMAND_POOL: Array[Dictionary] = [
 	{"verb": "pulse", "cmd": "pulse", "desc": "feels like a shockwave that steadies your guard"},
@@ -534,6 +549,9 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	active_door_minigame.clear()
 	active_door_boss.clear()
 	discovered_commands.clear()
+	help_uses_in_run = 0
+	help_given_cmds.clear()
+	tip_index = 0
 	if clear_npc_memory:
 		tablet_back_notes = [""]
 		tablet_back_strokes.clear()
@@ -656,6 +674,9 @@ func load_profile() -> bool:
 	for rid in d.get("read_dialogue_ids", []):
 		read_dialogue_ids.append(str(rid))
 	discovered_commands.clear()
+	help_uses_in_run = 0
+	help_given_cmds.clear()
+	tip_index = 0
 	for dc in d.get("discovered_commands", []):
 		var sdc := str(dc).strip_edges()
 		if not sdc.is_empty() and not discovered_commands.has(sdc):
@@ -751,7 +772,7 @@ func pregenerate_whole_run(seed_override: int = -1) -> void:
 func _generate_run_unique_commands(rng: RandomNumberGenerator) -> void:
 	run_unique_commands.clear()
 	var pool := UNIQUE_RUN_COMMAND_POOL.duplicate()
-	for i in range(mini(5, pool.size())):
+	for i in range(mini(10, pool.size())):
 		var pick_idx := rng.randi_range(0, pool.size() - 1)
 		run_unique_commands.append(pool[pick_idx])
 		pool.remove_at(pick_idx)
@@ -785,6 +806,31 @@ func get_next_undiscovered_command(extra_pool: Array[Dictionary] = []) -> Dictio
 			return {"cmd": c, "desc": str(uc.get("desc", ""))}
 	return {}
 
+func consume_next_help_hint(pool: Array[Dictionary]) -> Dictionary:
+	if help_uses_in_run >= HELP_LIMIT_PER_RUN:
+		return {"status": "limit", "used": help_uses_in_run, "limit": HELP_LIMIT_PER_RUN}
+	for item in pool:
+		var c := str(item.get("cmd", "")).strip_edges()
+		if c.is_empty() or discovered_commands.has(c) or help_given_cmds.has(c):
+			continue
+		help_given_cmds.append(c)
+		help_uses_in_run += 1
+		return {
+			"status": "ok",
+			"cmd": c,
+			"desc": str(item.get("desc", "")),
+			"used": help_uses_in_run,
+			"limit": HELP_LIMIT_PER_RUN,
+		}
+	return {"status": "empty", "used": help_uses_in_run, "limit": HELP_LIMIT_PER_RUN}
+
+func next_tip_line() -> String:
+	if GAMEPLAY_TIPS.is_empty():
+		return ""
+	var line: String = GAMEPLAY_TIPS[tip_index % GAMEPLAY_TIPS.size()]
+	tip_index += 1
+	return line
+
 func mark_info_shown_once(key: String) -> bool:
 	if key.is_empty():
 		return true
@@ -807,13 +853,25 @@ func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
 	var idx := props.find(pid)
 	if idx < 0:
 		return {}
-	# First prop in SPAWN or matching hash slot in other rooms holds a run-unique command (skipping already-discovered ones)
+	# Guarantee commands in SPAWN (first 2 props) and pre-fight/non-combat rooms (first prop), plus 50% on other props.
 	var candidate: Dictionary = {}
-	if room.room_type == RoomData.RoomType.SPAWN and idx == 0:
-		candidate = run_unique_commands[0]
+	var is_pre_fight_room := (
+		room.room_type == RoomData.RoomType.SPAWN
+		or room.room_type == RoomData.RoomType.ACTION_CHEST
+		or room.room_type == RoomData.RoomType.ACTION_DIALOG
+		or room.room_type == RoomData.RoomType.SHOP
+		or room.room_type == RoomData.RoomType.EVENT_GLITCH
+		or room.room_type == RoomData.RoomType.EVENT_MYSTERY
+		or room.room_type == RoomData.RoomType.LOCKED_BONUS
+	)
+	if room.room_type == RoomData.RoomType.SPAWN and idx < 2:
+		candidate = run_unique_commands[idx % run_unique_commands.size()]
+	elif is_pre_fight_room and idx == 0:
+		var h0 := absi(hash("%d_%d_%s" % [run_seed, room.room_index, pid]))
+		candidate = run_unique_commands[h0 % run_unique_commands.size()]
 	else:
 		var h := absi(hash("%d_%d_%s" % [run_seed, room.room_index, pid]))
-		if (h % 3) == 0:
+		if (h % 2) == 0:
 			candidate = run_unique_commands[h % run_unique_commands.size()]
 	if candidate.is_empty():
 		return {}
@@ -824,6 +882,17 @@ func get_prop_unique_command(room: RoomData, prop_id: String) -> Dictionary:
 		var c := str(uc.get("cmd", "")).strip_edges()
 		if not c.is_empty() and not discovered_commands.has(c):
 			return uc
+	var fallback_cmds: Array[Dictionary] = [
+		{"cmd": "brk", "desc": "stuns target"},
+		{"cmd": "pry", "desc": "counters next hit"},
+		{"cmd": "drn", "desc": "drains HP on hit"},
+		{"cmd": "hex", "desc": "lingering DoT"},
+		{"cmd": "swp", "desc": "hits all enemies"},
+	]
+	for fc in fallback_cmds:
+		var fcmd := str(fc.get("cmd", ""))
+		if not discovered_commands.has(fcmd):
+			return fc
 	return {}
 
 func get_next_fight_note_hint(room: RoomData) -> Dictionary:
@@ -1074,33 +1143,46 @@ func begin_player_turn() -> Array[String]:
 	turn_double_cost_verbs.clear()
 	for v in command_memory.keys():
 		var r := randf()
-		if r < 0.40:
+		if r < 0.65:
 			turn_locked_verbs[v] = true
-			notes.append("[color=red]MEMORY FAULT: '%s' -> command not found this turn.[/color]" % str(v))
-		elif r < 0.80:
+			notes.append("[color=red]MEMORY FAULT: '%s' locked this turn.[/color]" % str(v))
+		else:
 			turn_double_cost_verbs[v] = true
-			notes.append("[color=orange]MEMORY TAX: '%s' costs 2x chars this turn.[/color]" % str(v))
+			notes.append("[color=orange]MEMORY TAX: '%s' costs 3x chars this turn.[/color]" % str(v))
 	command_memory.clear()
 	return notes
 
+func get_unique_cmd_char_surcharge(verb: String) -> int:
+	var v := verb.strip_edges().to_lower()
+	const HEAVY_UNIQUE := ["nova", "rift", "vortex", "mend", "leech", "siphon", "rend", "surge", "ward", "mirror"]
+	if v in HEAVY_UNIQUE:
+		return 4
+	for uc in UNIQUE_RUN_COMMAND_POOL:
+		if str(uc.get("verb", "")) == v:
+			return 3
+	return 0
+
 func get_command_char_cost(segs: Array, base_chars: int) -> int:
 	var mult := 1
+	var extra_chars := 0
 	for seg in segs:
-		var v := str(seg.get("verb", "")).to_lower()
+		var v := str(seg.get("verb", "")).to_lower().trim_prefix("$").trim_prefix("*").trim_prefix("#").trim_prefix("@")
+		extra_chars += get_unique_cmd_char_surcharge(v)
 		if turn_double_cost_verbs.has(v):
-			mult = 2
-			break
-	return base_chars * mult
+			mult = 3
+		elif int(turn_verb_counts.get(v, 0)) >= 1:
+			mult = maxi(mult, 2)
+	return (base_chars + extra_chars) * mult
 
 func record_turn_verbs(segs: Array) -> Array[String]:
 	var notes: Array[String] = []
 	for seg in segs:
-		var v := str(seg.get("verb", "")).to_lower()
+		var v := str(seg.get("verb", "")).to_lower().trim_prefix("$").trim_prefix("*").trim_prefix("#").trim_prefix("@")
 		var cnt := int(turn_verb_counts.get(v, 0)) + 1
 		turn_verb_counts[v] = cnt
 		if cnt >= 2 and not command_memory.has(v):
 			command_memory[v] = true
-			notes.append("[color=yellow]MEMORY: repeated '%s' saved (next turn risk: 2x cost or not found).[/color]" % v)
+			notes.append("[color=yellow]MEMORY: '%s' flagged (locked or 3x cost next turn).[/color]" % v)
 	return notes
 
 func enter_room(room_idx: int) -> void:
@@ -1130,6 +1212,7 @@ func _init_room_state(room: RoomData) -> void:
 	player_block = 0
 	shield_active = false
 	last_combat_verb = ""
+	verb_repeat_streak = 0
 	char_limit_override = 0
 	turn_action_used = false
 	turn_chars_remaining = get_effective_char_limit()
@@ -1288,7 +1371,7 @@ func use_pickup(code: String) -> Dictionary:
 			if not inventory_codes.has(c):
 				return {"ok": false, "msg": "you don't own item '%s'" % c}
 			if it.category == ItemData.Category.ACTIVE:
-				return {"ok": false, "msg": "'%s' (%s) is a combat active item — use '-i %s' in battle (e.g. $atk -i %s)" % [it.code, it.display_name_key, it.code, it.code]}
+				return {"ok": false, "msg": "'%s' (%s) is a combat active item — use '-i %s' in battle (e.g. atk -i %s)" % [it.code, it.display_name_key, it.code, it.code]}
 			return {"ok": false, "msg": "'%s' (%s) is a passive/stat item — already active (use 'examine %s' to inspect)" % [it.code, it.display_name_key, it.code]}
 		return {"ok": false, "msg": "unknown item or pickup '%s'" % code}
 	var count := int(pickup_counts.get(c, 0))

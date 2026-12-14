@@ -641,13 +641,13 @@ func _process(_delta: float) -> bool:
 			var tab3d_chk30 := _bsod_main.find_child("Tablet3D", true, false)
 			if tab3d_chk30 != null:
 				tab3d_chk30._refresh_tablet_back()
-				if tab3d_chk30.carved_commands == null or tab3d_chk30.carved_commands.text.find("carved by Nyanbert") < 0 or tab3d_chk30.carved_commands.text.find("help") < 0:
-					failures.append("CHK-CODE-30 failed: Tablet3D back must show Nyanbert carved basic commands + help")
+				if tab3d_chk30.carved_commands == null or tab3d_chk30.carved_commands.text.find("help") < 0 or tab3d_chk30.carved_commands.text.find("tip") < 0:
+					failures.append("CHK-CODE-30 failed: Tablet3D back must show basic commands + help + tip")
 			var before_help: int = term._lines.size()
 			term._execute_free_command("help", [])
 			var help_out := "\n".join(term._lines.slice(before_help))
-			if help_out.find("Nyanbert") < 0:
-				failures.append("CHK-CODE-30 failed: help output must reference Nyanbert's tablet-back carvings")
+			if help_out.find("(1/") < 0:
+				failures.append("CHK-CODE-30 failed: help output must show 1 limited command hint")
 			var ex_parse := CommandParser.parse_command("examine oil", 30, ";")
 			if not bool(ex_parse.get("ok", false)) or str(ex_parse.get("type", "")) != "free":
 				failures.append("CHK-CODE-30 failed: 'examine' must parse as free command")

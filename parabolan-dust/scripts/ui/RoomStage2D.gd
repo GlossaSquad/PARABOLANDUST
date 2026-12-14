@@ -143,4 +143,4 @@ func _on_pickup_pressed() -> void:
 	pickup_found.emit("Medkit (+25 HP)")
 	var term := get_tree().root.find_child("TerminalUI", true, false)
 	if term and term.has_method("_append_log"):
-		term._append_log("[color=lime]@Picked up: Medkit (+25 HP) — use *use med to heal![/color]")
+		term._append_log("[color=lime]Picked up: Medkit (+25 HP) — type use med to heal.[/color]")

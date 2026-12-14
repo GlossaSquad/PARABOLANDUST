@@ -75,21 +75,21 @@ func _register_confirmed_items() -> void:
 	_add_item("looter", "Looter Script", "35% chance to spawn a bonus pickup on room entry.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["room_entry_bonus_pickup"])
 	_add_item("bypass", "Lock Bypass", "Lockpicks (pick) have 100% success and do not break.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["lockpick_100"])
 	_add_item("pipe2x", "Double Pipe", "3-stage pipe combos deal +25% bonus DMG.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["pipe_3stage_25"])
-	_add_item("cache", "Focus Cache", "$focus multiplier increases from 1.5x to 2.0x.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["focus_2x"])
+	_add_item("cache", "Focus Cache", "focus multiplier increases from 1.5x to 2.0x.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["focus_2x"])
 	_add_item("thorns", "Rust Thorns", "Reflects 5 DMG back to attackers.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["reflect_5"])
 	_add_item("vamp", "Vamp Drain", "Defeating an enemy heals +8 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["kill_heal_8"])
 	_add_item("patch", "Armor Patch", "Flat -2 incoming damage from all hits.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["flat_dr_2"])
 	_add_item("sudo", "Root Sudo", "Superuser override: allows doing anything (bypasses FS locks, limits, sigils, and rules).", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["sudo_all"])
 
 	# 4. Command Modules (8, drop from enemies & rooms)
-	_add_item("swpmod", "Sweep Module", "Boosts $swp AoE damage from 0.75x to 1.15x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_swp"])
-	_add_item("brkmod", "Break Module", "Boosts $brk damage from 0.6x to 1.0x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_brk"])
-	_add_item("drnmod", "Drain Module", "Boosts $drn heal (+8 HP) and damage (1.1x ATK).", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_drn"])
-	_add_item("prymod", "Parry Module", "Boosts $pry block from +6 to +10.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_pry"])
-	_add_item("hexmod", "Hex Module", "Boosts $hex DoT from 5 to 7 DMG/turn.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_hex"])
-	_add_item("bldmod", "Blood Module", "Boosts $bld AoE damage from 1.0x to 1.5x sacrificed HP.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_bld"])
-	_add_item("ovdmod", "Overdrive Module", "$ovd grants +16 chars this turn for only -10 next turn.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_ovd"])
-	_add_item("mhlmod", "Symbiosis Module", "$mhl heals you +16 HP and enemies only +6 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_mhl"])
+	_add_item("swpmod", "Sweep Module", "Boosts swp AoE damage from 0.75x to 1.15x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_swp"])
+	_add_item("brkmod", "Break Module", "Boosts brk damage from 0.6x to 1.0x ATK.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_brk"])
+	_add_item("drnmod", "Drain Module", "Boosts drn heal (+8 HP) and damage (1.1x ATK).", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_drn"])
+	_add_item("prymod", "Parry Module", "Boosts pry block from +6 to +10.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_pry"])
+	_add_item("hexmod", "Hex Module", "Boosts hex DoT from 5 to 7 DMG/turn.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_hex"])
+	_add_item("bldmod", "Blood Module", "Boosts bld AoE damage from 1.0x to 1.5x sacrificed HP.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_bld"])
+	_add_item("ovdmod", "Overdrive Module", "ovd grants +16 chars this turn for only -10 next turn.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_ovd"])
+	_add_item("mhlmod", "Symbiosis Module", "mhl heals you +16 HP and enemies only +6 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_mhl"])
 
 func _register_confirmed_pickups() -> void:
 	var defs := [
@@ -127,9 +127,9 @@ func _add_enemy(id: String, tag: String, display_name: String, hp: int, atk: int
 
 func _register_confirmed_enemies() -> void:
 	# 4 Regular Enemies
-	_add_enemy("fluffy_rabbit", "r", "Fluffy Rabbit", 35, 8, 6, false, "bait_and_punish", "Counters single unpiped $atk (0 DMG or riposte).")
+	_add_enemy("fluffy_rabbit", "r", "Fluffy Rabbit", 35, 8, 6, false, "bait_and_punish", "Counters single unpiped atk (0 DMG or riposte).")
 	_add_enemy("static_hound", "h", "Static Hound", 45, 10, 8, false, "pipe_armor", "Takes 0 DMG from 1-stage commands; vulnerable to 2+ piped stages.")
-	_add_enemy("syntax_leech", "l", "Syntax Leech", 30, 7, 7, false, "buffer_shrink", "Cuts 30-char limit to 18 until $def or *use -i clears it.")
+	_add_enemy("syntax_leech", "l", "Syntax Leech", 30, 7, 7, false, "buffer_shrink", "Cuts 30-char limit to 18 until def or use -i clears it.")
 	_add_enemy("flag_jammer", "j", "Flag Jammer", 40, 9, 10, false, "verb_lock", "Blocks repeating last turn's verb.")
 	_add_enemy("rhythm_phantom", "rp", "Rhythm Phantom", 60, 12, 20, false, "fnf_rhythm", "FNF 4-lane rhythm battle: hit arrows on beat with Arrows/WASD (@fnf).")
 	# 4 Bosses (2 Floor Bosses + Final Boss + Secret Boss)

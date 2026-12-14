@@ -112,7 +112,7 @@ static func describe_room(run_state: Node, detailed: bool = false) -> Array[Stri
 					var max_hp_shown := e.max_hp + (45 if room.room_type == RoomData.RoomType.FINAL_BOSS else 0)
 					lines.append("[color=red]%s (%d/%d HP | ATK %d)[/color]" % [e.display_name_key, run_state.enemy_hp, max_hp_shown, run_state.get_effective_enemy_atk(e)])
 				if detailed and e != null:
-					lines.append("[color=gray]%s (chars: %d, end: %s)[/color]" % [e.rule_description_key, run_state.turn_chars_remaining, run_state.end_turn_keyword])
+					lines.append("[color=gray]%s[/color]" % e.rule_description_key)
 				# Boss twists must be visible from the first turn, otherwise the
 				# player is punished for a rule they could not see yet.
 				if e != null and e.tactical_rule_id == "wire_cut_lock" and not run_state.boss_wire_order.is_empty():
@@ -310,7 +310,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				heal_hp = run_state.enemy_hp
 			return {"ok": true, "lines": [
 				"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
-				"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
+				"[color=gray]Avoid '%s' or use 'use'.[/color]" % run_state.boss_banned_char,
 			]}
 
 	var total_dmg := 0
@@ -560,7 +560,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 							lines.append("[color=#ff66cc]Leech! 0.9x DMG & +8 HP (%d/%d).[/color]" % [run_state.hp, run_state.max_hp])
 						"rend":
 							if run_state.hp <= 3:
-								return {"ok": false, "bad": true, "lines": ["Not enough HP for $rend!"]}
+								return {"ok": false, "bad": true, "lines": ["Not enough HP for rend!"]}
 							run_state.hp -= 3
 							total_dmg += maxi(6, int(round(float(run_state.base_atk) * 1.4)))
 							lines.append("[color=#ff66cc]Rend! -3 HP -> 1.4x DMG![/color]")
@@ -580,7 +580,20 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 	apply_stun = any_stun
 	apply_hex = any_hex
 	if not stage_verbs.is_empty():
-		run_state.last_combat_verb = stage_verbs[stage_verbs.size() - 1]
+		var last_v: String = stage_verbs[stage_verbs.size() - 1]
+		if last_v == str(run_state.last_combat_verb) and last_v != "use":
+			run_state.verb_repeat_streak = int(run_state.verb_repeat_streak) + 1
+			run_state.command_memory[last_v] = true
+			if int(run_state.verb_repeat_streak) >= 2:
+				mult *= 0.35
+				run_state.hp = maxi(0, int(run_state.hp) - 3)
+				lines.append("[color=red]OVERUSED '%s' (-65%% DMG, -3 HP recoil).[/color]" % last_v)
+			else:
+				mult *= 0.65
+				lines.append("[color=orange]STALE '%s' (-35%% DMG, flagged in memory).[/color]" % last_v)
+		else:
+			run_state.verb_repeat_streak = 0
+		run_state.last_combat_verb = last_v
 
 	# 3-stage pipe bonus
 	if segs.size() == 3 and run_state.has_passive_tag("pipe_3stage_25"):
@@ -597,7 +610,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 		if e.tactical_rule_id == "bait_and_punish" and segs.size() == 1 and stage_verbs[0] == "atk":
 			final_dmg = 0
 			run_state.hp = maxi(0, run_state.hp - 4)
-			lines.append("[color=red]Fluffy Rabbit countered unpiped $atk! 0 DMG & -4 HP.[/color]")
+			lines.append("[color=red]Fluffy Rabbit countered unpiped atk! 0 DMG & -4 HP.[/color]")
 		elif e.tactical_rule_id == "pipe_armor" and final_dmg > 0 and not stage_verbs.has("void"):
 			var hardened: bool = int(run_state.enemy_hp) <= int(ceil(float(e.max_hp) * 0.5))
 			var req_stages := 3 if hardened else 2
@@ -681,7 +694,7 @@ static func _apply_multi_enemy_damage(run_state: Node, db, e: EnemyData, segs: A
 		if _enemy_rule_of(db, rce) == "bait_and_punish" and int(rce.get("hp", 0)) > 0 and int(rce.get("stun_turns", 0)) <= 0:
 			final_by_target[rt] = 0
 			run_state.hp = maxi(0, run_state.hp - 4)
-			lines.append("[color=red]%s countered unpiped $atk! 0 DMG & -4 HP.[/color]" % str(rce.get("name", "Fluffy Rabbit")))
+			lines.append("[color=red]%s countered unpiped atk! 0 DMG & -4 HP.[/color]" % str(rce.get("name", "Fluffy Rabbit")))
 	for ti in order:
 		var tce: Dictionary = run_state.combat_enemies[ti]
 		if _enemy_rule_of(db, tce) == "pipe_armor" and int(final_by_target[ti]) > 0 and not stage_verbs.has("void"):
@@ -856,7 +869,7 @@ static func end_turn(run_state: Node) -> Array[String]:
 		if e != null and run_state.enemy_hp > 0:
 			if _any_alive_with_rule(run_state, db, e, "buffer_shrink"):
 				run_state.char_limit_override = 18
-				lines.append("[color=yellow]Syntax Leech shrank char limit to 18! ($def to clear)[/color]")
+				lines.append("[color=yellow]Syntax Leech shrank char limit to 18! (def to clear)[/color]")
 			if e.tactical_rule_id == "forbidden_key":
 				run_state.roll_boss_twist(e)
 				lines.append("[color=yellow]Null Auditor banned char: '%s'[/color]" % run_state.boss_banned_char)
@@ -899,7 +912,7 @@ static func _on_enemy_defeated(run_state: Node, room: RoomData, e: EnemyData, li
 			run_state.add_item(picked)
 			lines.append("[color=magenta]+dropped item: %s[/color]" % picked)
 	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_enter_next"):
-		lines.append("[color=gray]Type *enter next to advance.[/color]")
+		lines.append("[color=gray]Type enter next to advance.[/color]")
 
 static func _apply_active_item(run_state: Node, icode: String) -> Dictionary:
 	if not run_state.inventory_codes.has(icode):
@@ -951,14 +964,14 @@ static func _handle_loot_chest(run_state: Node, room: RoomData, pick_arg: String
 			lines.append("[color=lime]Looted pickup: %s[/color]" % p_code)
 	run_state.add_pickup("coins", 8)
 	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_enter_next"):
-		lines.append("[color=lime]Looted 8 coins. Type *enter next to advance.[/color]")
+		lines.append("[color=lime]Looted 8 coins. Type enter next to advance.[/color]")
 	else:
 		lines.append("[color=lime]Looted 8 coins.[/color]")
 	return {"ok": true, "free_action": true, "lines": lines}
 
 static func _handle_event_glitch(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	if room.completed:
-		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Terminal glitch already resolved. Type *enter next.[/color]"]}
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Terminal glitch already resolved. Type enter next.[/color]"]}
 	match arg.strip_edges().to_lower():
 		"1", "hp", "limit":
 			if run_state.hp <= 15:
@@ -967,7 +980,7 @@ static func _handle_event_glitch(run_state: Node, room: RoomData, arg: String) -
 			run_state.char_limit += 3
 			room.completed = true
 			room.event_resolved = true
-			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -15 HP -> char_limit permanently increased to %d![/color]" % run_state.char_limit, "[color=gray]Type *enter next to advance.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -15 HP -> char_limit permanently increased to %d![/color]" % run_state.char_limit, "[color=gray]Type enter next to advance.[/color]"]}
 		"2", "coins", "atk":
 			if run_state.money < 10:
 				return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=red]Need 10 coins (have %d).[/color]" % run_state.money]}
@@ -975,40 +988,40 @@ static func _handle_event_glitch(run_state: Node, room: RoomData, arg: String) -
 			run_state.base_atk += 2
 			room.completed = true
 			room.event_resolved = true
-			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -10 coins -> base ATK permanently increased to %d![/color]" % run_state.base_atk, "[color=gray]Type *enter next to advance.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=#ff66cc]GLITCH ACCEPTED: -10 coins -> base ATK permanently increased to %d![/color]" % run_state.base_atk, "[color=gray]Type enter next to advance.[/color]"]}
 		"3", "skip", "leave":
 			room.completed = true
 			room.event_resolved = true
-			return {"ok": true, "free_action": true, "lines": ["[color=gray]You unplug safely. Type *enter next to advance.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=gray]You unplug safely. Type enter next to advance.[/color]"]}
 		_:
-			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: *glitch <1|2|3> (1=-15HP/+3 char_limit, 2=-10c/+2 ATK, 3=skip)."]}
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: glitch <1|2|3> (1=-15HP/+3 char_limit, 2=-10c/+2 ATK, 3=skip)."]}
 
 static func _handle_event_mystery(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	if room.completed:
-		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Mystery object already resolved. Type *enter next.[/color]"]}
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Mystery object already resolved. Type enter next.[/color]"]}
 	match arg.strip_edges().to_lower():
 		"1", "inspect":
 			var clue_key := "mystery_f%d_r%d" % [room.floor_index, room.room_index]
 			run_state.record_story_clue(clue_key)
 			room.completed = true
 			room.event_resolved = true
-			return {"ok": true, "free_action": true, "lines": ["[color=aqua]INSPECTED: You decode a serial number etched inside the casing. [CLUE SAVED: %s] (Total clues: %d)[/color]" % [clue_key, run_state.story_clues.size()], "[color=gray]Type *enter next to advance.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=aqua]INSPECTED: You decode a serial number etched inside the casing. [CLUE SAVED: %s] (Total clues: %d)[/color]" % [clue_key, run_state.story_clues.size()], "[color=gray]Type enter next to advance.[/color]"]}
 		"2", "touch":
 			room.completed = true
 			room.event_resolved = true
 			if (room.floor_index + room.room_index + run_state.loop_count) % 2 == 0:
 				run_state.hp = mini(run_state.max_hp, run_state.hp + 20)
 				run_state.add_pickup("coins", 6)
-				return {"ok": true, "free_action": true, "lines": ["[color=lime]WARM PULSE: +20 HP and +6 coins! Type *enter next to advance.[/color]"]}
+				return {"ok": true, "free_action": true, "lines": ["[color=lime]WARM PULSE: +20 HP and +6 coins! Type enter next to advance.[/color]"]}
 			run_state.hp = maxi(1, run_state.hp - 8)
 			run_state.base_atk += 1
-			return {"ok": true, "free_action": true, "lines": ["[color=yellow]STATIC SHOCK: -8 HP, but your terminal hums (+1 base ATK). Type *enter next.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=yellow]STATIC SHOCK: -8 HP, but your terminal hums (+1 base ATK). Type enter next.[/color]"]}
 		"3", "ignore", "leave":
 			room.completed = true
 			room.event_resolved = true
-			return {"ok": true, "free_action": true, "lines": ["[color=gray]You leave the casing untouched. Type *enter next to advance.[/color]"]}
+			return {"ok": true, "free_action": true, "lines": ["[color=gray]You leave the casing untouched. Type enter next to advance.[/color]"]}
 		_:
-			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: *mystery <1|2|3> (1=inspect for clue, 2=touch, 3=ignore)."]}
+			return {"ok": false, "bad": false, "free_action": true, "lines": ["Usage: mystery <1|2|3> (1=inspect for clue, 2=touch, 3=ignore)."]}
 
 static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	var choice := arg.strip_edges().to_lower()
@@ -1037,7 +1050,7 @@ static func _handle_answer_room(run_state: Node, room: RoomData, arg: String) ->
 static func _handle_shop_buy(run_state: Node, room: RoomData, arg: String) -> Dictionary:
 	if arg.is_empty():
 		var shop_lines := format_shop_list(run_state)
-		shop_lines.append("[color=yellow]Usage: *buy <1-%d|code>[/color]" % maxi(1, run_state.shop_stock.size()))
+		shop_lines.append("[color=yellow]Usage: buy <1-%d|code>[/color]" % maxi(1, run_state.shop_stock.size()))
 		return {"ok": false, "bad": true, "lines": shop_lines}
 	var target_idx := -1
 	if arg.is_valid_int():
@@ -1196,15 +1209,31 @@ static func get_prop_description(prop_id: String) -> String:
 		return str(PROP_INSPECT_CATALOG[key]["desc"])
 	return "Quiet fixture left behind in the hall. Faint static hums near it."
 
+static func _make_inspect_code(dname: String, used_codes: Dictionary) -> String:
+	var clean := dname.strip_edges().to_lower()
+	if clean.is_empty():
+		clean = "obj"
+	for ln in range(2, clean.length() + 1):
+		var cand := clean.left(ln)
+		if not used_codes.has(cand):
+			used_codes[cand] = true
+			return cand
+	var suffix := 2
+	while used_codes.has("%s%d" % [clean.left(2), suffix]):
+		suffix += 1
+	var fallback := "%s%d" % [clean.left(2), suffix]
+	used_codes[fallback] = true
+	return fallback
+
 static func get_room_inspect_entries(room: RoomData) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	var used_names: Dictionary = {}
-	var idx := 1
+	var used_codes: Dictionary = {"n": true}
 	for cid in room.character_ids:
 		var cname := str(cid).strip_edges().to_lower()
 		used_names[cname] = 1
-		entries.append({"code": str(idx), "id": str(cid), "name": cname, "kind": "npc"})
-		idx += 1
+		var code := _make_inspect_code(cname, used_codes)
+		entries.append({"code": code, "id": str(cid), "name": cname, "kind": "npc"})
 	var seen_props: Dictionary = {}
 	for p in room.prop_placements:
 		var pid := str(p.get("prop_id", "")).strip_edges()
@@ -1218,11 +1247,11 @@ static func get_room_inspect_entries(room: RoomData) -> Array[Dictionary]:
 				unique_name = "%s%d" % [base_name, n]
 			else:
 				used_names[base_name] = 1
-			entries.append({"code": str(idx), "id": pid, "name": unique_name, "kind": "prop"})
-			idx += 1
+			var pcode := _make_inspect_code(unique_name, used_codes)
+			entries.append({"code": pcode, "id": pid, "name": unique_name, "kind": "prop"})
 	if room.completed and not room.enemy_id.is_empty():
-		entries.append({"code": str(idx), "id": room.enemy_id, "name": "body", "kind": "corpse"})
-		idx += 1
+		var bcode := _make_inspect_code("body", used_codes)
+		entries.append({"code": bcode, "id": room.enemy_id, "name": "body", "kind": "corpse"})
 	entries.append({"code": "n", "id": "note", "name": "note", "kind": "note"})
 	return entries
 
@@ -1302,23 +1331,25 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 	for cid in room.character_ids:
 		var st: Dictionary = run_state.get_npc_state(cid)
 		if norm == cid.to_lower() or norm == str(st.get("name", "")).to_lower():
-			var att_label: String = run_state.get_npc_attitude_label(int(st.get("attitude", 0)))
-			var floors: Array = st.get("met_floors", [])
-			var hist: Array = st.get("choices_history", [])
-			var lines: Array[String] = [
-				"[color=aqua][INSPECT %s][/color] %s | Attitude: %s (%d) | Scenes: %d" % [
-					str(st.get("name", cid)),
-					str(st.get("role", "NPC")),
-					att_label,
-					int(st.get("attitude", 0)),
-					int(st.get("scene_count", 0)),
-				]
-			]
-			if not hist.is_empty():
-				lines.append("[color=gray]Memory: met on floors %s | history: %s[/color]" % [str(floors), ", ".join(hist)])
-			else:
-				lines.append("[color=gray]Memory: first encounter in this loop.[/color]")
-			return {"ok": true, "free_action": true, "lines": lines}
+			var npc_desc := "Standing quietly in the room."
+			match cid.to_lower():
+				"arp":
+					npc_desc = "Worn coat, eyes on the doorway."
+				"gio":
+					npc_desc = "Hands in pockets, watching every latch."
+				"emma":
+					npc_desc = "Holding a folded note, staring at your screen."
+				"meowbert", "nyanbert":
+					npc_desc = "Leaning over the counter, claws tapping the glass."
+			var att_val := int(st.get("attitude", 0))
+			var mood_line := ""
+			if att_val <= -1:
+				mood_line = " Looks tense around you."
+			elif att_val >= 2:
+				mood_line = " Seems to trust you."
+			return {"ok": true, "free_action": true, "lines": [
+				"[color=aqua][INSPECT %s][/color] %s%s" % [str(st.get("name", cid)), npc_desc, mood_line]
+			]}
 
 	# Check room note or props
 	var prop_found := (norm == "note" or norm == "clue" or norm == "wall")
@@ -1340,9 +1371,9 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 		if not hint_cmd.is_empty() and run_state.has_method("register_discovered_command"):
 			run_state.register_discovered_command(hint_cmd)
 		if run_state.has_method("mark_info_shown_once") and not run_state.mark_info_shown_once("note:" + hint_text):
-			out.append("[color=gray]Note scratched by the frame — nothing you haven't seen already.[/color]")
+			out.append("[color=gray]Nothing new on the note.[/color]")
 		else:
-			out.append("[color=aqua][INSPECT note][/color] Note scratched by the frame: \"%s\"" % hint_text)
+			out.append("[color=aqua][INSPECT note][/color] \"%s\"" % hint_text)
 		run_state.mark_inspected_target(room, "note")
 	else:
 		var shown_name := resolved_name if not resolved_name.is_empty() else get_prop_display_name(norm)
@@ -1353,7 +1384,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 				var ucmd := str(uc.get("cmd", ""))
 				if not ucmd.is_empty() and run_state.has_method("register_discovered_command"):
 					run_state.register_discovered_command(ucmd)
-				out.append("Scratched beneath it: \"If I type [color=#ff66cc][b]%s[/b][/color], it %s.\"" % [ucmd, str(uc.get("desc", ""))])
+				out.append("[color=#ff66cc][b]%s[/b][/color] — %s" % [ucmd, str(uc.get("desc", ""))])
 
 	if not run_state.has_inspected_target(room, norm):
 		var med_props := ["medical_box", "flat/drawer_cabinet", "flat/painted_wooden_cabinet", "flat/classicnightstand_01", "kaykit_dungeon/crates_stacked", "treasure_chest"]
@@ -1362,7 +1393,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 			rng.seed = hash("med_%d_%d_%s" % [room.floor_index, room.room_index, norm])
 			if norm == "medical_box" or rng.randf() < 0.6:
 				run_state.add_pickup("med", 1)
-				out.append("[color=lime]Found a Medkit (+25 HP) inside! (use: *use med)[/color]")
+				out.append("[color=lime]Found a Medkit (+25 HP) inside! (use med)[/color]")
 	if not run_state.has_inspected_target(room, "__bonus__"):
 		run_state.mark_inspected_target(room, "__bonus__")
 		run_state.add_pickup("coins", 2)
@@ -1371,7 +1402,7 @@ static func _handle_inspect(run_state: Node, room: RoomData, target: String) -> 
 	if is_active_fight and not bool(run_state.get("inspect_bonus_used_in_room")):
 		run_state.inspect_bonus_used_in_room = true
 		run_state.turn_chars_remaining += 3
-		out.append("[color=lime][TACTICAL EDGE] Reading the room clears your head (+3 chars this turn: %d left).[/color]" % run_state.turn_chars_remaining)
+		out.append("[color=lime]+3 chars this turn.[/color]")
 	run_state.mark_inspected_target(room, norm)
 	return {"ok": true, "free_action": true, "lines": out}
 
@@ -1396,7 +1427,7 @@ static func _handle_search(run_state: Node, room: RoomData) -> Dictionary:
 		"[color=lime][SEARCH] Scoured the corners: +%dx Medkit (+25 HP) and +%d coins![/color]" % [med_qty, coins],
 	]
 	if not run_state.has_method("mark_info_shown_once") or run_state.mark_info_shown_once("hint_use_med"):
-		search_lines.append("[color=gray]Type *use med to heal anytime.[/color]")
+		search_lines.append("[color=gray]Type use med to heal anytime.[/color]")
 	return {"ok": true, "free_action": true, "lines": search_lines}
 
 static func get_npc_dialog_choices(npc_id: String) -> Array[Dictionary]:
@@ -1528,7 +1559,7 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 	if room.room_type != RoomData.RoomType.ACTION_DIALOG:
 		return {"ok": false, "bad": true, "lines": ["No active dialog here."]}
 	if room.completed:
-		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Dialog already settled. Type *enter next.[/color]"]}
+		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=gray]Dialog already settled. Type enter next.[/color]"]}
 
 	var npc_id: String = room.character_ids[0] if not room.character_ids.is_empty() else "arp"
 	var choice := choice_arg.strip_edges().to_lower()
@@ -1555,7 +1586,7 @@ static func _handle_dialog_reply(run_state: Node, room: RoomData, choice_arg: St
 					lines.append("[color=aqua]Gio:[/color] 'Yeah, well, tell Arp to stop apologizing for her. Every time you swallow a word to keep the peace, Nowhere prints another hallway.'")
 					if run_state.story_clues.has("meetup_arp") and not bool(run_state.get("ed_reunited")):
 						lines.append("[color=#5a7a62](Arp was looking for him. Next hall they share, stay quiet and watch...)[/color]")
-			lines.append("[color=lime]%s remembers that. [CLUE: meetup_%s] (Attitude: %s | Scenes: %d)[/color]" % [str(st["name"]), npc_id, run_state.get_npc_attitude_label(int(st["attitude"])), int(st["scene_count"])])
+			lines.append("[color=lime]%s remembers that.[/color]" % str(st["name"]))
 		"2", "info", "code":
 			var code_hint := ""
 			var code_sense := ""
