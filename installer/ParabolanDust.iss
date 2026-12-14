@@ -53,12 +53,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-function InitializeSetup(): Boolean;
-begin
-  Randomize;
-  Result := True;
-end;
-
 function GenerateRandomHex(Len: Integer): String;
 var
   I: Integer;
