@@ -178,6 +178,10 @@ const DVD_COLORS: Array[Color] = [
 const MIN_FONT_SIZE: int = 12
 const MAX_FONT_SIZE: int = 32
 
+## Scrollback: true while the player has scrolled the log up (wheel / PageUp).
+## While locked, redraws keep the scroll position instead of jumping to the input line.
+var _log_scroll_locked: bool = false
+
 func _ready() -> void:
 	if log_output:
 		var sb := log_output.get_v_scroll_bar()
@@ -223,7 +227,7 @@ func _process(delta: float) -> void:
 		_cursor_timer = 0.0
 		_cursor_on = not _cursor_on
 		var flat_open := (_flat_hub_overlay != null and is_instance_valid(_flat_hub_overlay) and _flat_hub_overlay.has_method("is_flat_active") and bool(_flat_hub_overlay.is_flat_active()))
-		if not _bios_open and _startup_phase == StartupPhase.NONE and not flat_open:
+		if not _bios_open and _startup_phase == StartupPhase.NONE and not flat_open and not _log_scroll_locked:
 			_redraw()
 	if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
 		_disclaimer_elapsed += delta
@@ -411,6 +415,11 @@ func _toggle_window_fullscreen() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			# Let RichTextLabel scroll itself, then decide whether we left the bottom.
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_lock_log_scroll()
+			call_deferred("_update_log_scroll_lock")
 		if mb.pressed:
 			_wake_from_idle_owo()
 			if _startup_phase == StartupPhase.DISCLAIMER and not _bios_open:
@@ -468,6 +477,12 @@ func _input(event: InputEvent) -> void:
 			_handle_dialog_menu_input(k)
 		get_viewport().set_input_as_handled()
 		return
+	if k.keycode == KEY_PAGEUP or k.keycode == KEY_PAGEDOWN:
+		_scroll_log_page(-1 if k.keycode == KEY_PAGEUP else 1)
+		get_viewport().set_input_as_handled()
+		return
+	if _log_scroll_locked and not (k.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]):
+		_unlock_log_scroll()
 	if k.ctrl_pressed and k.shift_pressed:
 		if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]:
 			adjust_font_size(2)
@@ -2724,10 +2739,10 @@ func _redraw() -> void:
 		log_output.text = intro_body
 		return
 	if _room_loading:
-		log_output.text = "\n".join(_lines)
+		_set_log_text("\n".join(_lines))
 		return
 	if _death_screen_active:
-		log_output.text = "\n".join(_lines)
+		_set_log_text("\n".join(_lines))
 		return
 	if _owo_active:
 		log_output.text = ""
@@ -2775,7 +2790,73 @@ func _redraw() -> void:
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: atk | def | foc | use <item> | ; (end turn) | help[/font_size][/color][/left]"
 		else:
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: look | inspect | talk | inv | enter forward | help[/font_size][/color][/left]"
-	log_output.text = "\n".join(_lines) + "\n" + live_line + starter_hint
+	_set_log_text("\n".join(_lines) + "\n" + live_line + starter_hint)
+
+
+# --- Scrollback ------------------------------------------------------------
+
+func _is_log_at_bottom() -> bool:
+	var sb := log_output.get_v_scroll_bar() if log_output else null
+	if sb == null:
+		return true
+	return sb.value >= sb.max_value - sb.page - 2.0
+
+func _lock_log_scroll() -> void:
+	if log_output == null:
+		return
+	_log_scroll_locked = true
+	log_output.scroll_following = false
+
+func _unlock_log_scroll() -> void:
+	_log_scroll_locked = false
+	if log_output == null:
+		return
+	log_output.scroll_following = true
+	var sb := log_output.get_v_scroll_bar()
+	if sb:
+		sb.value = sb.max_value
+	_redraw()
+
+## Called after the wheel event was processed by the label.
+func _update_log_scroll_lock() -> void:
+	if log_output == null:
+		return
+	if _is_log_at_bottom():
+		if _log_scroll_locked:
+			_unlock_log_scroll()
+	else:
+		_lock_log_scroll()
+
+func _scroll_log_page(dir: int) -> void:
+	if log_output == null:
+		return
+	var sb := log_output.get_v_scroll_bar()
+	if sb == null:
+		return
+	if dir < 0:
+		_lock_log_scroll()
+	sb.value = clampf(sb.value + dir * sb.page * 0.8, sb.min_value, sb.max_value)
+	if dir > 0:
+		_update_log_scroll_lock()
+
+## Sets log text; when the player is reading scrollback, keeps their position.
+func _set_log_text(t: String) -> void:
+	if not _log_scroll_locked:
+		log_output.text = t
+		return
+	var sb := log_output.get_v_scroll_bar()
+	var keep: float = sb.value if sb else 0.0
+	log_output.text = t
+	_restore_log_scroll(keep)
+	call_deferred("_restore_log_scroll", keep)
+
+func _restore_log_scroll(v: float) -> void:
+	if log_output == null or not _log_scroll_locked:
+		return
+	log_output.get_content_height() # forces line layout so max_value is current
+	var sb := log_output.get_v_scroll_bar()
+	if sb:
+		sb.value = v
 
 
 var _bios_secret_buf: String = ""
