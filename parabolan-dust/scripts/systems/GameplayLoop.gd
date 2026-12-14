@@ -281,31 +281,37 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 
 	# Null Auditor: Forbidden Key check (*use items safely bypass the ban)
 	if e.tactical_rule_id == "forbidden_key" and not run_state.boss_banned_char.is_empty():
-		for seg in segs:
-			var raw_v := _strip_sigil(str(seg.get("verb", "")))
-			if raw_v == "use":
-				continue
-			var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
-			if full_seg.to_lower().find(run_state.boss_banned_char.to_lower()) >= 0:
-				var heal_hp := 0
-				var heal_max := e.max_hp
-				var boss_ce: Dictionary = {}
-				for ce_fk in run_state.combat_enemies:
-					if int(ce_fk.get("hp", 0)) > 0 and _enemy_rule_of(db, ce_fk) == "forbidden_key":
-						boss_ce = ce_fk
-						break
-				if not boss_ce.is_empty():
-					boss_ce["hp"] = mini(int(boss_ce.get("max_hp", 0)), int(boss_ce.get("hp", 0)) + 10)
-					heal_hp = int(boss_ce["hp"])
-					heal_max = int(boss_ce.get("max_hp", heal_max))
-					run_state.sync_legacy_enemy_fields()
-				else:
-					run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
-					heal_hp = run_state.enemy_hp
-				return {"ok": true, "lines": [
-					"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
-					"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
-				]}
+		var banned_low: String = str(run_state.boss_banned_char).to_lower()
+		var triggered_ban: bool = (banned_low == "|" and segs.size() > 1)
+		if not triggered_ban:
+			for seg in segs:
+				var raw_v := _strip_sigil(str(seg.get("verb", "")))
+				if raw_v == "use":
+					continue
+				var full_seg := str(seg.get("verb", "")) + " " + " ".join(seg.get("tokens", []))
+				if full_seg.to_lower().find(banned_low) >= 0:
+					triggered_ban = true
+					break
+		if triggered_ban:
+			var heal_hp := 0
+			var heal_max := e.max_hp
+			var boss_ce: Dictionary = {}
+			for ce_fk in run_state.combat_enemies:
+				if int(ce_fk.get("hp", 0)) > 0 and _enemy_rule_of(db, ce_fk) == "forbidden_key":
+					boss_ce = ce_fk
+					break
+			if not boss_ce.is_empty():
+				boss_ce["hp"] = mini(int(boss_ce.get("max_hp", 0)), int(boss_ce.get("hp", 0)) + 10)
+				heal_hp = int(boss_ce["hp"])
+				heal_max = int(boss_ce.get("max_hp", heal_max))
+				run_state.sync_legacy_enemy_fields()
+			else:
+				run_state.enemy_hp = mini(e.max_hp, run_state.enemy_hp + 10)
+				heal_hp = run_state.enemy_hp
+			return {"ok": true, "lines": [
+				"[color=red]FORBIDDEN KEY '%s' USED! 0 DMG & %s heals +10 HP (%d/%d).[/color]" % [run_state.boss_banned_char, e.display_name_key, heal_hp, heal_max],
+				"[color=gray]Tip: pivot to verbs without '%s' (e.g. brk / swp / foc / def) or use *use.[/color]" % run_state.boss_banned_char,
+			]}
 
 	var total_dmg := 0
 	var aoe_dmg := 0
