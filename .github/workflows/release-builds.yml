@@ -35,13 +35,13 @@ jobs:
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} Linux binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot-bin
           key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
 
       - name: Cache Godot imported assets (Linux)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: parabolan-dust/.godot/imported
           key: godot-import-linux-${{ env.GODOT_VERSION }}-${{ hashFiles('parabolan-dust/assets/**', 'parabolan-dust/project.godot') }}
@@ -98,7 +98,7 @@ jobs:
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} Win64 binary
         id: cache-godot-win
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: godot
           key: godot-${{ env.GODOT_VERSION }}-win64
@@ -137,7 +137,7 @@ jobs:
           }
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} export templates
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/AppData/Roaming/Godot/export_templates/4.7.2.stable
           key: godot-templates-${{ env.GODOT_VERSION }}-win-linux-v1
@@ -146,7 +146,7 @@ jobs:
         run: python tools/fetch_export_templates.py --target all
 
       - name: Cache Godot imported assets (Windows)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: parabolan-dust/.godot/imported
           key: godot-import-win-${{ env.GODOT_VERSION }}-${{ hashFiles('parabolan-dust/assets/**', 'parabolan-dust/project.godot') }}
