@@ -31,7 +31,44 @@ var _scratching_back: bool = false
 var _prev_lmb_down: bool = false
 var _prev_rmb_down: bool = false
 var _back_dirty: bool = false
+var _taken_away: bool = false ## put down by the game (tutorial intro, flat, paper boss), not by the player with ~
 var _paw_handoff_t: float = 0.0 # 1.0 = sitting on Meowbert's paw, 0.0 = normal pose
+# Hands + combat moves (tablet parry / two-handed smash). The offsets are added on top of the pose every frame.
+var _act_pos: Vector3 = Vector3.ZERO
+var _act_rot: Vector3 = Vector3.ZERO ## degrees
+var _act_tween: Tween = null
+var _hands_root: Node3D = null
+var _left_hand: Node3D = null
+var _counter_cue: Label3D = null
+var _right_hand: Node3D = null
+var _grip_t: float = 0.0 ## 0 = tablet horizontal, hands on the short edges, 1 = upright book grip
+var _right_out_t: float = 0.0 ## 1 = the right hand has let go and left the view
+# Typing: the right hand lets go of the edge, pokes the tablet with one finger and takes the
+# edge again when the typing stops.
+var _type_hand: Node3D = null
+var _type_tex_up: Texture2D = null
+var _type_tex_down: Texture2D = null
+var _type_on: bool = false
+var _type_t: float = 0.0 ## 0 = right hand on the edge, 1 = finger over the tablet
+var _type_idle: float = 0.0
+var _type_press: float = 0.0 ## seconds the finger stays down
+var _type_at: Vector2 = TYPE_HOME
+var _type_target: Vector2 = TYPE_HOME
+# AFK trick: the tablet spins on the tip of one finger.
+var _spin_hand: Node3D = null
+var _spinning: bool = false
+var _afk_t: float = 0.0
+var _spin_time: float = 0.0
+var _spin_speed: float = 0.0 ## deg/s
+var _spin_t: float = 0.0 ## 0 = normal pose, 1 = lying on the fingertip
+var _spin_angle: float = 0.0
+var _left_free_t: float = 0.0 ## 0 = left hand on the edge, 1 = at _left_free_pos
+var _left_free_pos: Vector3 = Vector3.ZERO
+var _spin_kicks: int = 0 ## pushes given so far
+var _kick_wait: float = 0.0
+var _left_tween: Tween = null
+var _spin_tween: Tween = null
+var _menu_saved_pose: Dictionary = {} ## pose to go back to when the paused-game BIOS closes
 
 const ZOOM_MIN: float = -0.24
 const ZOOM_MAX: float = 0.18
@@ -62,6 +99,7 @@ func _ready() -> void:
 	if rs and rs.has_signal("tablet_back_changed"):
 		rs.tablet_back_changed.connect(_refresh_tablet_back)
 	_refresh_tablet_back()
+	_build_hands()
 
 func _get_am() -> Node:
 	return get_node_or_null("/root/AudioManager") if is_inside_tree() else null
@@ -225,6 +263,7 @@ func _process(delta: float) -> void:
 		tablet_pivot.rotation_degrees = Vector3(lerpf(_base_rot_x, -36.0, t), base_yaw, lerpf(0.0, 4.0, t))
 		var sc := lerpf(1.0, 0.52, t)
 		tablet_pivot.scale = Vector3(sc, sc, sc)
+		_update_hands()
 		return
 	tablet_pivot.scale = Vector3.ONE
 	if p >= 0.0:
@@ -242,7 +281,516 @@ func _process(delta: float) -> void:
 		tablet_pivot.position.z = lerpf(docked_z, -0.18, s)
 		tablet_pivot.rotation_degrees.x = lerpf(_base_rot_x, -62.0, s)
 
+	# Combat move offsets (parry / smash / recoil); zero outside the enemy turn.
+	tablet_pivot.position.x = _act_pos.x
+	tablet_pivot.position.y += _act_pos.y
+	tablet_pivot.position.z += _act_pos.z
+	tablet_pivot.rotation_degrees.x += _act_rot.x
+	tablet_pivot.rotation_degrees.y += _act_rot.y
+	tablet_pivot.rotation_degrees.z = _act_rot.z
+	_tick_afk_spin(delta)
+	_tick_typing(delta)
+	_apply_spin_pose()
+	_update_hands()
+
 	_poll_back_mouse_drawing()
+
+# --- Hands ---------------------------------------------------------------------
+# First-person hands as flat pixel-art cutouts, like the enemy billboards: the photo
+# cutouts in assets/pngs/hands/ went through the same pixelate_cutout() step as the
+# enemy frames and are pixelated again on load with NEAREST (see RoomBillboard2D).
+# Grip taken from a reference photo of holding a book: each hand on a side edge,
+# thumb on the front bezel, forearm running down and out of frame.
+# They are children of the tablet pivot, so they follow every pose; the animations
+# only move _hands_root / _right_hand and the tablet offsets.
+
+const HAND_Z := 0.062 ## just in front of the screen face (0.048)
+const HAND_PIXEL_H := 160 ## runtime NEAREST re-pixelation cap (the sprites are already at enemy pixel size)
+## Sprite, quad size (world units) and the thumb tip in UV (v from the top).
+const HAND_LEFT := {
+	"path": "res://assets/pngs/hands/hand_left.png",
+	"size": Vector2(1.6479, 1.9243),
+	"thumb_uv": Vector2(0.9621, 0.0),
+}
+const HAND_RIGHT := {
+	"path": "res://assets/pngs/hands/hand_right.png",
+	"size": Vector2(2.4886, 1.5962),
+	"thumb_uv": Vector2(0.0214, 0.0),
+}
+## Right hand while typing, two frames: finger lifted / finger down. "thumb_uv" is the index fingertip.
+const HAND_TYPE := {
+	"path": "res://assets/pngs/hands/hand_type_up.png",
+	"path_down": "res://assets/pngs/hands/hand_type_down.png",
+	"size": Vector2(1.968, 1.968),
+	"thumb_uv": Vector2(0.03, 0.2),
+}
+const TYPE_Z := 0.075
+const TYPE_ROWS: Array[String] = ["1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"]
+## The keys are spread over the lower right corner of the tablet, clear of the prompt line.
+const TYPE_KEYS := Rect2(0.38, -0.29, 0.30, -0.13) ## x, y of the top left key; width, height (downwards)
+const TYPE_HOME := Vector2(0.53, -0.35)
+const TYPE_LIFT := Vector2(0.015, 0.05) ## fingertip offset between two taps
+const TYPE_PRESS_TIME := 0.08
+const TYPE_LEAVE_AFTER := 1.4 ## seconds without a key before the hand goes back
+const TYPE_IN_TIME := 0.18
+const TYPE_OUT_TIME := 0.34
+## Halfway between edge and keys the gripping hand is swapped for the typing one.
+const TYPE_SWAP_GRIP := Vector2(0.14, -0.20) ## the gripping hand moves this far off the edge...
+const TYPE_SWAP_FROM := Vector2(0.88, -0.30) ## ...and the typing finger starts from here
+
+## Raised index finger for the AFK spin; stands in the scene, not on the turning tablet.
+const HAND_SPIN := {
+	"path": "res://assets/pngs/hands/hand_spin.png",
+	"size": Vector2(1.0997, 1.91),
+	"thumb_uv": Vector2(0.178, 0.0076),
+}
+const SPIN_AFTER := 15.0 ## seconds after the idle face appears (itself 20 s without a key)
+const SPIN_POS := Vector3(0.0, 0.20, -0.35)
+const SPIN_TILT := -62.0
+## Spin-up: the left hand turns the tablet back by SPIN_WINDUP, then pushes the edge away,
+## and gives it more pushes; each one brings it to the next speed (deg/s).
+const SPIN_WINDUP := 38.0
+const SPIN_KICKS: Array[float] = [230.0, 400.0, 580.0]
+const SPIN_KICK_PAUSE := 0.80
+const SPIN_FRICTION := 0.045 ## share of the speed lost per second
+const SPIN_KEEP := 340.0 ## slower than this: one more push
+const HAND_SPIN_OUT := Vector3(0.55, -1.75, 0.0)
+## Left hand while pushing (scene space): out of view, at the near rim, at the end of the push.
+const PUSH_OUT := Vector3(-2.0, -1.3, 0.0)
+const PUSH_FROM := Vector3(-0.70, 0.05, 0.06)
+const PUSH_TO := Vector3(-0.88, 0.31, -0.32)
+
+## Thumb tip positions on the tablet (pivot-local x, y).
+## Normal hold: a hand on each short edge, tablet horizontal.
+const HAND_LEFT_IDLE := Vector2(-0.79, 0.09)
+const HAND_RIGHT_IDLE := Vector2(0.79, 0.09)
+## Two-handed book grip: the tablet stands almost upright (its +x end is the top of the
+## "book"), left hand on the long +y edge, right hand on the long -y edge.
+const HAND_LEFT_GRIP := Vector2(0.13, 0.41)
+const HAND_LEFT_CORNER := Vector2(-0.88, 0.48) ## the hands slide around the corners, not across the screen
+const HAND_RIGHT_CORNER := Vector2(0.88, -0.48)
+const HAND_RIGHT_GRIP := Vector2(0.13, -0.31)
+const HAND_GRIP_ROT := -90.0 ## hands relative to the tablet in the book grip
+const HAND_GRIP_SCALE := 1.25
+## Tablet roll in the book grip: long side 35 deg off vertical, as in the reference photo.
+const GRIP_ROLL := 55.0
+const GRIP_POS := Vector3(0.0, 0.30, -0.45) ## tablet offset in the two-handed stance
+const HAND_RIGHT_OUT := Vector2(1.7, -0.9) ## leaving along the forearm
+
+func _build_hands() -> void:
+	if tablet_pivot == null or _hands_root != null:
+		return
+	_hands_root = Node3D.new()
+	_hands_root.name = "Hands"
+	tablet_pivot.add_child(_hands_root)
+	_left_hand = _make_hand(HAND_LEFT)
+	_left_hand.name = "LeftHand"
+	_hands_root.add_child(_left_hand)
+	_right_hand = _make_hand(HAND_RIGHT)
+	_right_hand.name = "RightHand"
+	_hands_root.add_child(_right_hand)
+	_type_hand = _make_hand(HAND_TYPE)
+	_type_hand.name = "TypeHand"
+	_hands_root.add_child(_type_hand)
+	_type_tex_up = _load_hand_tex(String(HAND_TYPE["path"]), HAND_PIXEL_H)
+	_type_tex_down = _load_hand_tex(String(HAND_TYPE["path_down"]), HAND_PIXEL_H)
+	_spin_hand = _make_hand(HAND_SPIN)
+	_spin_hand.name = "SpinHand"
+	add_child(_spin_hand)
+	_update_hands()
+
+## Same loading path as RoomBillboard2D._load_pixelated_tex: imported texture if there is
+## one, raw PNG otherwise (fresh clone without an editor import), NEAREST down to pixel_h.
+func _load_hand_tex(res_path: String, pixel_h: int) -> Texture2D:
+	var img: Image = null
+	if ResourceLoader.exists(res_path):
+		var t := load(res_path) as Texture2D
+		if t != null:
+			img = t.get_image()
+	if img == null:
+		var abs_p := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_p):
+			img = Image.load_from_file(abs_p)
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if pixel_h > 0 and img.get_height() > pixel_h:
+		var aspect := float(img.get_width()) / maxf(float(img.get_height()), 1.0)
+		var low := img.duplicate() as Image
+		low.resize(maxi(8, int(round(float(pixel_h) * aspect))), pixel_h, Image.INTERPOLATE_NEAREST)
+		img = low
+	return ImageTexture.create_from_image(img)
+
+func _make_hand(spec: Dictionary) -> Node3D:
+	var hand := Node3D.new()
+	var tex := _load_hand_tex(String(spec["path"]), HAND_PIXEL_H)
+	if tex == null:
+		push_warning("Tablet3D: hand sprite missing: %s" % spec["path"])
+		return hand
+	var size: Vector2 = spec["size"]
+	var uv: Vector2 = spec["thumb_uv"]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.45
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var quad := QuadMesh.new()
+	quad.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# the hand node's origin is the thumb tip, so it can be placed and turned around it
+	mi.position = Vector3((0.5 - uv.x) * size.x, (uv.y - 0.5) * size.y, 0.0)
+	hand.add_child(mi)
+	return hand
+
+func _update_hands() -> void:
+	if _hands_root == null:
+		return
+	# hidden while the cat holds the tablet and in the full-face (startup/loading) pose
+	_hands_root.visible = _paw_handoff_t <= 0.01 and _pose_t < 0.5
+	# flipping spins the tablet 180 deg; the hands stay where they are, on the side facing us
+	_hands_root.rotation_degrees.y = 180.0 if _is_flipped else 0.0
+	if _left_hand != null:
+		var g := clampf(_grip_t, 0.0, 1.0)
+		_place_hand(_left_hand, HAND_LEFT_IDLE.bezier_interpolate(HAND_LEFT_CORNER, HAND_LEFT_CORNER, HAND_LEFT_GRIP, g), HAND_GRIP_ROT * g, lerpf(1.0, HAND_GRIP_SCALE, g))
+		if _spin_t > 0.001:
+			_place_left_hand_in_scene()
+	if _right_hand != null:
+		var gr := clampf(_grip_t, 0.0, 1.0)
+		# there is only one right hand: on the edge, typing or under the spinning tablet
+		_right_hand.visible = _type_t < 0.5 and _right_out_t < 0.99
+		var at := HAND_RIGHT_IDLE.bezier_interpolate(HAND_RIGHT_CORNER, HAND_RIGHT_CORNER, HAND_RIGHT_GRIP, gr)
+		at += TYPE_SWAP_GRIP * smoothstep(0.0, 0.5, _type_t) + HAND_RIGHT_OUT * _right_out_t
+		_place_hand(_right_hand, at, HAND_GRIP_ROT * gr, lerpf(1.0, HAND_GRIP_SCALE, gr))
+	if _type_hand != null:
+		_type_hand.visible = _type_t >= 0.5 and _right_out_t <= 0.01
+		var down := _type_press > 0.0 and _type_t > 0.85
+		_place_hand(_type_hand, TYPE_SWAP_FROM.lerp(_type_at + (Vector2.ZERO if down else TYPE_LIFT), smoothstep(0.5, 1.0, _type_t)), 0.0, 1.0)
+		_type_hand.position.z = TYPE_Z
+		if _type_hand.get_child_count() > 0:
+			var mi := _type_hand.get_child(0) as MeshInstance3D
+			(mi.material_override as StandardMaterial3D).albedo_texture = _type_tex_down if down else _type_tex_up
+	if _spin_hand != null:
+		_spin_hand.visible = _spin_t > 0.01 and _hands_root.visible
+		_spin_hand.position = SPIN_POS + Vector3(0.0, _spin_bob() - 0.03, 0.0) + HAND_SPIN_OUT * (1.0 - _spin_t)
+
+## While the tablet lies on the finger the left hand can't be glued to it: it faces the camera
+## like the other hands and either holds the edge or follows its own path (_left_free_pos).
+func _place_left_hand_in_scene() -> void:
+	var edge := tablet_pivot.transform * Vector3(HAND_LEFT_IDLE.x, HAND_LEFT_IDLE.y, HAND_Z)
+	var rot := tablet_pivot.basis.get_rotation_quaternion().slerp(Quaternion.IDENTITY, clampf(_spin_t * 1.5, 0.0, 1.0))
+	_left_hand.transform = tablet_pivot.transform.affine_inverse() * Transform3D(Basis(rot), edge.lerp(_left_free_pos, _left_free_t))
+
+func _place_hand(hand: Node3D, at: Vector2, rot_deg: float, sc: float) -> void:
+	hand.position = Vector3(at.x, at.y, HAND_Z)
+	hand.rotation_degrees = Vector3(0.0, 0.0, rot_deg)
+	hand.scale = Vector3(sc, sc, 1.0)
+
+# --- Typing --------------------------------------------------------------------
+
+## A key went into the terminal: the finger taps the matching spot.
+func _on_typed_key(k: InputEventKey) -> void:
+	var at := _type_key_pos(k)
+	if at == Vector2.INF:
+		return
+	_type_on = true
+	_type_idle = 0.0
+	_type_target = at
+	_type_press = TYPE_PRESS_TIME
+	if _type_t <= 0.5:
+		_type_at = at # just letting go of the edge: go straight to the first key
+
+## Spot of a key on the tablet, laid out like a real keyboard whatever the language is.
+## Vector2.INF for keys that don't type anything.
+func _type_key_pos(k: InputEventKey) -> Vector2:
+	if k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
+		return Vector2.INF
+	var code := k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
+	var uv := Vector2(0.5, 0.5)
+	match code:
+		KEY_SPACE:
+			uv = Vector2(0.45, 1.1)
+		KEY_ENTER, KEY_KP_ENTER:
+			uv = Vector2(1.1, 0.65)
+		KEY_BACKSPACE, KEY_DELETE:
+			uv = Vector2(1.1, 0.0)
+		KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN:
+			uv = Vector2(1.1, 1.1)
+		_:
+			if k.unicode < 32:
+				return Vector2.INF
+			var ch := String.chr(code).to_lower() if code >= 32 and code < 127 else ""
+			for row in range(TYPE_ROWS.size()):
+				var col := TYPE_ROWS[row].find(ch) if not ch.is_empty() else -1
+				if col >= 0:
+					uv = Vector2((float(col) + float(row) * 0.4) / 12.0, float(row) / 3.0)
+					break
+	return TYPE_KEYS.position + TYPE_KEYS.size * uv
+
+func _tick_typing(delta: float) -> void:
+	if _type_on:
+		_type_idle += delta
+		if _type_idle >= TYPE_LEAVE_AFTER or _is_flipped or absf(_pose_t) > 0.5:
+			_type_on = false
+	_type_t = move_toward(_type_t, 1.0 if _type_on else 0.0, delta / (TYPE_IN_TIME if _type_on else TYPE_OUT_TIME))
+	_type_at = _type_at.lerp(_type_target, 1.0 - exp(-32.0 * delta))
+	if _type_t > 0.85: # the tap waits until the hand has arrived
+		_type_press = maxf(0.0, _type_press - delta)
+
+# --- AFK: spinning the tablet on one finger ------------------------------------
+
+func _can_spin() -> bool:
+	if _is_flipped or absf(_pose_t) > 0.01 or _paw_handoff_t > 0.01 or not _is_tablet_shown() or _is_bsod_active():
+		return false
+	var term := _get_terminal_ui()
+	return term != null and term.has_method("is_afk") and bool(term.is_afk())
+
+func _tick_afk_spin(delta: float) -> void:
+	if not _can_spin():
+		_afk_t = 0.0
+		if _spinning:
+			stop_spin()
+		return
+	_afk_t += delta
+	if not _spinning:
+		if _afk_t >= SPIN_AFTER:
+			_start_spin()
+		return
+	_spin_time += delta
+	if _spin_kicks == 0:
+		return # still being picked up and wound back, see _start_spin()
+	_spin_speed *= exp(-SPIN_FRICTION * delta)
+	_spin_angle = wrapf(_spin_angle - _spin_speed * delta, -180.0, 180.0)
+	_kick_wait -= delta
+	if _kick_wait <= 0.0 and (_spin_kicks < SPIN_KICKS.size() or _spin_speed < SPIN_KEEP):
+		_push_tablet(false)
+
+func _restart_spin_tween() -> Tween:
+	if _spin_tween != null and _spin_tween.is_valid():
+		_spin_tween.kill()
+	_spin_tween = create_tween().set_parallel(true)
+	return _spin_tween
+
+## The right hand lets go and comes back under the tablet as one raised finger, the left hand
+## turns the tablet back a little and pushes it off.
+func _start_spin() -> void:
+	_spinning = true
+	_spin_time = 0.0
+	_spin_speed = 0.0
+	_spin_kicks = 0
+	_left_free_t = 0.0
+	var tw := _restart_spin_tween()
+	tw.tween_property(self, "_right_out_t", 1.0, 0.30).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "_spin_t", 1.0, 0.65).set_delay(0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_spin_angle", SPIN_WINDUP, 0.38).set_delay(0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.chain().tween_callback(_push_tablet.bind(true))
+
+## One push of the left hand. from_edge = it is holding the edge already (the first push),
+## otherwise it reaches in from outside.
+func _push_tablet(from_edge: bool) -> void:
+	_spin_kicks += 1
+	_kick_wait = SPIN_KICK_PAUSE
+	var speed := SPIN_KICKS[mini(_spin_kicks, SPIN_KICKS.size()) - 1]
+	if _left_tween != null and _left_tween.is_valid():
+		_left_tween.kill()
+	_left_tween = create_tween()
+	_left_free_pos = PUSH_FROM if from_edge else PUSH_OUT
+	_left_free_t = 1.0
+	if not from_edge:
+		_left_tween.tween_property(self, "_left_free_pos", PUSH_FROM, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_left_tween.tween_callback(func() -> void:
+		_spin_speed = speed
+		var am := _get_am()
+		if am != null and am.has_method("play_sfx") and _spin_kicks <= SPIN_KICKS.size():
+			am.play_sfx("parry_whiff", 0.10)
+	)
+	_left_tween.tween_property(self, "_left_free_pos", PUSH_TO, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_left_tween.tween_property(self, "_left_free_pos", PUSH_OUT, 0.36).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+
+## The player is back: finish the turn the short way and take the edges again.
+func stop_spin() -> void:
+	_spinning = false
+	_afk_t = 0.0
+	_spin_speed = 0.0
+	if _left_tween != null and _left_tween.is_valid():
+		_left_tween.kill()
+	var tw := _restart_spin_tween()
+	tw.tween_property(self, "_spin_angle", 0.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_left_free_t", 0.0, 0.20).set_delay(0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_right_out_t", 0.0, 0.22).set_delay(0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_spin_t", 0.0, 0.32).set_delay(0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _spin_bob() -> float:
+	return sin(_spin_time * 2.3) * 0.02 * _spin_t
+
+func _apply_spin_pose() -> void:
+	if _spin_t == 0.0 and _spin_angle == 0.0:
+		return
+	var s := _spin_t
+	tablet_pivot.position = tablet_pivot.position.lerp(SPIN_POS + Vector3(0.0, _spin_bob(), 0.0), s)
+	# the wobble of a plate that is never perfectly balanced; the slower it turns, the worse
+	var wobble := lerpf(6.0, 2.0, clampf(_spin_speed / SPIN_KICKS[-1], 0.0, 1.0)) if _spin_kicks > 0 else 0.0
+	tablet_pivot.rotation_degrees.x = lerpf(tablet_pivot.rotation_degrees.x, SPIN_TILT + sin(_spin_time * 3.1) * wobble, s)
+	tablet_pivot.rotation_degrees.y = lerpf(tablet_pivot.rotation_degrees.y, sin(_spin_time * 2.6 + 1.0) * wobble, s)
+	# z is applied first (YXZ order), so the tablet turns around its own face
+	tablet_pivot.rotation_degrees.z += _spin_angle
+
+# --- Combat moves (driven by TerminalUI during the enemy turn) ------------------
+
+## True when the tablet is up and in hand, so it can block a strike.
+func can_parry() -> bool:
+	return not is_stowed() and _is_tablet_shown() and _paw_handoff_t <= 0.01 and _pose_t < 0.5
+
+## Enemy turn starts: turn the screen side back to the player.
+func enter_combat_stance() -> void:
+	_type_on = false
+	if _is_flipped:
+		_is_flipped = false
+		_scratching_back = false
+		_refresh_tablet_back()
+
+func _restart_act_tween() -> Tween:
+	if _act_tween != null and _act_tween.is_valid():
+		_act_tween.kill()
+	_act_tween = create_tween().set_parallel(true)
+	return _act_tween
+
+func reset_combat_pose() -> void:
+	if _act_tween != null and _act_tween.is_valid():
+		_act_tween.kill()
+	_act_tween = null
+	_act_pos = Vector3.ZERO
+	_act_rot = Vector3.ZERO
+	_grip_t = 0.0
+	_show_counter_cue(false)
+
+## BIOS over the paused game: hold the tablet docked, screen side up, whatever it was doing
+## (stowed, flipped, mid-parry). The tree is paused, so the running tweens wait and go on
+## from the restored values after end_menu_pose().
+const MENU_POSE := {
+	"_pose_t": 0.0, "_is_flipped": false, "_paw_handoff_t": 0.0,
+	"_act_pos": Vector3.ZERO, "_act_rot": Vector3.ZERO, "_grip_t": 0.0,
+	"_type_t": 0.0, "_spin_t": 0.0, "_spin_angle": 0.0, "_right_out_t": 0.0, "_left_free_t": 0.0,
+}
+
+func begin_menu_pose() -> void:
+	if not _menu_saved_pose.is_empty():
+		return
+	for key: String in MENU_POSE:
+		_menu_saved_pose[key] = get(key)
+		set(key, MENU_POSE[key])
+	_menu_saved_pose["cue"] = _counter_cue != null and _counter_cue.visible
+	_show_counter_cue(false)
+	_process(0.0)
+
+func end_menu_pose() -> void:
+	if _menu_saved_pose.is_empty():
+		return
+	for key: String in MENU_POSE:
+		set(key, _menu_saved_pose[key])
+	_show_counter_cue(bool(_menu_saved_pose["cue"]))
+	_menu_saved_pose.clear()
+	_process(0.0)
+
+## F pressed in time: both hands grab the tablet like a book and throw it up as a shield.
+## hold = this was the last attack and all were parried: the stance is held with the "F!"
+## prompt until play_counter_swing() or play_parry_release(). Otherwise the tablet goes
+## straight back down, ready for the next enemy.
+func play_parry_block(hold: bool = true) -> void:
+	_show_counter_cue(hold)
+	_type_on = false
+	_type_t = 0.0 # a finger still on the way back from the keys: the hand is needed now
+	var tw := _restart_act_tween()
+	# 1) snap into the two-handed grip and punch it toward the strike
+	tw.tween_property(self, "_grip_t", 1.0, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_pos", Vector3(0.0, 0.34, -0.75), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(-12.0, 0.0, GRIP_ROLL + 5.0), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# 2) the blow knocks it back into the hero's hands
+	tw.chain().tween_property(self, "_act_pos", Vector3(0.04, 0.26, -0.25), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(13.0, 0.0, GRIP_ROLL - 7.0), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if not hold:
+		tw.chain()
+		_tween_to_normal_hold(tw, 0.28)
+		return
+	# 3) steady: both hands keep it up while the counter prompt is on
+	tw.chain().tween_property(self, "_act_pos", GRIP_POS, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(4.0, 0.0, GRIP_ROLL), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## Parried, but no counter: lower the tablet back into the normal hold.
+func play_parry_release() -> void:
+	_show_counter_cue(false)
+	_tween_to_normal_hold(_restart_act_tween(), 0.36)
+
+func _tween_to_normal_hold(tw: Tween, sec: float) -> void:
+	tw.tween_property(self, "_act_pos", Vector3.ZERO, sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, "_act_rot", Vector3.ZERO, sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, "_grip_t", 0.0, sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+## "F!" in front of the raised tablet: it covers the enemy, so a cue in the room would be hidden.
+func _show_counter_cue(on: bool) -> void:
+	if not on:
+		if _counter_cue != null:
+			_counter_cue.visible = false
+		return
+	if _counter_cue == null:
+		_counter_cue = Label3D.new()
+		_counter_cue.name = "CounterCue"
+		_counter_cue.text = "F!"
+		_counter_cue.modulate = Color(0.35, 1.0, 1.0)
+		_counter_cue.outline_modulate = Color(0.05, 0.02, 0.02, 1.0)
+		_counter_cue.font_size = 72
+		_counter_cue.outline_size = 16
+		_counter_cue.pixel_size = 0.0042
+		_counter_cue.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_counter_cue.no_depth_test = true
+		_counter_cue.render_priority = 10
+		_counter_cue.position = Vector3(0.05, 0.02, -0.30)
+		add_child(_counter_cue)
+	_counter_cue.visible = true
+
+## F pressed too early: a nervous twitch, no block.
+func play_parry_whiff() -> void:
+	var tw := _restart_act_tween()
+	tw.tween_property(self, "_act_pos", Vector3(0.0, 0.12, 0.06), 0.07)
+	tw.tween_property(self, "_act_rot", Vector3(5.0, 0.0, 0.0), 0.07)
+	tw.chain().tween_property(self, "_act_pos", Vector3.ZERO, 0.28).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(self, "_act_rot", Vector3.ZERO, 0.28).set_trans(Tween.TRANS_SINE)
+
+## The enemy strike landed: the tablet is knocked down and shakes.
+func play_hit_recoil() -> void:
+	var side := -1.0 if randf() < 0.5 else 1.0
+	var tw := _restart_act_tween()
+	tw.tween_property(self, "_act_pos", Vector3(0.04 * side, -0.12, 0.10), 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(8.0, 0.0, 7.0 * side), 0.05)
+	tw.chain().tween_property(self, "_act_pos", Vector3.ZERO, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3.ZERO, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+## Counter: straight from the two-handed parry stance, wind up and smash it forward.
+## hit_t = seconds until the tablet connects, total_t = whole move.
+## sweep = several enemies: the smash goes from side to side through all of them.
+func play_counter_swing(hit_t: float, total_t: float, sweep: bool = false) -> void:
+	var side := 0.42 if sweep else 0.0
+	_show_counter_cue(false)
+	var windup := hit_t * 0.72
+	var slam := maxf(hit_t - windup, 0.04)
+	var back := maxf(total_t - hit_t - (0.10 if sweep else 0.06), 0.1)
+	var tw := _restart_act_tween()
+	# 1) wind-up: lift it and tip the top back toward the hero (finishes the grab if F came very fast)
+	tw.tween_property(self, "_grip_t", 1.0, 0.08)
+	tw.tween_property(self, "_act_pos", Vector3(0.06 + side, 0.58, -0.12), windup).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(34.0, 0.0, GRIP_ROLL - 6.0), windup).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# 2) slam forward into the enemy, still upright
+	tw.chain().tween_property(self, "_act_pos", Vector3(0.0, 0.22, -1.15), slam).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "_act_rot", Vector3(-30.0, 0.0, GRIP_ROLL + 6.0), slam).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	# 3) impact hold, then back to the normal hold
+	tw.chain().tween_property(self, "_act_pos", Vector3(-side, 0.20, -1.05), 0.10 if sweep else 0.06)
+	tw.chain()
+	_tween_to_normal_hold(tw, back)
 
 func _poll_back_mouse_drawing() -> void:
 	if not _is_flipped or is_stowed() or _is_startup_active() or not _is_tablet_shown():
@@ -277,6 +825,8 @@ func _poll_back_mouse_drawing() -> void:
 	_prev_rmb_down = rmb
 
 func _tween_pose(target_t: float, duration: float, trans: Tween.TransitionType, ease_t: Tween.EaseType, on_done: Callable = Callable()) -> void:
+	if target_t > -0.5:
+		_taken_away = false
 	if _pose_tween and _pose_tween.is_valid():
 		_pose_tween.kill()
 	if duration <= 0.001 or not is_inside_tree():
@@ -305,8 +855,12 @@ func play_lower_from_fullscreen(duration: float = 1.45) -> void:
 	_pose_t = 1.0
 	_tween_pose(0.0, maxf(duration, 0.35), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
 
-func put_down_tablet(duration: float = 0.32, on_done: Callable = Callable()) -> void:
+## by_player = false: the game takes the tablet away, and ~ can't bring it back until the game
+## does it with pick_up_tablet() / play_bring_back() / play_receive_from_paw().
+func put_down_tablet(duration: float = 0.32, on_done: Callable = Callable(), by_player: bool = false) -> void:
 	_is_flipped = false
+	if not by_player:
+		_taken_away = true
 	_tween_pose(-1.0, maxf(duration, 0.05), Tween.TRANS_CUBIC, Tween.EASE_IN_OUT, on_done)
 	var am := _get_am()
 	if am and am.has_method("play_sfx"):
@@ -328,6 +882,7 @@ func play_receive_from_paw(duration: float = 1.15) -> void:
 	if _pose_tween and _pose_tween.is_valid():
 		_pose_tween.kill()
 	_is_flipped = false
+	_taken_away = false
 	_pose_t = 0.0
 	_paw_handoff_t = 1.0
 	if not is_inside_tree():
@@ -400,16 +955,30 @@ func handle_root_mouse_event(event: InputEventMouse) -> bool:
 	terminal_viewport.push_input(ev_copy)
 	return terminal_viewport.is_input_handled()
 
+func _is_enemy_phase_active() -> bool:
+	var term := _get_terminal_ui()
+	return term != null and term.has_method("is_enemy_phase_active") and bool(term.is_enemy_phase_active())
+
 func _input(event: InputEvent) -> void:
+	# Enemy turn: every key goes straight to the terminal (F = parry / counter);
+	# no flipping, stowing or carving on the back while an attack is coming.
+	if event is InputEventKey and _is_enemy_phase_active():
+		if terminal_viewport != null:
+			terminal_viewport.push_input(event)
+			if terminal_viewport.is_input_handled():
+				get_viewport().set_input_as_handled()
+		return
 	var in_startup := _is_startup_active() or _is_death_active()
 	if event is InputEventKey:
 		var k_tilde := event as InputEventKey
 		if not in_startup and k_tilde.pressed and not k_tilde.echo and (k_tilde.keycode == KEY_QUOTELEFT or k_tilde.physical_keycode == KEY_QUOTELEFT):
 			if _is_tablet_shown():
-				if is_stowed():
+				if _taken_away or _paw_handoff_t > 0.01:
+					pass # not in the player's hands right now
+				elif is_stowed():
 					pick_up_tablet(0.28)
 				else:
-					put_down_tablet(0.28)
+					put_down_tablet(0.28, Callable(), true)
 				get_viewport().set_input_as_handled()
 				return
 		if (is_stowed() or _is_startup_active()) and k_tilde.pressed and not k_tilde.echo and not k_tilde.ctrl_pressed and not k_tilde.alt_pressed and (k_tilde.keycode == KEY_M or k_tilde.physical_keycode == KEY_M):
@@ -502,9 +1071,13 @@ func _input(event: InputEvent) -> void:
 				return
 	if not _is_flipped and terminal_viewport:
 		if event is InputEventKey:
+			var term := _get_terminal_ui()
+			var was_afk := term != null and term.has_method("is_afk") and bool(term.is_afk()) # that key only wakes the screen
 			terminal_viewport.push_input(event)
 			if terminal_viewport.is_input_handled():
 				get_viewport().set_input_as_handled()
+				if event.is_pressed() and not in_startup and not was_afk and not _is_enemy_phase_active():
+					_on_typed_key(event as InputEventKey)
 		elif event is InputEventMouseButton or event is InputEventMouseMotion:
 			var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, Vector2(-1.0, -1.0))
 			if hit_vp.x >= 0.0:

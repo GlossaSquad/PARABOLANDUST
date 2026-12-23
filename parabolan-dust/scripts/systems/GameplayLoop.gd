@@ -8,6 +8,7 @@ const RoomData = preload("res://scripts/data/RoomData.gd")
 const EnemyData = preload("res://scripts/data/EnemyData.gd")
 const ItemData = preload("res://scripts/data/ItemData.gd")
 const DoorMinigame = preload("res://scripts/systems/DoorMinigame.gd")
+const ParryTiming = preload("res://scripts/systems/ParryTiming.gd")
 
 static func _get_game_db(run_state: Node) -> Node:
 	if run_state != null and run_state.get_tree() != null:
@@ -444,7 +445,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 				var pry_blk := 10 if run_state.inventory_codes.has("prymod") else 6
 				run_state.player_block += pry_blk
 				run_state.player_parry_active = true
-				lines.append("[color=aqua]Parry stance (+%d block, counters attacker).[/color]" % pry_blk)
+				lines.append("[color=aqua]Parry stance (+%d block, wider F-parry window this turn).[/color]" % pry_blk)
 			"hex":
 				apply_hex = true
 				lines.append("[color=#ff66cc]Hex applied (3-turn glitch DoT).[/color]")
@@ -498,7 +499,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 						"mirror":
 							run_state.player_block += 12
 							run_state.player_parry_active = true
-							lines.append("[color=#ff66cc]Mirror! +12 block & counter stance.[/color]")
+							lines.append("[color=#ff66cc]Mirror! +12 block & wider F-parry window.[/color]")
 						"vortex":
 							aoe_dmg += maxi(4, int(round(float(run_state.base_atk) * 0.9)))
 							lines.append("[color=#ff66cc]Vortex! 0.9x AoE DMG.[/color]")
@@ -553,7 +554,7 @@ static func _execute_combat_action(run_state: Node, room: RoomData, segs: Array)
 						"ward":
 							run_state.player_block += 14
 							run_state.player_parry_active = true
-							lines.append("[color=#ff66cc]Ward! +14 block & counter stance.[/color]")
+							lines.append("[color=#ff66cc]Ward! +14 block & wider F-parry window.[/color]")
 						"leech":
 							total_dmg += maxi(4, int(round(float(run_state.base_atk) * 0.9)))
 							run_state.hp = mini(run_state.max_hp, run_state.hp + 8)
@@ -793,68 +794,96 @@ static func apply_bomb_in_combat(run_state: Node, target_token: String = "") -> 
 		_on_enemy_defeated(run_state, room, e, lines)
 	return {"lines": lines, "dmg_dealt": dealt}
 
+## Resolves the whole enemy turn at once: every attack lands as a normal hit.
+## The terminal plays the same three phases one attack at a time instead
+## (begin_enemy_turn -> resolve_enemy_attack per attacker -> finish_enemy_turn)
+## so the player can parry each strike with the tablet.
 static func end_turn(run_state: Node) -> Array[String]:
 	var lines: Array[String] = []
+	var phase := begin_enemy_turn(run_state)
+	for l in phase["lines"]:
+		lines.append(str(l))
+	for idx in phase["attackers"]:
+		for l in resolve_enemy_attack(run_state, int(idx), ParryTiming.OUTCOME_HIT)["lines"]:
+			lines.append(str(l))
+	for l in finish_enemy_turn(run_state, phase):
+		lines.append(l)
+	return lines
+
+static func _is_fight_room(room: RoomData) -> bool:
+	return room != null and (room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS)
+
+## Enemy turn, phase 1: hex ticks and stuns.
+## Returns {"mode": "idle"|"noncombat"|"combat", "lines": [...], "attackers": [enemy index...],
+## "wide_parry": bool}. Index -1 means the legacy single enemy (no combat_enemies list).
+static func begin_enemy_turn(run_state: Node) -> Dictionary:
+	var lines: Array[String] = []
+	var attackers: Array[int] = []
+	var res := {"mode": "combat", "lines": lines, "attackers": attackers, "wide_parry": bool(run_state.player_parry_active)}
 	var room: RoomData = run_state.get_current_room()
 	if room == null or room.completed:
-		for n in run_state.begin_player_turn():
-			lines.append(n)
-		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
-		return lines
+		res["mode"] = "idle"
+		return res
+	if not _is_fight_room(room):
+		res["mode"] = "noncombat"
+		return res
+	var db := _get_game_db(run_state)
+	var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
+	if not run_state.combat_enemies.is_empty():
+		var hex_dmg := 7 if run_state.inventory_codes.has("hexmod") else 5
+		for idx in range(run_state.combat_enemies.size()):
+			var ce: Dictionary = run_state.combat_enemies[idx]
+			if int(ce.get("hp", 0)) <= 0:
+				continue
+			if int(ce.get("hex_turns", 0)) > 0:
+				ce["hex_turns"] = int(ce["hex_turns"]) - 1
+				ce["hp"] = maxi(0, int(ce["hp"]) - hex_dmg)
+				lines.append("[color=#ff66cc]Hex dealt %d DMG to %d) %s (%d HP).[/color]" % [hex_dmg, idx + 1, str(ce.get("name", "")), int(ce["hp"])])
+				if int(ce["hp"]) <= 0:
+					lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
+					continue
+			if int(ce.get("stun_immune_turns", 0)) > 0:
+				ce["stun_immune_turns"] = int(ce["stun_immune_turns"]) - 1
+			if int(ce.get("stun_turns", 0)) > 0:
+				ce["stun_turns"] = int(ce["stun_turns"]) - 1
+				lines.append("[color=yellow]%d) %s is stunned and skips attack![/color]" % [idx + 1, str(ce.get("name", ""))])
+				continue
+			attackers.append(idx)
+	elif e != null and run_state.enemy_hp > 0:
+		attackers.append(-1)
+	return res
 
-	if room.room_type == RoomData.RoomType.ACTION_FIGHT or room.room_type == RoomData.RoomType.BOSS or room.room_type == RoomData.RoomType.FINAL_BOSS:
-		var db := _get_game_db(run_state)
-		var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
-		if not run_state.combat_enemies.is_empty():
-			var hex_dmg := 7 if run_state.inventory_codes.has("hexmod") else 5
-			for idx in range(run_state.combat_enemies.size()):
-				var ce: Dictionary = run_state.combat_enemies[idx]
-				if int(ce.get("hp", 0)) <= 0:
-					continue
-				if int(ce.get("hex_turns", 0)) > 0:
-					ce["hex_turns"] = int(ce["hex_turns"]) - 1
-					ce["hp"] = maxi(0, int(ce["hp"]) - hex_dmg)
-					lines.append("[color=#ff66cc]Hex dealt %d DMG to %d) %s (%d HP).[/color]" % [hex_dmg, idx + 1, str(ce.get("name", "")), int(ce["hp"])])
-					if int(ce["hp"]) <= 0:
-						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
-						continue
-				if int(ce.get("stun_immune_turns", 0)) > 0:
-					ce["stun_immune_turns"] = int(ce["stun_immune_turns"]) - 1
-				if int(ce.get("stun_turns", 0)) > 0:
-					ce["stun_turns"] = int(ce["stun_turns"]) - 1
-					lines.append("[color=yellow]%d) %s is stunned and skips attack![/color]" % [idx + 1, str(ce.get("name", ""))])
-					continue
-				var incoming: int = int(ce.get("atk", 5))
-				if run_state.has_passive_tag("flat_dr_2"):
-					incoming = maxi(0, incoming - 2)
-				if run_state.shield_active:
-					incoming = int(floor(float(incoming) * 0.4))
-					run_state.shield_active = false
-				var blocked := mini(incoming, run_state.player_block)
-				run_state.player_block = maxi(0, run_state.player_block - blocked)
-				var taken := incoming - blocked
-				run_state.hp = maxi(0, run_state.hp - taken)
-				lines.append("[color=red]%d) %s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [idx + 1, str(ce.get("name", "")), taken, blocked, run_state.hp, run_state.max_hp])
-				if run_state.player_parry_active:
-					run_state.player_parry_active = false
-					var parry_dmg: int = run_state.base_atk
-					var was_alive_p := int(ce.get("hp", 0)) > 0
-					ce["hp"] = maxi(0, int(ce["hp"]) - parry_dmg)
-					lines.append("[color=aqua]Parry countered %d) %s for %d DMG![/color]" % [idx + 1, str(ce.get("name", "")), parry_dmg])
-					if was_alive_p and int(ce["hp"]) <= 0:
-						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
-				if run_state.has_passive_tag("reflect_5") and taken > 0:
-					var was_alive_r := int(ce.get("hp", 0)) > 0
-					ce["hp"] = maxi(0, int(ce["hp"]) - 5)
-					lines.append("[color=orange]Rust Thorns reflected 5 DMG (%d HP).[/color]" % int(ce["hp"]))
-					if was_alive_r and int(ce["hp"]) <= 0:
-						lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
-			run_state.player_parry_active = false
-			run_state.sync_legacy_enemy_fields()
-			if run_state.enemy_hp <= 0 and e != null:
-				_on_enemy_defeated(run_state, room, e, lines)
-		elif e != null and run_state.enemy_hp > 0:
-			var incoming: int = run_state.get_effective_enemy_atk(e)
+## Enemy id of attacker `idx` (see begin_enemy_turn), for animation and timing.
+static func attacker_enemy_id(run_state: Node, idx: int) -> String:
+	if idx >= 0 and idx < run_state.combat_enemies.size():
+		return str(run_state.combat_enemies[idx].get("id", ""))
+	var room: RoomData = run_state.get_current_room()
+	return room.enemy_id if room != null else ""
+
+## Enemy turn, phase 2: one attack. outcome is ParryTiming.OUTCOME_HIT (normal damage) or
+## OUTCOME_PARRY (deflected by the tablet, 0 DMG). Returns {"lines", "taken", "killed"}.
+static func resolve_enemy_attack(run_state: Node, idx: int, outcome: String) -> Dictionary:
+	var lines: Array[String] = []
+	var res := {"lines": lines, "taken": 0, "killed": false}
+	var room: RoomData = run_state.get_current_room()
+	if room == null:
+		return res
+	var db := _get_game_db(run_state)
+	var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
+	var parried := (outcome == ParryTiming.OUTCOME_PARRY)
+
+	if idx >= 0:
+		if idx >= run_state.combat_enemies.size():
+			return res
+		var ce: Dictionary = run_state.combat_enemies[idx]
+		if int(ce.get("hp", 0)) <= 0:
+			return res
+		var ce_name := str(ce.get("name", ""))
+		if parried:
+			run_state.parry_char_debt += ParryTiming.PARRY_CHAR_COST
+			lines.append("[color=aqua]PARRY! %d) %s's attack bounces off your tablet (0 DMG).[/color]" % [idx + 1, ce_name])
+		else:
+			var incoming: int = int(ce.get("atk", 5))
 			if run_state.has_passive_tag("flat_dr_2"):
 				incoming = maxi(0, incoming - 2)
 			if run_state.shield_active:
@@ -864,23 +893,110 @@ static func end_turn(run_state: Node) -> Array[String]:
 			run_state.player_block = maxi(0, run_state.player_block - blocked)
 			var taken := incoming - blocked
 			run_state.hp = maxi(0, run_state.hp - taken)
-			lines.append("[color=red]%s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [e.display_name_key, taken, blocked, run_state.hp, run_state.max_hp])
+			res["taken"] = taken
+			lines.append("[color=red]%d) %s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [idx + 1, ce_name, taken, blocked, run_state.hp, run_state.max_hp])
+			if run_state.has_passive_tag("reflect_5") and taken > 0:
+				var was_alive_r := int(ce.get("hp", 0)) > 0
+				ce["hp"] = maxi(0, int(ce["hp"]) - 5)
+				lines.append("[color=orange]Rust Thorns reflected 5 DMG (%d HP).[/color]" % int(ce["hp"]))
+				if was_alive_r and int(ce["hp"]) <= 0:
+					res["killed"] = true
+					lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), ce_name])
+		run_state.sync_legacy_enemy_fields()
+		return res
 
-		if e != null and run_state.enemy_hp > 0:
-			if _any_alive_with_rule(run_state, db, e, "buffer_shrink"):
-				run_state.char_limit_override = 18
-				lines.append("[color=yellow]Syntax Leech shrank char limit to 18! (def to clear)[/color]")
-			if e.tactical_rule_id == "forbidden_key":
-				run_state.roll_boss_twist(e)
-				lines.append("[color=yellow]Null Auditor banned char: '%s'[/color]" % run_state.boss_banned_char)
+	# Legacy single enemy (no combat_enemies list)
+	if e == null or run_state.enemy_hp <= 0:
+		return res
+	if parried:
+		run_state.parry_char_debt += ParryTiming.PARRY_CHAR_COST
+		lines.append("[color=aqua]PARRY! %s's attack bounces off your tablet (0 DMG).[/color]" % e.display_name_key)
+		return res
+	var incoming_l: int = run_state.get_effective_enemy_atk(e)
+	if run_state.has_passive_tag("flat_dr_2"):
+		incoming_l = maxi(0, incoming_l - 2)
+	if run_state.shield_active:
+		incoming_l = int(floor(float(incoming_l) * 0.4))
+		run_state.shield_active = false
+	var blocked_l := mini(incoming_l, run_state.player_block)
+	run_state.player_block = maxi(0, run_state.player_block - blocked_l)
+	var taken_l := incoming_l - blocked_l
+	run_state.hp = maxi(0, run_state.hp - taken_l)
+	res["taken"] = taken_l
+	lines.append("[color=red]%s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [e.display_name_key, taken_l, blocked_l, run_state.hp, run_state.max_hp])
+	return res
 
-		if run_state.hp <= 0:
-			run_state.last_loop_outcome = "defeat"
-			lines.append("[color=red][SIGNAL LOST][/color]")
-			return lines
-	else:
+## The reward for parrying every attack of the enemy turn: one two-handed tablet smash that
+## hits every living enemy (stunned ones too) for ParryTiming.counter_damage.
+## Returns {"lines", "dmg": damage per enemy, "hits": number of enemies hit}.
+static func resolve_group_counter(run_state: Node) -> Dictionary:
+	var lines: Array[String] = []
+	var dmg := ParryTiming.counter_damage(run_state.base_atk)
+	var res := {"lines": lines, "dmg": dmg, "hits": 0}
+	var room: RoomData = run_state.get_current_room()
+	if room == null:
+		return res
+	if run_state.combat_enemies.is_empty():
+		# Legacy single enemy (no combat_enemies list)
+		var db := _get_game_db(run_state)
+		var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
+		if e == null or run_state.enemy_hp <= 0:
+			return res
+		run_state.enemy_hp = maxi(0, run_state.enemy_hp - dmg)
+		res["hits"] = 1
+		lines.append("[color=aqua]COUNTER! Tablet smash hits %s for %d DMG (%d HP).[/color]" % [e.display_name_key, dmg, run_state.enemy_hp])
+		return res
+	for idx in range(run_state.combat_enemies.size()):
+		var ce: Dictionary = run_state.combat_enemies[idx]
+		if int(ce.get("hp", 0)) <= 0:
+			continue
+		ce["hp"] = maxi(0, int(ce["hp"]) - dmg)
+		res["hits"] = int(res["hits"]) + 1
+		lines.append("[color=aqua]COUNTER! Tablet smash hits %d) %s for %d DMG (%d HP).[/color]" % [idx + 1, str(ce.get("name", "")), dmg, int(ce["hp"])])
+		if int(ce["hp"]) <= 0:
+			lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), str(ce.get("name", ""))])
+	run_state.sync_legacy_enemy_fields()
+	return res
+
+## Enemy turn, phase 3: deaths, end-of-turn enemy rules and the next player turn.
+static func finish_enemy_turn(run_state: Node, phase: Dictionary) -> Array[String]:
+	var lines: Array[String] = []
+	var mode := str(phase.get("mode", "combat"))
+	if mode == "idle":
+		for n in run_state.begin_player_turn():
+			lines.append(n)
 		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
+		return lines
+	if mode == "noncombat":
+		lines.append("[color=yellow]Turn ended (%s).[/color]" % run_state.end_turn_keyword)
+		for n in run_state.begin_player_turn():
+			lines.append(n)
+		return lines
 
+	var room: RoomData = run_state.get_current_room()
+	var db := _get_game_db(run_state)
+	var e: EnemyData = db.enemies.get(room.enemy_id, null) if (db != null and room != null) else null
+	run_state.player_parry_active = false
+	if not run_state.combat_enemies.is_empty():
+		run_state.sync_legacy_enemy_fields()
+	if run_state.enemy_hp <= 0 and e != null and room != null and not room.completed:
+		_on_enemy_defeated(run_state, room, e, lines)
+
+	if e != null and run_state.enemy_hp > 0:
+		if _any_alive_with_rule(run_state, db, e, "buffer_shrink"):
+			run_state.char_limit_override = 18
+			lines.append("[color=yellow]Syntax Leech shrank char limit to 18! (def to clear)[/color]")
+		if e.tactical_rule_id == "forbidden_key":
+			run_state.roll_boss_twist(e)
+			lines.append("[color=yellow]Null Auditor banned char: '%s'[/color]" % run_state.boss_banned_char)
+
+	if run_state.hp <= 0:
+		run_state.last_loop_outcome = "defeat"
+		lines.append("[color=red][SIGNAL LOST][/color]")
+		return lines
+
+	if room != null and room.completed:
+		run_state.parry_char_debt = 0 # the fight is over, nothing to pay for
 	for n in run_state.begin_player_turn():
 		lines.append(n)
 	return lines

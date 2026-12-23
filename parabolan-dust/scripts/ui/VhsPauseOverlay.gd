@@ -2,6 +2,10 @@ extends Control
 
 ## Full-screen VHS Pause overlay toggled with ESC.
 ## Freezes the SceneTree and AudioManager music while animating VHS static + blinking PAUSE OSD.
+## F10 opens the settings: from the pause screen, or straight from the game (which it pauses,
+## so it is safe even in the middle of an enemy attack). It is the terminal's own BIOS screen,
+## shown on the tablet like in the main menu; where the tablet is covered (flat, minigames)
+## the same screen is mirrored in a window over the game.
 
 var _is_paused: bool = false
 var _restore_captured_mouse: bool = false
@@ -13,6 +17,13 @@ var _hint_lbl: Label = null
 var _pause_sfx_player: AudioStreamPlayer = null
 var _pause_hum_player: AudioStreamPlayer = null
 
+var _settings_open: bool = false
+var _settings_term: Node = null ## TerminalUI whose BIOS is open
+var _mirror: Control = null
+var _mirror_lbl: RichTextLabel = null
+var _settings_from_game: bool = false # opened without the pause screen: closing goes back to the game
+
+const TERMINAL_SIZE := Vector2(560.0, 280.0) ## docked terminal viewport, for the mirror window
 const PAUSE_SHUTDOWN_PATH := "res://assets/audio/sfx/turningoffthepc.ogg"
 const PAUSE_STARTUP_HUM_PATH := "res://assets/audio/sfx/startup.ogg"
 
@@ -59,12 +70,12 @@ func _ready() -> void:
 
 	_hint_lbl = Label.new()
 	_hint_lbl.name = "VhsPauseHint"
-	_hint_lbl.text = "SP   00:00   [ESC TO RESUME]"
+	_hint_lbl.text = "SP   00:00   [ESC TO RESUME]   [F10 SETTINGS]"
 	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_hint_lbl.offset_left = 36.0
 	_hint_lbl.offset_top = -54.0
-	_hint_lbl.offset_right = 420.0
+	_hint_lbl.offset_right = 640.0
 	_hint_lbl.offset_bottom = -22.0
 	if font != null:
 		_hint_lbl.add_theme_font_override("font", font)
@@ -102,6 +113,12 @@ func _load_ogg(path: String, loop_audio: bool) -> AudioStream:
 	return stream
 
 func _input(event: InputEvent) -> void:
+	if _settings_open and event is InputEventMouse:
+		if _mirror == null or not _mirror.visible:
+			var tab := get_tree().root.find_child("Tablet3D", true, false)
+			if tab != null and tab.has_method("handle_root_mouse_event"):
+				tab.handle_root_mouse_event(event as InputEventMouse)
+		return
 	if not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
@@ -109,19 +126,115 @@ func _input(event: InputEvent) -> void:
 		_trigger_secret_freeroam()
 		get_viewport().set_input_as_handled()
 		return
-	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
+	if _settings_open:
+		get_viewport().set_input_as_handled()
+		if k.pressed:
+			if bool(_settings_term.run_bios_key(k)):
+				_refresh_mirror()
+			else:
+				close_settings()
+		return
+	if not k.pressed or k.echo or not (k.keycode in [KEY_ESCAPE, KEY_F10]):
 		return
 
-	# Let BIOS close on ESC if BIOS is currently open
+	# Let BIOS close on ESC / F10 if BIOS is currently open
 	if not _is_paused:
 		var term := get_tree().root.find_child("TerminalUI", true, false)
 		if term != null and bool(term.get("_bios_open")):
 			return
 
-	set_paused(not _is_paused)
+	if k.keycode == KEY_F10:
+		open_settings()
+	else:
+		set_paused(not _is_paused)
 	get_viewport().set_input_as_handled()
 
+func is_settings_open() -> bool:
+	return _settings_open
+
+func open_settings() -> void:
+	if _settings_open:
+		return
+	_settings_term = get_tree().root.find_child("TerminalUI", true, false)
+	if _settings_term == null or not bool(_settings_term.can_open_run_bios()):
+		return
+	_settings_open = true
+	_settings_from_game = not _is_paused
+	if not _is_paused:
+		set_paused(true)
+	_pause_sfx_player.stop()
+	_pause_hum_player.stop()
+	_set_pause_screen_visible(false)
+	_set_audio_preview(true)
+	mouse_filter = Control.MOUSE_FILTER_STOP # no clicks through to the paused game
+	var on_tablet := bool(_settings_term.open_run_bios())
+	if not on_tablet:
+		_show_mirror()
+
+func close_settings() -> void:
+	if not _settings_open:
+		return
+	_settings_open = false
+	_settings_term.close_run_bios()
+	if _mirror != null:
+		_mirror.visible = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_set_audio_preview(false)
+	_set_pause_screen_visible(true)
+	if _settings_from_game:
+		set_paused(false)
+
+## The BIOS screen in a window, for places where the tablet itself is out of sight.
+func _show_mirror() -> void:
+	var src := _settings_term.get("log_output") as RichTextLabel
+	if _mirror == null:
+		_mirror = ColorRect.new()
+		_mirror.name = "BiosMirror"
+		(_mirror as ColorRect).color = Color(0.18, 0.55, 0.26) # frame
+		add_child(_mirror)
+		var bg := ColorRect.new()
+		bg.color = (_settings_term.get("screen_bg") as ColorRect).color
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 2)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mirror.add_child(bg)
+		_mirror_lbl = RichTextLabel.new()
+		_mirror_lbl.bbcode_enabled = true
+		_mirror_lbl.add_theme_color_override("default_color", src.get_theme_color("default_color"))
+		for f: String in ["normal_font", "bold_font"]:
+			_mirror_lbl.add_theme_font_override(f, src.get_theme_font(f))
+		_mirror_lbl.meta_clicked.connect(_settings_term._on_log_meta_clicked)
+		_mirror.add_child(_mirror_lbl)
+	var sc := minf(size.x * 0.62 / TERMINAL_SIZE.x, size.y * 0.62 / TERMINAL_SIZE.y)
+	_mirror.size = TERMINAL_SIZE * sc
+	_mirror.position = (size - _mirror.size) * 0.5
+	_mirror_lbl.position = Vector2(14.0, 12.0) * sc
+	_mirror_lbl.size = _mirror.size - _mirror_lbl.position * 2.0
+	for f: String in ["normal_font_size", "bold_font_size"]:
+		_mirror_lbl.add_theme_font_size_override(f, int(18.0 * sc))
+	_mirror.visible = true
+	_refresh_mirror()
+
+func _refresh_mirror() -> void:
+	if _mirror != null and _mirror.visible:
+		_mirror_lbl.text = (_settings_term.get("log_output") as RichTextLabel).text
+
+func _set_pause_screen_visible(on: bool) -> void:
+	_static_rect.visible = on
+	_pause_lbl.visible = on
+	_hint_lbl.visible = on
+
+## Music and sounds stay audible while the volume sliders are open, though the game is paused.
+func _set_audio_preview(on: bool) -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am == null:
+		return
+	am.process_mode = Node.PROCESS_MODE_ALWAYS if on else Node.PROCESS_MODE_INHERIT
+	am.set_music_paused(not on)
+
 func _trigger_secret_freeroam() -> void:
+	if _settings_open:
+		_settings_from_game = false
+		close_settings()
 	_restore_captured_mouse = false
 	set_paused(false)
 	var term := get_tree().root.find_child("TerminalUI", true, false) if is_inside_tree() else null
@@ -144,7 +257,7 @@ func set_paused(paused_state: bool) -> void:
 			_pause_lbl.visible = true
 		var secs := int(floor(am.get_music_position())) if am != null else 0
 		if _hint_lbl:
-			_hint_lbl.text = "SP   %02d:%02d   [ESC TO RESUME]" % [secs / 60, secs % 60]
+			_hint_lbl.text = "SP   %02d:%02d   [ESC TO RESUME]   [F10 SETTINGS]" % [secs / 60, secs % 60]
 		if _pause_sfx_player:
 			if _pause_sfx_player.stream == null:
 				_pause_sfx_player.stream = _load_ogg(PAUSE_SHUTDOWN_PATH, false)
@@ -172,5 +285,5 @@ func _process(delta: float) -> void:
 	_time_sec += delta
 	if _static_mat != null:
 		_static_mat.set_shader_parameter("time_sec", _time_sec)
-	if _pause_lbl != null:
+	if _pause_lbl != null and not is_settings_open():
 		_pause_lbl.visible = fmod(_time_sec, 0.95) < 0.58

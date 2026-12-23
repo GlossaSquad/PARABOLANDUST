@@ -74,6 +74,18 @@ var _enemy_attack_frames: Array[String] = []
 var _enemy_hurt_frames: Array[String] = []
 var _enemy_pixel_h: int = 128
 var _enemy_attack_lunge: float = 0.0
+# Enemy-turn attack animation for the tablet parry QTE (driven by TerminalUI via tweens)
+var _atk_pivot: Node3D = null
+var _atk_bb: RoomBillboard2D = null
+var _atk_base_x: float = 0.0
+var _atk_base_z: float = ENEMY_BASE_Z
+var _atk_reach: float = 1.0 ## Meowbert stands closer to the camera, so he lunges less
+var _atk_time: float = 0.0
+var _atk_windup: float = 0.0 ## 0..1 pull-back + tremble before the strike
+var _atk_lunge: float = 0.0 ## 0..1 strike toward the player
+var _atk_recoil: float = 0.0 ## 0..1+ knocked back by a parry or a tablet smash
+var _atk_tween: Tween = null
+var _atk_cue: Label3D = null
 var _npc_root: Node3D = null
 var _chest_root: Node3D = null
 var _npc_billboard: RoomBillboard2D = null
@@ -113,11 +125,25 @@ const BASE_PITCH_DEG: float = -8.0
 const MAX_PITCH_OFFSET: float = 5.0
 const HEAD_TURN_DAMPING: float = 2.2
 const ENEMY_BASE_Z: float = 0.95
+const MEOWBERT_Z := 1.35
 
 func _ready() -> void:
+	_connect_fov_setting()
 	_ensure_slot_viz()
 	_ensure_arch_root()
 	_build_room_architecture({})
+
+func _connect_fov_setting() -> void:
+	var st := get_node_or_null("/root/Settings")
+	if st == null:
+		return
+	st.settings_changed.connect(_apply_fov_setting)
+	_apply_fov_setting()
+
+func _apply_fov_setting() -> void:
+	var st := get_node_or_null("/root/Settings")
+	if cam != null and st != null:
+		cam.fov = float(st.fov)
 
 func _ensure_arch_root() -> void:
 	if _arch_root == null:
@@ -638,6 +664,17 @@ func _process(delta: float) -> void:
 			if _enemy_mat != null:
 				_enemy_mat.emission_energy_multiplier = _enemy_base_emit + sin(_enemy_time * 3.5) * 0.35
 
+	if _atk_pivot != null:
+		if not is_instance_valid(_atk_pivot) or bool(_atk_pivot.get_meta("dead", false)):
+			_atk_pivot = null
+		else:
+			_atk_time += delta
+			var tremble := sin(_atk_time * 57.0) * 0.05 * _atk_windup * _atk_windup
+			_atk_pivot.position.x = _atk_base_x + tremble
+			_atk_pivot.position.z = _atk_base_z + (_atk_lunge * 0.95 - _atk_windup * 0.32 - _atk_recoil * 0.55) * _atk_reach
+			var s_atk := 1.0 + _atk_windup * 0.07 + _atk_lunge * 0.18 - _atk_recoil * 0.05
+			_atk_pivot.scale = Vector3(s_atk, s_atk, s_atk)
+
 	if _npc_talk_sfx_left > 0.0:
 		_npc_talk_sfx_left = maxf(0.0, _npc_talk_sfx_left - delta)
 		_npc_talk_sfx_cd -= delta
@@ -1059,6 +1096,7 @@ func _ensure_enemy_root() -> void:
 		add_child(_enemy_root)
 
 func clear_enemy() -> void:
+	end_enemy_attack(true)
 	if _enemy_root != null:
 		for ch in _enemy_root.get_children():
 			ch.queue_free()
@@ -1137,6 +1175,202 @@ func play_enemy_attack() -> void:
 		if not _enemy_attack_frames.is_empty():
 			_enemy_billboard.play_oneshot(_enemy_attack_frames, 9.0, _enemy_pixel_h, 0.14)
 		_enemy_billboard.trigger_flash(Color(1.8, 0.75, 0.65), 0.18)
+
+# --- Enemy turn: attack animation for the tablet parry QTE ---------------------
+# TerminalUI drives the timing: begin_enemy_attack (wind-up) -> show_parry_cue ("!")
+# -> play_enemy_strike (lunge) -> play_enemy_hit_landed | play_enemy_parried
+# -> end_enemy_attack. Every attack parried: play_all_enemies_countered.
+
+const MEOWBERT_SLOT := -2 ## begin_enemy_attack() slot of the tutorial sparring partner
+
+func _find_enemy_pivot(slot_idx: int) -> Node3D:
+	if slot_idx == MEOWBERT_SLOT:
+		return _meow_obj if _meow_obj != null and _meow_obj.visible else null
+	if _enemy_root == null:
+		return null
+	if slot_idx >= 0:
+		var prefix := "EnemyPivot_%d_" % slot_idx
+		for ch in _enemy_root.get_children():
+			if ch is Node3D and String(ch.name).begins_with(prefix) and not bool(ch.get_meta("dead", false)):
+				return ch as Node3D
+	if _enemy_mesh_pivot != null and is_instance_valid(_enemy_mesh_pivot):
+		return _enemy_mesh_pivot
+	return null
+
+func _pivot_billboard(pivot: Node3D) -> RoomBillboard2D:
+	if pivot is RoomBillboard2D:
+		return pivot as RoomBillboard2D
+	for sub in pivot.get_children():
+		if sub is RoomBillboard2D:
+			return sub as RoomBillboard2D
+	return null
+
+func _pivot_sprite_frames(pivot: Node3D, file_names: Array[String]) -> Array[String]:
+	var bb := _pivot_billboard(pivot)
+	if bb == null or not String(bb.name).begins_with("EnemyBillboard_"):
+		return []
+	var eid := String(bb.name).substr("EnemyBillboard_".length())
+	var folder := "emma" if eid == "motherly_figure" else eid
+	var cands: Array[String] = []
+	for f in file_names:
+		cands.append(PNGS_DIR + folder + "/" + f)
+	return _existing_paths(cands)
+
+func _restart_atk_tween() -> Tween:
+	if _atk_tween != null and _atk_tween.is_valid():
+		_atk_tween.kill()
+	_atk_tween = create_tween().set_parallel(true)
+	return _atk_tween
+
+## Starts the wind-up of one enemy attack (slot = index in the fight, -1 = main enemy,
+## MEOWBERT_SLOT = the tutorial cat).
+## Returns false when there is no living enemy to animate.
+func begin_enemy_attack(slot_idx: int, windup_sec: float) -> bool:
+	end_enemy_attack(true)
+	var pivot := _find_enemy_pivot(slot_idx)
+	if pivot == null:
+		return false
+	_atk_pivot = pivot
+	_atk_bb = _pivot_billboard(pivot)
+	_atk_base_x = pivot.position.x
+	_atk_base_z = MEOWBERT_Z if pivot == _meow_obj else ENEMY_BASE_Z
+	_atk_reach = 0.55 if pivot == _meow_obj else 1.0
+	_atk_time = 0.0
+	_atk_windup = 0.0
+	_atk_lunge = 0.0
+	_atk_recoil = 0.0
+	var tw := _restart_atk_tween()
+	tw.tween_property(self, "_atk_windup", 1.0, maxf(windup_sec, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if _atk_bb != null:
+		_atk_bb.trigger_flash(Color(1.5, 1.3, 1.0), 0.2)
+	return true
+
+## Big "!" above the attacking enemy: the strike is about to land.
+func show_parry_cue(text: String = "!", col: Color = Color(1.0, 0.86, 0.2)) -> void:
+	if _atk_pivot == null or not is_instance_valid(_atk_pivot):
+		return
+	if _atk_cue == null or not is_instance_valid(_atk_cue):
+		_atk_cue = Label3D.new()
+		_atk_cue.name = "ParryCue"
+		_atk_cue.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_atk_cue.no_depth_test = true
+		_atk_cue.render_priority = 10
+		_atk_cue.font_size = 72
+		_atk_cue.pixel_size = 0.0042
+		_atk_cue.outline_size = 16
+		_atk_cue.outline_modulate = Color(0.05, 0.02, 0.02, 1.0)
+		add_child(_atk_cue)
+	_atk_cue.text = text
+	_atk_cue.modulate = col
+	var h := _atk_bb._world_height if _atk_bb != null else 1.6
+	# Level with the enemy's head and a bit in front, so it stays in frame when the enemy is close.
+	_atk_cue.global_position = _atk_pivot.global_position + Vector3(0.0, h * 0.72, 0.55)
+	_atk_cue.visible = true
+	_atk_cue.scale = Vector3.ONE * 1.7
+	create_tween().tween_property(_atk_cue, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func hide_parry_cue() -> void:
+	if _atk_cue != null and is_instance_valid(_atk_cue):
+		_atk_cue.visible = false
+
+func play_enemy_strike(strike_sec: float) -> void:
+	if _atk_pivot == null or not is_instance_valid(_atk_pivot):
+		return
+	var tw := _restart_atk_tween()
+	var d := maxf(strike_sec, 0.04)
+	tw.tween_property(self, "_atk_windup", 0.0, d).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "_atk_lunge", 1.0, d).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if _atk_pivot == _meow_obj:
+		set_meowbert_state("open")
+	if _atk_bb != null:
+		var frames := _pivot_sprite_frames(_atk_pivot, ["attack_0.png", "attack_1.png"])
+		if not frames.is_empty():
+			_atk_bb.play_oneshot(frames, 9.0, _enemy_pixel_h, 0.14)
+		_atk_bb.trigger_flash(Color(1.8, 0.75, 0.65), 0.18)
+
+## The strike connected (no parry): short follow-through, then back off.
+func play_enemy_hit_landed() -> void:
+	if _atk_pivot == null or not is_instance_valid(_atk_pivot):
+		return
+	var tw := _restart_atk_tween()
+	tw.tween_property(self, "_atk_windup", 0.0, 0.1)
+	tw.tween_property(self, "_atk_lunge", 0.0, 0.38).set_delay(0.06).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+## The tablet deflected the strike: the enemy is knocked back and stays staggered.
+func play_enemy_parried() -> void:
+	if _atk_pivot == null or not is_instance_valid(_atk_pivot):
+		return
+	hide_parry_cue()
+	var tw := _restart_atk_tween()
+	tw.tween_property(self, "_atk_windup", 0.0, 0.08)
+	tw.tween_property(self, "_atk_lunge", 0.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_atk_recoil", 1.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(self, "_atk_recoil", 0.45, 0.30).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if _atk_bb != null:
+		_atk_bb.trigger_flash(Color(1.6, 1.9, 2.6), 0.24)
+
+## The two-handed tablet smash connected.
+func play_enemy_countered() -> void:
+	if _atk_pivot == null or not is_instance_valid(_atk_pivot):
+		return
+	hide_parry_cue()
+	var tw := _restart_atk_tween()
+	tw.tween_property(self, "_atk_recoil", 1.5, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(self, "_atk_recoil", 0.0, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if _atk_bb != null:
+		var frames := _pivot_sprite_frames(_atk_pivot, ["hurt.png"])
+		if not frames.is_empty():
+			_atk_bb.play_oneshot(frames, 8.0, _enemy_pixel_h, 0.22)
+		_atk_bb.trigger_flash(Color(2.4, 0.4, 0.4), 0.3)
+
+## The smash after a flawless parry round: every living enemy is knocked back at once.
+func play_all_enemies_countered() -> void:
+	if _enemy_root == null:
+		return
+	for ch in _enemy_root.get_children():
+		var pivot := ch as Node3D
+		if pivot == null or bool(pivot.get_meta("dead", false)):
+			continue
+		if pivot == _atk_pivot:
+			play_enemy_countered() # its position is driven by the _atk_* values
+		elif pivot == _enemy_mesh_pivot:
+			play_enemy_hit_flash() # its position is driven by _enemy_hit_flash
+		else:
+			var tw := create_tween()
+			tw.tween_property(pivot, "position:z", ENEMY_BASE_Z - 0.7, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(pivot, "position:z", ENEMY_BASE_Z, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			var bb := _pivot_billboard(pivot)
+			if bb != null:
+				var frames := _pivot_sprite_frames(pivot, ["hurt.png"])
+				if not frames.is_empty():
+					bb.play_oneshot(frames, 8.0, _enemy_pixel_h, 0.22)
+				bb.trigger_flash(Color(2.4, 0.4, 0.4), 0.3)
+
+## Ends the attack animation; with instant=false the enemy eases back into place.
+func end_enemy_attack(instant: bool = false) -> void:
+	hide_parry_cue()
+	if _atk_tween != null and _atk_tween.is_valid():
+		_atk_tween.kill()
+	_atk_tween = null
+	var pivot := _atk_pivot
+	if instant or pivot == null or not is_instance_valid(pivot) or not is_inside_tree():
+		_atk_windup = 0.0
+		_atk_lunge = 0.0
+		_atk_recoil = 0.0
+		if pivot != null and is_instance_valid(pivot) and not bool(pivot.get_meta("dead", false)):
+			pivot.position.x = _atk_base_x
+			pivot.position.z = _atk_base_z
+			pivot.scale = Vector3.ONE
+			if pivot == _meow_obj:
+				set_meowbert_state("close")
+		_atk_pivot = null
+		_atk_bb = null
+		return
+	var tw := _restart_atk_tween()
+	tw.tween_property(self, "_atk_windup", 0.0, 0.25)
+	tw.tween_property(self, "_atk_lunge", 0.0, 0.25)
+	tw.tween_property(self, "_atk_recoil", 0.0, 0.25)
+	tw.chain().tween_callback(end_enemy_attack.bind(true))
 
 func _load_enemy_tex_safe(res_path: String) -> Texture2D:
 	if ResourceLoader.exists(res_path):
@@ -1486,7 +1720,7 @@ func _ensure_meowbert_billboard() -> void:
 	if _meow_obj == null:
 		_meow_obj = RoomBillboard2D.new()
 		_meow_obj.name = "MeowbertDoomObj"
-		_meow_obj.position = Vector3(0.0, 0.0, 1.35)
+		_meow_obj.position = Vector3(0.0, 0.0, MEOWBERT_Z)
 		_meow_obj.visible = false
 		add_child(_meow_obj)
 		_meow_obj.setup("res://assets/pngs/nyanbert/close.png", 1.85, 144, true, 0.55)

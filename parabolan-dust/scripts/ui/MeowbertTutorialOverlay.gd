@@ -191,7 +191,11 @@ func _position_speech_above_meowbert() -> void:
 	_speech_panel.size.y = panel_h
 	var head_px := Vector2(uv.x * size.x, uv.y * size.y)
 	var px := clampf(head_px.x - panel_w * 0.5, 14.0, maxf(14.0, size.x - panel_w - 14.0))
-	var py := clampf(head_px.y - panel_h - 8.0, 8.0, maxf(8.0, size.y * 0.48))
+	var top := 8.0
+	var turn_scale := get_parent().get_node_or_null("EnemyTurnScale")
+	if turn_scale != null:
+		top = maxf(top, float(turn_scale.bottom_edge()) + 2.0)
+	var py := clampf(head_px.y - panel_h - 8.0, top, maxf(top, size.y * 0.48))
 	_speech_panel.position = Vector2(px, py)
 
 func start_tutorial(allow_skip: bool = false) -> void:
@@ -314,9 +318,8 @@ func _enter_watching_tablet() -> void:
 	_stage = Stage.WATCHING_TABLET
 	tablet_handed_over.emit()
 
-func finish_tutorial(skipped: bool = false) -> void:
-	if _stage == Stage.INACTIVE:
-		return
+## Takes the cat, his speech and the overlay away without ending the run (no tutorial_finished).
+func close_tutorial() -> void:
 	if _active_tween and _active_tween.is_valid():
 		_active_tween.kill()
 	_stage = Stage.INACTIVE
@@ -330,6 +333,11 @@ func finish_tutorial(skipped: bool = false) -> void:
 	if s3d != null and s3d.has_method("hide_meowbert_in_room"):
 		s3d.hide_meowbert_in_room()
 	visible = false
+
+func finish_tutorial(skipped: bool = false) -> void:
+	if _stage == Stage.INACTIVE:
+		return
+	close_tutorial()
 	if skipped:
 		var tab := get_tree().root.find_child("Tablet3D", true, false)
 		if tab != null and tab.has_method("pick_up_tablet"):
