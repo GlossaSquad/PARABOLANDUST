@@ -60,6 +60,7 @@ jobs:
           mkdir -p ../ci-artifacts
           ../.godot-bin/godot --headless -s res://tests/test_consistency.gd | tee ../ci-artifacts/test-consistency.log
           ../.godot-bin/godot --headless -s res://tests/test_combat_fixes.gd | tee -a ../ci-artifacts/test-consistency.log
+          ../.godot-bin/godot --headless -s res://tests/test_parry.gd | tee -a ../ci-artifacts/test-consistency.log
 
       - name: Upload test log artifact
         if: always()

@@ -89,6 +89,11 @@ const SFX_CLIPS: Dictionary = {
 	"enemy_death": "res://assets/audio/sfx/NICCCCCCCCESHOT.ogg",
 	"player_death": "res://assets/audio/sfx/turningoffthepc.ogg",
 	"bsod_crash": "res://assets/audio/sfx/skillisue.ogg",
+	# Tablet parry QTE (placeholders reuse existing clips; swap for dedicated ones)
+	"enemy_windup": "", # enemy starts its attack wind-up
+	"parry": "res://assets/audio/sfx/goodoneshot.ogg", # F in time: strike bounces off the tablet
+	"parry_whiff": "res://assets/audio/sfx/tabletrotatert.ogg", # F too early
+	"tablet_smash": "res://assets/audio/sfx/bonk.mp3", # two-handed counter connects
 
 	# --- Items, Pickups & Shop ---
 	"item_attained": "res://assets/audio/sfx/item_attained.ogg",
@@ -165,6 +170,15 @@ const SFX_VOLUME_SCALE: Dictionary = {
 	"voice_duo_1": 0.70,
 	"voice_duo_2": 0.70,
 	"voice_nyanbert": 0.70,
+	"take_damage": 0.40,
+	"parry": 0.40,
+	"parry_whiff": 0.40,
+	"tablet_smash": 0.35,
+}
+
+## Seconds to skip at the start of a clip (silence before the actual sound).
+const SFX_START_OFFSET: Dictionary = {
+	"tablet_smash": 0.51,
 }
 
 const SFX_MAX_DURATION: Dictionary = {
@@ -271,6 +285,10 @@ func _load_audio_stream(path: String) -> AudioStream:
 		var abs_path := ProjectSettings.globalize_path(path)
 		if FileAccess.file_exists(abs_path):
 			loaded = AudioStreamOggVorbis.load_from_file(abs_path)
+	elif path.to_lower().ends_with(".mp3"):
+		var abs_mp3 := ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(abs_mp3):
+			loaded = AudioStreamMP3.load_from_file(abs_mp3)
 	if loaded == null and ResourceLoader.exists(path):
 		loaded = load(path) as AudioStream
 	if loaded != null:
@@ -413,7 +431,7 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 	var scale := float(SFX_VOLUME_SCALE.get(sfx_id, 1.0)) * volume_scale
 	player.volume_db = linear_to_db(maxf(scale, 0.0001)) + 4.0
 	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
-	player.play()
+	player.play(float(SFX_START_OFFSET.get(sfx_id, 0.0)))
 	var eff_max_dur := max_duration
 	if SFX_MAX_DURATION.has(sfx_id):
 		var cap := float(SFX_MAX_DURATION[sfx_id])
