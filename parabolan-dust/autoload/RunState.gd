@@ -6,6 +6,7 @@ const ItemData = preload("res://scripts/data/ItemData.gd")
 const RoomData = preload("res://scripts/data/RoomData.gd")
 const PropPlacementGenerator = preload("res://scripts/systems/PropPlacementGenerator.gd")
 const RoomConnectivityGraph = preload("res://scripts/systems/RoomConnectivityGraph.gd")
+const ParryTiming = preload("res://scripts/systems/ParryTiming.gd")
 
 const SAVE_PATH := "user://save_profile.json"
 const TUTORIAL_MARKER_PATH := "user://tutorial_machine.json"
@@ -108,6 +109,7 @@ var money: int = 0
 var turn_action_used: bool = false
 var turn_chars_remaining: int = 30
 var next_turn_char_debt: int = 0
+var parry_char_debt: int = 0 # chars the next turn loses for tablet parries
 var turn_verb_counts: Dictionary = {} # verb -> count this turn
 var command_memory: Dictionary = {} # verb -> true if repeated (triggers next-turn penalty roll)
 var turn_locked_verbs: Dictionary = {} # verb -> true ("command not found" this turn)
@@ -529,6 +531,7 @@ func reset_run(clear_npc_memory: bool = false) -> void:
 	turn_action_used = false
 	turn_chars_remaining = char_limit
 	next_turn_char_debt = 0
+	parry_char_debt = 0
 	turn_verb_counts.clear()
 	command_memory.clear()
 	turn_locked_verbs.clear()
@@ -1133,9 +1136,14 @@ func get_effective_char_limit() -> int:
 func begin_player_turn() -> Array[String]:
 	var notes: Array[String] = []
 	var budget := maxi(0, get_effective_char_limit() - next_turn_char_debt)
+	var parry_cut := mini(parry_char_debt, maxi(0, budget - ParryTiming.PARRY_MIN_CHARS))
+	budget -= parry_cut
 	if next_turn_char_debt > 0:
 		notes.append("[color=yellow]OVERDRIVE DEBT: -%d chars this turn (%d available).[/color]" % [next_turn_char_debt, budget])
+	if parry_cut > 0:
+		notes.append("[color=yellow]PARRY FATIGUE: -%d chars this turn (%d available).[/color]" % [parry_cut, budget])
 	next_turn_char_debt = 0
+	parry_char_debt = 0
 	turn_chars_remaining = budget
 	turn_action_used = (turn_chars_remaining <= 0)
 	turn_verb_counts.clear()
@@ -1191,6 +1199,7 @@ func enter_room(room_idx: int) -> void:
 	turn_action_used = false
 	turn_chars_remaining = char_limit
 	next_turn_char_debt = 0
+	parry_char_debt = 0
 	turn_verb_counts.clear()
 	command_memory.clear()
 	turn_locked_verbs.clear()
@@ -1217,6 +1226,7 @@ func _init_room_state(room: RoomData) -> void:
 	turn_action_used = false
 	turn_chars_remaining = get_effective_char_limit()
 	next_turn_char_debt = 0
+	parry_char_debt = 0
 	turn_verb_counts.clear()
 	command_memory.clear()
 	turn_locked_verbs.clear()

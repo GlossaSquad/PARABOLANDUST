@@ -13,6 +13,7 @@ var _vp_cont: SubViewportContainer = null
 var _vp: SubViewport = null
 var _world_root: Node3D = null
 var _player: Node3D = null
+const FLAT_BASE_FOV := 68.0 ## at the default FOV setting; the setting shifts it
 var _cam: Camera3D = null
 var _hud_lbl: Label = null
 var _msg_lbl: Label = null
@@ -466,13 +467,22 @@ func _build_furniture_and_interactables() -> void:
 	_hover_outline_mat.grow_amount = 0.016
 	_hover_outline_mat.albedo_color = Color(0.25, 1.0, 0.45, 1.0)
 
+func _apply_fov_setting() -> void:
+	if _cam == null:
+		return
+	var st := get_node_or_null("/root/Settings")
+	_cam.fov = FLAT_BASE_FOV + (float(st.fov) - float(st.FOV_DEFAULT) if st != null else 0.0)
+
 func _build_player_controller() -> void:
 	_player = Node3D.new()
 	_player.position = Vector3(0.0, 0.0, 0.15)
 	_world_root.add_child(_player)
 
 	_cam = Camera3D.new()
-	_cam.fov = 68.0
+	_apply_fov_setting()
+	var st := get_node_or_null("/root/Settings")
+	if st != null:
+		st.settings_changed.connect(_apply_fov_setting)
 	_cam.position = Vector3(0.0, EYE_HEIGHT, 0.0)
 	_player.add_child(_cam)
 	_cam.make_current()

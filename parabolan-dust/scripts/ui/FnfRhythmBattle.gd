@@ -206,7 +206,7 @@ func _process(delta: float) -> void:
 				_tug_hp = maxf(0.0, _tug_hp - 7.0)
 				_set_judge("MISS", Color(1.0, 0.28, 0.28))
 				var am := _get_am()
-				if am: am.play_sfx("take_damage", 0.04, 0.15, 0.35)
+				if am: am.play_sfx("take_damage", 0.04, 0.15, 0.875)
 				if _tug_hp <= 0.0:
 					stop_battle(false)
 					return

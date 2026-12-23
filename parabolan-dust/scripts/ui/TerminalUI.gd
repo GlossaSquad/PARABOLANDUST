@@ -199,6 +199,7 @@ func _ready() -> void:
 		RunState.tablet_back_changed.connect(_on_tutorial_tablet_back_changed)
 	call_deferred("_enter_disclaimer")
 	call_deferred("_sync_hidden_subviewports")
+	call_deferred("_build_turn_scale")
 
 func _apply_terminal_mouse_setting() -> void:
 	var enabled: bool = Settings.terminal_mouse_enabled
@@ -233,6 +234,8 @@ func _sync_hidden_subviewports() -> void:
 		tab_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if tab_cont.visible else SubViewport.UPDATE_DISABLED
 
 func _process(delta: float) -> void:
+	if _ep_active:
+		_tick_enemy_phase(delta)
 	_cursor_timer += delta
 	if _cursor_timer >= 0.45:
 		_cursor_timer = 0.0
@@ -375,6 +378,10 @@ func _ensure_owo_rect() -> TextureRect:
 		add_child(_owo_rect)
 	return _owo_rect
 
+## The player has been away long enough for the idle face; Tablet3D adds its finger spin to it.
+func is_afk() -> bool:
+	return _owo_active and _startup_phase == StartupPhase.NONE and not _ep_active and not _death_screen_active
+
 func _wake_from_idle_owo() -> void:
 	_idle_seconds = 0.0
 	if _death_screen_active:
@@ -453,6 +460,12 @@ func _input(event: InputEvent) -> void:
 	if not k.echo and k.keycode == KEY_F11:
 		_toggle_window_fullscreen()
 		get_viewport().set_input_as_handled()
+		return
+	if _ep_active:
+		if not k.echo and (k.keycode == KEY_F or k.physical_keycode == KEY_F):
+			_on_parry_key()
+		if k.keycode != KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
 		return
 	if (_bios_open or _startup_phase != StartupPhase.NONE) and not k.echo and not k.ctrl_pressed and not k.alt_pressed and (k.keycode == KEY_F or k.physical_keycode == KEY_F):
 		_toggle_window_fullscreen()
@@ -765,24 +778,12 @@ func _submit_current() -> void:
 				_redraw()
 				return
 			_maybe_announce_new_cmd(trimmed_cmd)
-			for l in GameplayLoop.end_turn(RunState):
-				_append_log(l)
-			var et_room := RunState.get_current_room()
-			_sync_dead_enemies_3d()
-			if et_room != null and et_room.completed:
-				AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
-			elif et_room != null and not et_room.completed and RunState.enemy_hp > 0:
-				var s3d_atk := get_tree().root.find_child("RoomStage3D", true, false)
-				if s3d_atk != null and s3d_atk.has_method("play_enemy_attack"):
-					s3d_atk.play_enemy_attack()
-			if RunState.hp <= 0:
-				_trigger_player_death()
-				_redraw()
+			if _start_enemy_turn(true):
 				return
 		"free":
 			var f_verb := str(parsed.get("verb", "")).to_lower()
 			var f_in_fight := not GameplayLoop.is_free_time_zone(RunState.get_current_room()) and _tut_phase == TutPhase.OFF
-			var f_meta_exempt := f_verb in ["bios", "@bios", "quit", "@quit", "exit", "@exit", "q:", "reset", "@menu", "aspect", "@aspect", "set", "debug", "@tutorial", "tutorial", "@flip", "@flat", "@sfx", "@music", "@intro", "@rareintro", "@boss", "@door", "@fnf", "@testroom", "@slotroom", "@debugslots", "@regenslots", "@regenfill", "@validate"]
+			var f_meta_exempt := f_verb in ["bios", "@bios", "quit", "@quit", "exit", "@exit", "q:", "reset", "@menu", "aspect", "@aspect", "set", "fov", "debug", "@tutorial", "tutorial", "@flip", "@flat", "@sfx", "@music", "@intro", "@rareintro", "@boss", "@door", "@fnf", "@testroom", "@slotroom", "@debugslots", "@regenslots", "@regenfill", "@validate"]
 			var f_cost := int(parsed.get("char_count", 0))
 			if f_in_fight and not f_meta_exempt:
 				if RunState.turn_chars_remaining <= 0:
@@ -800,12 +801,7 @@ func _submit_current() -> void:
 			_maybe_announce_new_cmd(trimmed_cmd)
 			_execute_free_command(parsed["verb"], parsed["args"])
 			if bool(parsed.get("auto_end_turn", false)) and not GameplayLoop.is_free_time_zone(RunState.get_current_room()):
-				for l in GameplayLoop.end_turn(RunState):
-					_append_log(l)
-				_sync_dead_enemies_3d()
-				if RunState.hp <= 0:
-					_trigger_player_death()
-					_redraw()
+				if _start_enemy_turn(false):
 					return
 		"action":
 			var low_tut := trimmed_cmd.to_lower()
@@ -944,17 +940,7 @@ func _submit_current() -> void:
 						if not is_free_zone and bool(parsed.get("auto_end_turn", false)):
 							var cur_r := RunState.get_current_room()
 							if cur_r != null and not cur_r.completed:
-								for l in GameplayLoop.end_turn(RunState):
-									_append_log(l)
-								_sync_dead_enemies_3d()
-								var et_r2 := RunState.get_current_room()
-								if et_r2 != null and not et_r2.completed and RunState.enemy_hp > 0:
-									var s3d_atk2 := get_tree().root.find_child("RoomStage3D", true, false)
-									if s3d_atk2 != null and s3d_atk2.has_method("play_enemy_attack"):
-										s3d_atk2.play_enemy_attack()
-								if RunState.hp <= 0:
-									_trigger_player_death()
-									_redraw()
+								if _start_enemy_turn(false):
 									return
 						var dlg_room := RunState.get_current_room()
 						if dlg_room != null and (dlg_room.room_type == RoomData.RoomType.ACTION_DIALOG or dlg_room.room_type == RoomData.RoomType.SHOP):
@@ -1232,8 +1218,10 @@ func _start_meowbert_tutorial(allow_skip: bool = true) -> void:
 	_set_tablet_fullscreen(false, true)
 	_lines.clear()
 	RunState.reset_run(false)
-	_apply_current_run_room_3d()
 	var tut := _ensure_tutorial_overlay()
+	if tut != null:
+		tut.close_tutorial() # restarted mid-tutorial: not the same as walking out of it
+	_apply_current_run_room_3d()
 	if tut != null and tut.has_method("start_tutorial"):
 		tut.start_tutorial(allow_skip)
 	_redraw()
@@ -1365,7 +1353,7 @@ func _handle_tutorial_fight_action(parsed: Dictionary) -> void:
 	if _tut_meow_hp <= 0:
 		_on_tutorial_meowbert_defeated()
 	elif _tut_fight_turn == 1:
-		_meow_say("Ow. Turn's spent. Send ; to pass it over.")
+		_meow_say("Ow. Now see the strip up top? Faces are who swings, the white line is when. My face hits the line, you press F to parry. Send ; and try it.")
 	else:
 		_meow_say("Clean hit. Send ; to end your turn.")
 
@@ -1376,21 +1364,43 @@ func _handle_tutorial_fight_end_turn() -> void:
 		return
 	_tut_turn_used = false
 	_tut_fight_turn += 1
+	var s3d_m := get_tree().root.find_child("RoomStage3D", true, false)
+	if _enemy_phase_qte_available(s3d_m):
+		# The real thing in slow motion: turn scale, parry and smash.
+		_ep_begin({"mode": "tutorial", "attackers": [TUT_ATTACKER], "wide_parry": true}, s3d_m, false)
+		return
+	for l in _tut_take_hit()["lines"]:
+		_append_log(str(l))
+	AudioManager.play_sfx("take_damage")
+	if s3d_m != null and s3d_m.has_method("play_meowbert_attack"):
+		s3d_m.play_meowbert_attack()
+	if _tut_fight_turn == 2:
+		_meow_say("My swing. Hit back with foc | atk, def, or use bmb.")
+	else:
+		_meow_say("Still upright with %d HP. Finish me off." % _tut_meow_hp)
+
+func _tut_take_hit() -> Dictionary:
 	var blocked := mini(_tut_meow_atk, _tut_block)
 	_tut_block = maxi(0, _tut_block - blocked)
 	var taken := _tut_meow_atk - blocked
 	if taken > 0:
 		_tut_damage_taken = true
 	RunState.hp = maxi(15, RunState.hp - taken)
-	AudioManager.play_sfx("take_damage")
-	var s3d_m := get_tree().root.find_child("RoomStage3D", true, false)
-	if s3d_m != null and s3d_m.has_method("play_meowbert_attack"):
-		s3d_m.play_meowbert_attack()
-	_append_log("[color=red]Meowbert swipes for %d DMG (blocked %d) -> HP %d/%d[/color]" % [taken, blocked, RunState.hp, RunState.max_hp])
-	if _tut_fight_turn == 2:
-		_meow_say("My swing. Hit back with foc | atk, def, or use bmb.")
+	return {"taken": taken, "lines": ["[color=red]Meowbert swipes for %d DMG (blocked %d) -> HP %d/%d[/color]" % [taken, blocked, RunState.hp, RunState.max_hp]]}
+
+## Meowbert's turn is over: he comments on what the player just did with it.
+func _finish_tutorial_enemy_turn(parried: bool, smashed: bool, too_early: bool) -> void:
+	_parry_tip_shown = true # no need for the terminal tip in the first real fight
+	if _tut_meow_hp <= 0:
+		_on_tutorial_meowbert_defeated()
+	elif smashed:
+		_meow_say("OW. Yeah, like that. Parry everyone on the strip, then F, and the whole room gets it. In real fights each parry eats 5 characters of your next turn.")
+	elif parried:
+		_meow_say("Blocked, zero damage. When F! pops up, hit F again: parry the whole strip and that smash lands on everyone.")
+	elif too_early:
+		_meow_say("Too early, you get one try per swing. Wait until my face is on the white line, then F. Your turn, hit back.")
 	else:
-		_meow_say("Still upright with %d HP. Finish me off." % _tut_meow_hp)
+		_meow_say("Watch the strip: my face touches the white line, you press F. Miss one face and there's no smash. Your turn, hit back.")
 
 func _on_tutorial_meowbert_defeated() -> void:
 	AudioManager.play_sfx("item_attained")
@@ -1452,6 +1462,22 @@ func _advance_tablet_tutorial(cmd_raw: String) -> void:
 				_tutorial_sub_done = false
 				if _tutorial_overlay != null and _tutorial_overlay.has_method("finish_tutorial"):
 					_tutorial_overlay.finish_tutorial(false)
+
+## The room around the player is changing. Meowbert belongs to the old one, so he never comes
+## along; walking out of an unfinished tutorial ends it and the run simply goes on.
+func _leave_meowbert_behind() -> void:
+	if _tutorial_overlay != null and is_instance_valid(_tutorial_overlay) and bool(_tutorial_overlay.is_tutorial_active()):
+		_tutorial_overlay.close_tutorial()
+		_tut_phase = TutPhase.OFF
+		_tutorial_sub_done = false
+		if _dialog_menu_is_tutorial:
+			_close_dialog_menu()
+		RunState.hp = RunState.max_hp # sparring damage does not count
+		RunState.mark_tutorial_completed()
+	# also the cat called in with 'call' / 'nyanbert'
+	var s3d := get_tree().root.find_child("RoomStage3D", true, false) if is_inside_tree() else null
+	if s3d != null and s3d.has_method("hide_meowbert_in_room"):
+		s3d.hide_meowbert_in_room()
 
 func _on_tutorial_finished(_skipped: bool) -> void:
 	_close_dialog_menu()
@@ -2168,13 +2194,17 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						_on_tutorial_meowbert_defeated()
 					else:
 						_meow_say("Boom. Turn's spent, send ; to pass it over.")
+		"fov":
+			_cmd_fov(str(args[0]) if args.size() >= 1 else "")
 		"set", "aspect", "@aspect":
 			var mode := ""
 			if (verb == "aspect" or verb == "@aspect") and args.size() >= 1:
 				mode = str(args[0])
 			elif verb == "set" and args.size() >= 2 and str(args[0]).to_lower() == "aspect":
 				mode = str(args[1])
-			if mode.is_empty():
+			if verb == "set" and args.size() >= 1 and str(args[0]).to_lower() == "fov":
+				_cmd_fov(str(args[1]) if args.size() >= 2 else "")
+			elif mode.is_empty():
 				_append_log("[color=yellow]aspect: %s (4:3 | 16:9)[/color]" % Settings.aspect_mode)
 			elif Settings.ASPECT_RATIOS.has(mode) or Settings.ASPECT_ALIASES.has(mode):
 				Settings.set_aspect_mode(mode)
@@ -2390,6 +2420,7 @@ func _execute_debug(args: Array) -> void:
 			_append_log("[color=red]unknown flag '%s'[/color]" % flag)
 
 func _enter_3d_room(theme_arg: String, seed_val: int = -1) -> void:
+	_leave_meowbert_behind()
 	var stage2d := get_tree().root.find_child("RoomStage2D", true, false)
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false)
 	var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
@@ -2554,6 +2585,7 @@ func _apply_current_run_room_3d() -> void:
 	var room: RoomData = RunState.get_current_room()
 	if room == null:
 		return
+	_leave_meowbert_behind()
 	var stage2d := get_tree().root.find_child("RoomStage2D", true, false)
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false)
 	var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
@@ -2824,8 +2856,10 @@ func _redraw() -> void:
 	var live_line := "[left][color=lime]%s[/color]%s[color=%s][b]%s[/b][/color][color=white]%s[/color][color=%s][b]%s[/b][/color][/left]" % [
 		prompt_str, counter_tag, input_col, left_part, cursor, input_col, right_part
 	]
+	if _ep_active:
+		live_line = "[left][color=#ff6b6b]enemy turn:[/color] [color=yellow][b]F[/b][/color] [color=#ff9b9b]parry on ![/color]  [color=#ff9b9b]parry all, then[/color] [color=aqua][b]F[/b][/color] [color=#ff9b9b]= smash all[/color][/left]"
 	var starter_hint := ""
-	if _tut_phase == TutPhase.OFF and _starter_hint_cmds < 4 and RunState.loop_count == 1 and RunState.current_floor == 1 and RunState.current_room_idx <= 2:
+	if not _ep_active and _tut_phase == TutPhase.OFF and _starter_hint_cmds < 4 and RunState.loop_count == 1 and RunState.current_floor == 1 and RunState.current_room_idx <= 2:
 		if current_mode == "attack":
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: atk | def | foc | use <item> | ; (end turn) | help[/font_size][/color][/left]"
 		else:
@@ -2902,6 +2936,15 @@ func _restore_log_scroll(v: float) -> void:
 var _bios_secret_buf: String = ""
 var _bios_sudo_notice: String = ""
 
+func _cmd_fov(arg: String) -> void:
+	if arg.is_empty():
+		_append_log("[color=yellow]fov: %d (%d-%d, default %d)[/color]" % [int(Settings.fov), int(Settings.FOV_MIN), int(Settings.FOV_MAX), int(Settings.FOV_DEFAULT)])
+	elif arg.is_valid_float():
+		Settings.set_fov(arg.to_float())
+		_append_log("[color=yellow]fov -> %d[/color]" % int(Settings.fov))
+	else:
+		_append_log("[color=red]fov needs a number, e.g. fov 60[/color]")
+
 func _set_bios_open(open_state: bool) -> void:
 	_bios_open = open_state
 	_bios_secret_buf = ""
@@ -2918,6 +2961,67 @@ func _set_bios_open(open_state: bool) -> void:
 	_redraw()
 
 
+# --- The same BIOS over a paused game (F10, driven by VhsPauseOverlay) ---
+# The tree is paused while it is open, so this node gets no _input: the overlay passes the keys on.
+var _run_bios_prev_text: String = ""
+
+func can_open_run_bios() -> bool:
+	return not _bios_open and _startup_phase != StartupPhase.DISCLAIMER and _startup_phase != StartupPhase.INTRO_PLAYING
+
+## False when something is drawn over the terminal (flat, door transition, minigame boss, death screen).
+func _is_terminal_in_view() -> bool:
+	if _startup_phase != StartupPhase.NONE:
+		return true
+	if _room_loading or _death_screen_active or not is_inside_tree():
+		return false
+	for app in [_fnf_desktop_app, _bsod_desktop_app, _pencil_boss_overlay, _flat_hub_overlay]:
+		if app == null or not is_instance_valid(app):
+			continue
+		for check: String in ["is_battle_active", "is_boss_active", "is_flat_active"]:
+			if app.has_method(check) and bool(app.call(check)):
+				return false
+	var full := get_tree().root.find_child("FullscreenScreen", true, false) as Control
+	if full != null and full.visible:
+		return false
+	var cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	return cont != null and cont.is_visible_in_tree()
+
+## Returns true when the BIOS can be seen on the tablet itself.
+func open_run_bios() -> bool:
+	var on_tablet := _is_terminal_in_view()
+	if not _death_screen_active:
+		_wake_from_idle_owo()
+	_run_bios_prev_text = log_output.text
+	log_output.process_mode = Node.PROCESS_MODE_ALWAYS # keeps the Discord link clickable
+	_set_bios_open(true)
+	if on_tablet and _startup_phase == StartupPhase.NONE:
+		var tab := get_tree().root.find_child("Tablet3D", true, false)
+		if tab != null and tab.has_method("begin_menu_pose"):
+			tab.begin_menu_pose()
+	return on_tablet
+
+func close_run_bios() -> void:
+	if _bios_open:
+		_set_bios_open(false)
+	log_output.process_mode = Node.PROCESS_MODE_INHERIT
+	if _death_screen_active:
+		log_output.text = _run_bios_prev_text
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("end_menu_pose"):
+		tab.end_menu_pose()
+
+## Same keys as in _input() with the BIOS open. Returns false once the BIOS has closed itself.
+func run_bios_key(k: InputEventKey) -> bool:
+	if k.echo and k.keycode in [KEY_F10, KEY_Q, KEY_ESCAPE, KEY_F, KEY_F11]:
+		return true
+	if k.keycode == KEY_F11 or (not k.ctrl_pressed and not k.alt_pressed and (k.keycode == KEY_F or k.physical_keycode == KEY_F)):
+		_toggle_window_fullscreen()
+	elif k.keycode == KEY_ESCAPE:
+		_set_bios_open(false)
+	else:
+		_handle_bios_input(k)
+	return _bios_open
+
 func _bios_digit_from_key(k: InputEventKey) -> String:
 	if k.keycode >= KEY_0 and k.keycode <= KEY_9:
 		return str(k.keycode - KEY_0)
@@ -2928,7 +3032,7 @@ func _bios_digit_from_key(k: InputEventKey) -> String:
 
 func _bios_row_count() -> int:
 	match _bios_tab:
-		0: return 3 # Aspect Ratio, Music Volume, SFX Volume
+		0: return 4 # Aspect Ratio, FOV, Music Volume, SFX Volume
 		1: return 2 # End-Turn Keyword, Terminal Mouse
 		_: return 0 # Aliases list (read-only view for now)
 
@@ -3013,8 +3117,10 @@ func _bios_adjust(dir: int) -> void:
 		if _bios_row == 0:
 			Settings.set_aspect_mode("16:9" if Settings.aspect_mode == "4:3" else "4:3")
 		elif _bios_row == 1:
-			Settings.set_music_volume(Settings.music_volume + dir * 0.05)
+			Settings.set_fov(Settings.fov + dir * Settings.FOV_STEP)
 		elif _bios_row == 2:
+			Settings.set_music_volume(Settings.music_volume + dir * 0.05)
+		elif _bios_row == 3:
 			Settings.set_sfx_volume(Settings.sfx_volume + dir * 0.05)
 	elif _bios_tab == 1:
 		if _bios_row == 0:
@@ -3049,6 +3155,7 @@ func _redraw_bios() -> void:
 	if _bios_tab == 0:
 		var rows := [
 			["Aspect Ratio ", "< %s >" % Settings.aspect_mode],
+			["Field of View", "< %d >" % int(Settings.fov)],
 			["Music Volume ", _bios_slider(Settings.music_volume)],
 			["SFX Volume   ", _bios_slider(Settings.sfx_volume)],
 		]
@@ -4005,3 +4112,372 @@ func _trigger_emma_rage_quit_ending() -> void:
 	if flat != null and flat.has_method("enter_flat_demo_ending"):
 		flat.enter_flat_demo_ending()
 
+
+# --- Enemy turn with the tablet parry QTE ---------------------------------------
+# After the player ends a turn in a fight, each enemy attacks in turn: wind-up -> "!" cue
+# -> lunge -> impact. F inside the window (ParryTiming) parries with the tablet (0 DMG);
+# When EVERY attack of the turn was parried, F again within COUNTER_WINDOW smashes all the
+# enemies with the tablet in both hands. Damage is only applied when each attack resolves
+# (GameplayLoop phases). EnemyTurnScale shows the order and the time of the attacks.
+# Headless runs and rooms without a visible 3D stage fall back to the instant end_turn.
+
+const ParryTiming = preload("res://scripts/systems/ParryTiming.gd")
+const EnemyTurnScaleScript = preload("res://scripts/ui/EnemyTurnScale.gd")
+
+const TUT_ATTACKER := -2 ## Meowbert in the tutorial fight (RoomStage3D.MEOWBERT_SLOT)
+
+enum EnemyPhaseStage { ATTACK, COUNTER_WAIT, COUNTER_SWING, RECOVER }
+
+var _ep_active: bool = false
+var _ep_phase: Dictionary = {}
+var _ep_queue: Array[int] = []
+var _ep_impacts: Dictionary = {} ## attacker index -> its impact time, rolled at the start of the turn
+var _ep_results: Array[Dictionary] = [] ## attacks already over: {"idx", "parried"}
+var _ep_all_parried: bool = true ## still true after the last attack = the smash is open
+var _ep_recover_len: float = 0.45
+var _ep_smashed: bool = false
+var _ep_attacker: int = -1
+var _ep_stage: int = EnemyPhaseStage.ATTACK
+var _ep_t: float = 0.0
+var _ep_impact_t: float = 1.0
+var _ep_cue_shown: bool = false
+var _ep_strike_started: bool = false
+var _ep_locked_out: bool = false
+var _ep_resolved: bool = false
+var _ep_can_parry: bool = false
+var _ep_music_if_done: bool = false
+var _ep_stage3d: Node = null
+var _ep_tablet: Node = null
+var _parry_tip_shown: bool = false
+
+func is_enemy_phase_active() -> bool:
+	return _ep_active
+
+func _enemy_phase_qte_available(s3d: Node) -> bool:
+	if DisplayServer.get_name() == "headless" or s3d == null or not s3d.has_method("begin_enemy_attack"):
+		return false
+	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false) as Control
+	return r3d_cont != null and r3d_cont.is_visible_in_tree()
+
+## Ends the player's turn (`;` or an auto-ending action). Returns true if the player
+## died during an instant resolution, so the caller can stop like before.
+func _start_enemy_turn(music_if_done: bool) -> bool:
+	if _ep_active:
+		return false
+	var phase: Dictionary = GameplayLoop.begin_enemy_turn(RunState)
+	for l in phase["lines"]:
+		_append_log(str(l))
+	var attackers: Array = phase["attackers"]
+	var s3d := get_tree().root.find_child("RoomStage3D", true, false)
+	if str(phase["mode"]) != "combat" or attackers.is_empty() or not _enemy_phase_qte_available(s3d):
+		for idx in attackers:
+			for l in GameplayLoop.resolve_enemy_attack(RunState, int(idx), ParryTiming.OUTCOME_HIT)["lines"]:
+				_append_log(str(l))
+		var died := _finish_enemy_turn(phase, music_if_done)
+		var cur := RunState.get_current_room()
+		if not died and not attackers.is_empty() and s3d != null and cur != null and not cur.completed and RunState.enemy_hp > 0 and s3d.has_method("play_enemy_attack"):
+			s3d.play_enemy_attack()
+		return died
+	_ep_begin(phase, s3d, music_if_done)
+	return false
+
+func _ep_is_tutorial() -> bool:
+	return str(_ep_phase.get("mode", "")) == "tutorial"
+
+func _ep_begin(phase: Dictionary, s3d: Node, music_if_done: bool) -> void:
+	var attackers: Array = phase["attackers"]
+	_ep_active = true
+	_ep_phase = phase
+	_ep_smashed = false
+	_ep_music_if_done = music_if_done
+	_ep_queue.clear()
+	_ep_impacts.clear()
+	_ep_results.clear()
+	_ep_all_parried = true
+	for idx in attackers:
+		_ep_queue.append(int(idx))
+		_ep_impacts[int(idx)] = ParryTiming.impact_time(_ep_enemy_id(int(idx)), randf())
+	_ep_stage3d = s3d
+	_ep_tablet = get_tree().root.find_child("Tablet3D", true, false)
+	if _ep_tablet != null and _ep_tablet.has_method("enter_combat_stance"):
+		_ep_tablet.enter_combat_stance()
+	if not _parry_tip_shown and not _ep_is_tutorial():
+		_parry_tip_shown = true
+		_append_log("[color=#7fa889][tip] Enemy turn: press [b]F[/b] when [color=yellow]![/color] flashes to parry with your tablet. The scale on top shows who strikes and when. Parry [b]all[/b] attacks, then [b]F[/b] again smashes every enemy.[/color]")
+	_ep_next_attack()
+	_queue_redraw()
+
+func _ep_s3d_ok() -> bool:
+	return _ep_stage3d != null and is_instance_valid(_ep_stage3d)
+
+func _ep_tablet_call(method: String, args: Array = []) -> void:
+	if _ep_tablet != null and is_instance_valid(_ep_tablet) and _ep_tablet.has_method(method):
+		_ep_tablet.callv(method, args)
+
+func _ep_s3d_call(method: String, args: Array = []) -> Variant:
+	if _ep_s3d_ok() and _ep_stage3d.has_method(method):
+		return _ep_stage3d.callv(method, args)
+	return null
+
+func _ep_wide() -> bool:
+	return bool(_ep_phase.get("wide_parry", false))
+
+func _ep_go(stage: int) -> void:
+	_ep_stage = stage
+	_ep_t = 0.0
+
+func _ep_enemy_id(idx: int) -> String:
+	return "meowbert" if idx == TUT_ATTACKER else GameplayLoop.attacker_enemy_id(RunState, idx)
+
+func _ep_can_attack(idx: int) -> bool:
+	if idx == TUT_ATTACKER:
+		return _tut_meow_hp > 0
+	if idx < 0:
+		return RunState.enemy_hp > 0
+	return idx < RunState.combat_enemies.size() and int(RunState.combat_enemies[idx].get("hp", 0)) > 0
+
+func _ep_next_attack() -> void:
+	while not _ep_queue.is_empty() and RunState.hp > 0:
+		var idx: int = _ep_queue.pop_front()
+		if not _ep_can_attack(idx):
+			continue
+		_ep_attacker = idx
+		_ep_impact_t = float(_ep_impacts.get(idx, 1.0))
+		_ep_cue_shown = false
+		_ep_strike_started = false
+		_ep_locked_out = false
+		_ep_resolved = false
+		_ep_can_parry = _ep_tablet != null and is_instance_valid(_ep_tablet) and _ep_tablet.has_method("can_parry") and bool(_ep_tablet.can_parry())
+		_ep_go(EnemyPhaseStage.ATTACK)
+		if _ep_s3d_call("begin_enemy_attack", [idx, _ep_impact_t - ParryTiming.STRIKE_TIME]) != true:
+			# Nothing on screen to read the timing from: the attack simply lands.
+			_ep_land_hit()
+			continue
+		AudioManager.play_sfx("enemy_windup", 0.05)
+		return
+	_ep_end()
+
+func _ep_resolve(outcome: String) -> Dictionary:
+	_ep_resolved = true
+	var parried := outcome == ParryTiming.OUTCOME_PARRY
+	_ep_results.append({"idx": _ep_attacker, "parried": parried})
+	if not parried:
+		_ep_all_parried = false
+	var res: Dictionary
+	if not _ep_is_tutorial():
+		res = GameplayLoop.resolve_enemy_attack(RunState, _ep_attacker, outcome)
+	elif parried:
+		res = {"taken": 0, "lines": ["[color=aqua]PARRY! Meowbert's swipe bounces off your tablet (0 DMG).[/color]"]}
+	else:
+		res = _tut_take_hit()
+	for l in res["lines"]:
+		_append_log(str(l))
+	return res
+
+func _ep_land_hit() -> void:
+	var res := _ep_resolve(ParryTiming.OUTCOME_HIT)
+	if int(res.get("taken", 0)) > 0:
+		AudioManager.play_sfx("take_damage", 0.06)
+	else:
+		AudioManager.play_sfx("defend_block", 0.06)
+	_ep_tablet_call("play_hit_recoil")
+
+func _tick_enemy_phase(delta: float) -> void:
+	if _startup_phase != StartupPhase.NONE or _death_screen_active or _bios_open:
+		_ep_abort()
+		return
+	_ep_t += delta
+	match _ep_stage:
+		EnemyPhaseStage.ATTACK:
+			if not _ep_cue_shown and _ep_t >= _ep_impact_t - ParryTiming.CUE_LEAD:
+				_ep_cue_shown = true
+				_ep_s3d_call("show_parry_cue", ["!", Color(1.0, 0.86, 0.2)])
+			if not _ep_strike_started and _ep_t >= _ep_impact_t - ParryTiming.STRIKE_TIME:
+				_ep_strike_started = true
+				_ep_s3d_call("play_enemy_strike", [ParryTiming.STRIKE_TIME])
+			if _ep_t >= _ep_impact_t + ParryTiming.window(_ep_wide()).y:
+				_ep_s3d_call("hide_parry_cue")
+				_ep_s3d_call("play_enemy_hit_landed")
+				_ep_land_hit()
+				_ep_recover(ParryTiming.RECOVER_TIME)
+		EnemyPhaseStage.COUNTER_WAIT:
+			if _ep_t >= ParryTiming.COUNTER_WINDOW:
+				_ep_tablet_call("play_parry_release")
+				_ep_recover(ParryTiming.RECOVER_TIME)
+		EnemyPhaseStage.COUNTER_SWING:
+			if not _ep_resolved and _ep_t >= ParryTiming.SWING_HIT_TIME:
+				_ep_resolved = true
+				_ep_smashed = true
+				var res: Dictionary
+				if _ep_is_tutorial():
+					var cat_dmg := ParryTiming.counter_damage(RunState.base_atk)
+					_tut_meow_hp = maxi(0, _tut_meow_hp - cat_dmg)
+					res = {"dmg": cat_dmg, "lines": ["[color=aqua]COUNTER! Tablet smash hits Meowbert for %d DMG (%d/%d HP).[/color]" % [cat_dmg, _tut_meow_hp, _tut_meow_max_hp]]}
+					_ep_s3d_call("play_enemy_countered")
+				else:
+					res = GameplayLoop.resolve_group_counter(RunState)
+					_ep_s3d_call("play_all_enemies_countered")
+				for l in res["lines"]:
+					_append_log(str(l))
+				AudioManager.play_sfx("tablet_smash", 0.04)
+				var hit_fx := get_tree().root.find_child("HitFxOverlay", true, false)
+				if hit_fx != null and hit_fx.has_method("play_hit_fx"):
+					hit_fx.play_hit_fx("", int(res["dmg"]))
+			if _ep_t >= ParryTiming.SWING_TOTAL:
+				_ep_recover(ParryTiming.RECOVER_TIME)
+		EnemyPhaseStage.RECOVER:
+			if _ep_t >= _ep_recover_len:
+				_ep_s3d_call("end_enemy_attack", [false])
+				if not _ep_is_tutorial():
+					_sync_dead_enemies_3d()
+				_ep_next_attack()
+
+func _ep_recover(sec: float) -> void:
+	_ep_recover_len = sec
+	_ep_go(EnemyPhaseStage.RECOVER)
+
+## F during the enemy turn.
+func _on_parry_key() -> void:
+	match _ep_stage:
+		EnemyPhaseStage.ATTACK:
+			if _ep_locked_out or _ep_resolved or not _ep_can_parry:
+				return
+			var verdict := ParryTiming.judge_press(_ep_t, _ep_impact_t, _ep_wide())
+			if verdict == ParryTiming.PRESS_EARLY:
+				_ep_locked_out = true
+				AudioManager.play_sfx("parry_whiff", 0.08)
+				_ep_tablet_call("play_parry_whiff")
+			elif verdict == ParryTiming.PRESS_PARRY:
+				AudioManager.play_sfx("parry", 0.05)
+				_ep_s3d_call("play_enemy_parried")
+				_ep_s3d_call("hide_parry_cue") # the raised tablet shows its own "F!" prompt
+				_ep_resolve(ParryTiming.OUTCOME_PARRY)
+				var smash_open := _ep_all_parried and not _ep_queue.any(_ep_can_attack)
+				_ep_tablet_call("play_parry_block", [smash_open])
+				if smash_open:
+					_ep_go(EnemyPhaseStage.COUNTER_WAIT)
+				else:
+					# the next enemy keeps its place on the turn scale, however early F was pressed
+					_ep_recover(_ep_impact_t - _ep_t + ParryTiming.gap(_ep_wide()))
+		EnemyPhaseStage.COUNTER_WAIT:
+			_ep_tablet_call("play_counter_swing", [ParryTiming.SWING_HIT_TIME, ParryTiming.SWING_TOTAL, not _ep_is_tutorial() and _living_enemy_count() > 1])
+			_ep_resolved = false
+			_ep_go(EnemyPhaseStage.COUNTER_SWING)
+
+func _ep_end() -> void:
+	_ep_active = false
+	_ep_queue.clear()
+	var phase := _ep_phase
+	var tutorial := _ep_is_tutorial()
+	_ep_phase = {}
+	_ep_s3d_call("end_enemy_attack", [false])
+	if tutorial:
+		_finish_tutorial_enemy_turn(_ep_all_parried, _ep_smashed, _ep_locked_out)
+	else:
+		_finish_enemy_turn(phase, _ep_music_if_done)
+	_ep_stage3d = null
+	_ep_tablet = null
+	_queue_redraw()
+
+## Drops an enemy turn that can no longer finish (menu / death screen took over).
+func _ep_abort() -> void:
+	_ep_active = false
+	_ep_queue.clear()
+	_ep_phase = {}
+	_ep_s3d_call("end_enemy_attack", [true])
+	_ep_tablet_call("reset_combat_pose")
+	_ep_stage3d = null
+	_ep_tablet = null
+
+func _living_enemy_count() -> int:
+	if RunState.combat_enemies.is_empty():
+		return 1 if RunState.enemy_hp > 0 else 0
+	return RunState.combat_enemies.filter(func(ce: Dictionary) -> bool: return int(ce.get("hp", 0)) > 0).size()
+
+## The scale lives over the room view and the raised tablet, not on the tablet screen.
+func _build_turn_scale() -> void:
+	if not is_inside_tree():
+		return
+	var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+	if tab_cont == null or tab_cont.get_parent().has_node("EnemyTurnScale"):
+		return
+	var turn_scale := EnemyTurnScaleScript.new()
+	turn_scale.source = self
+	tab_cont.add_sibling(turn_scale)
+
+func _turn_scale_item(idx: int, t: float) -> Dictionary:
+	var id := _ep_enemy_id(idx)
+	var item := {"n": maxi(idx, 0) + 1, "id": id, "t": t, "name": id.replace("_", " "), "atk": 0}
+	if idx >= 0 and idx < RunState.combat_enemies.size():
+		item["name"] = str(RunState.combat_enemies[idx].get("name", item["name"]))
+		item["atk"] = int(RunState.combat_enemies[idx].get("atk", 0))
+	elif idx == TUT_ATTACKER:
+		item["atk"] = _tut_meow_atk
+	return item
+
+## What EnemyTurnScale draws; {} = hide it. During the player's turn it is a preview of the
+## next enemy turn (average wind-ups), during the enemy turn the real times count down.
+## "items" = attacks to come ("t" = seconds to the impact), "done" = attacks already over.
+func get_turn_scale() -> Dictionary:
+	if _startup_phase != StartupPhase.NONE or _bios_open or _room_loading or not (_tut_phase in [TutPhase.OFF, TutPhase.FIGHT]) or _is_any_modal_active():
+		return {}
+	var items: Array[Dictionary] = []
+	if _ep_active:
+		var out := {"live": true, "items": items, "window": ParryTiming.window(_ep_wide()), "all_parried": _ep_all_parried, "smash": -1.0, "swing": false}
+		var done: Array[Dictionary] = []
+		for r in _ep_results:
+			var d := _turn_scale_item(int(r["idx"]), 0.0)
+			d["parried"] = bool(r["parried"])
+			done.append(d)
+		out["done"] = done
+		var lead := 0.0
+		match _ep_stage:
+			EnemyPhaseStage.ATTACK:
+				items.append(_turn_scale_item(_ep_attacker, _ep_impact_t - _ep_t))
+				lead = _ep_impact_t - _ep_t + ParryTiming.gap(_ep_wide())
+			EnemyPhaseStage.RECOVER:
+				lead = _ep_recover_len - _ep_t
+			EnemyPhaseStage.COUNTER_WAIT:
+				out["smash"] = clampf(1.0 - _ep_t / ParryTiming.COUNTER_WINDOW, 0.0, 1.0)
+			EnemyPhaseStage.COUNTER_SWING:
+				out["swing"] = true
+		var next := _ep_queue.filter(_ep_can_attack)
+		var times := ParryTiming.schedule(next.map(func(i: int) -> float: return float(_ep_impacts.get(i, 1.0))), _ep_wide(), lead)
+		for i in range(next.size()):
+			items.append(_turn_scale_item(int(next[i]), times[i]))
+		return out
+	if _tut_phase == TutPhase.FIGHT:
+		items.append(_turn_scale_item(TUT_ATTACKER, ParryTiming.impact_time(_ep_enemy_id(TUT_ATTACKER), 0.5)))
+		return {"live": false, "items": items, "done": [], "window": ParryTiming.window(true), "stunned": []}
+	var room := RunState.get_current_room()
+	if current_mode != "attack" or room == null or room.completed or not GameplayLoop._is_fight_room(room) or _living_enemy_count() == 0:
+		return {}
+	var order: Array[int] = []
+	var stunned: Array[int] = []
+	if RunState.combat_enemies.is_empty():
+		order.append(-1)
+	for i in range(RunState.combat_enemies.size()):
+		var ce: Dictionary = RunState.combat_enemies[i]
+		if int(ce.get("hp", 0)) > 0:
+			if int(ce.get("stun_turns", 0)) > 0:
+				stunned.append(i + 1)
+			else:
+				order.append(i)
+	var wide: bool = RunState.player_parry_active
+	var plan := ParryTiming.schedule(order.map(func(i: int) -> float: return ParryTiming.impact_time(GameplayLoop.attacker_enemy_id(RunState, i), 0.5)), wide)
+	for i in range(order.size()):
+		items.append(_turn_scale_item(order[i], plan[i]))
+	return {"live": false, "items": items, "done": [], "window": ParryTiming.window(wide), "stunned": stunned}
+
+func _finish_enemy_turn(phase: Dictionary, music_if_done: bool) -> bool:
+	for l in GameplayLoop.finish_enemy_turn(RunState, phase):
+		_append_log(l)
+	_sync_dead_enemies_3d()
+	var room := RunState.get_current_room()
+	if room != null and room.completed and (music_if_done or str(phase.get("mode", "")) == "combat"):
+		AudioManager.play_music(AudioManager.pick_explore_track(), 0.85, true)
+	if RunState.hp <= 0:
+		_trigger_player_death()
+		_redraw()
+		return true
+	return false

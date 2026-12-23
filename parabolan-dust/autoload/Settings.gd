@@ -19,9 +19,15 @@ const ASPECT_ALIASES := {
 }
 
 const END_TURN_OPTIONS: Array[String] = [";", "end", "done"]
+## Vertical FOV of the room camera, in degrees. The flat keeps its own wider base and shifts with it.
+const FOV_MIN := 40.0
+const FOV_MAX := 76.0
+const FOV_STEP := 2.0
+const FOV_DEFAULT := 52.0
 const DEV_SUDO_CODE: String = "00220011"
 
 var aspect_mode: String = "4:3"
+var fov: float = FOV_DEFAULT
 var music_volume: float = 0.80
 var sfx_volume: float = 0.85
 var end_turn_key: String = ";"
@@ -76,6 +82,11 @@ func set_aspect_mode(mode: String) -> void:
 	aspect_mode = canonical
 	_save_settings()
 	aspect_changed.emit(ASPECT_RATIOS[canonical], canonical)
+	settings_changed.emit()
+
+func set_fov(val: float) -> void:
+	fov = clampf(val, FOV_MIN, FOV_MAX)
+	_save_settings()
 	settings_changed.emit()
 
 func set_music_volume(val: float) -> void:
@@ -154,6 +165,7 @@ func _apply_audio_and_controls() -> void:
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display", "aspect_mode", aspect_mode)
+	cfg.set_value("display", "fov", fov)
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("controls", "end_turn_key", end_turn_key)
@@ -171,6 +183,7 @@ func _load_settings() -> void:
 		var canonical: String = ASPECT_ALIASES.get(saved, saved)
 		if ASPECT_RATIOS.has(canonical):
 			aspect_mode = canonical
+		fov = clampf(float(cfg.get_value("display", "fov", FOV_DEFAULT)), FOV_MIN, FOV_MAX)
 		music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.80)), 0.0, 1.0)
 		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 		end_turn_key = str(cfg.get_value("controls", "end_turn_key", ";"))
