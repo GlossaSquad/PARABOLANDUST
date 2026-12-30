@@ -861,10 +861,11 @@ static func attacker_enemy_id(run_state: Node, idx: int) -> String:
 	return room.enemy_id if room != null else ""
 
 ## Enemy turn, phase 2: one attack. outcome is ParryTiming.OUTCOME_HIT (normal damage) or
-## OUTCOME_PARRY (deflected by the tablet, 0 DMG). Returns {"lines", "taken", "killed"}.
+## OUTCOME_PARRY (deflected by the tablet, 0 DMG). Returns {"lines", "taken", "killed",
+## "broke_tablet": this strike smashed the tablet}.
 static func resolve_enemy_attack(run_state: Node, idx: int, outcome: String) -> Dictionary:
 	var lines: Array[String] = []
-	var res := {"lines": lines, "taken": 0, "killed": false}
+	var res := {"lines": lines, "taken": 0, "killed": false, "broke_tablet": false}
 	var room: RoomData = run_state.get_current_room()
 	if room == null:
 		return res
@@ -881,7 +882,10 @@ static func resolve_enemy_attack(run_state: Node, idx: int, outcome: String) -> 
 		var ce_name := str(ce.get("name", ""))
 		if parried:
 			run_state.parry_char_debt += ParryTiming.PARRY_CHAR_COST
-			lines.append("[color=aqua]PARRY! %d) %s's attack bounces off your tablet (0 DMG).[/color]" % [idx + 1, ce_name])
+			if run_state.tablet_broken:
+				lines.append("[color=aqua]PARRY! %s rips your paper instead of you (0 DMG).[/color]" % ce_name)
+			else:
+				lines.append("[color=aqua]PARRY! %d) %s's attack bounces off your tablet (0 DMG).[/color]" % [idx + 1, ce_name])
 		else:
 			var incoming: int = int(ce.get("atk", 5))
 			if run_state.has_passive_tag("flat_dr_2"):
@@ -902,6 +906,7 @@ static func resolve_enemy_attack(run_state: Node, idx: int, outcome: String) -> 
 				if was_alive_r and int(ce["hp"]) <= 0:
 					res["killed"] = true
 					lines.append("[color=lime][KILLED] [%s] %s![/color]" % [str(ce.get("code", str(idx + 1))), ce_name])
+		_break_tablet_if_trap(run_state, room, ce_name, res)
 		run_state.sync_legacy_enemy_fields()
 		return res
 
@@ -925,6 +930,14 @@ static func resolve_enemy_attack(run_state: Node, idx: int, outcome: String) -> 
 	res["taken"] = taken_l
 	lines.append("[color=red]%s attacks for %d DMG (blocked %d) -> HP %d/%d[/color]" % [e.display_name_key, taken_l, blocked_l, run_state.hp, run_state.max_hp])
 	return res
+
+## The trap room: the first strike smashes the tablet, parried or not.
+static func _break_tablet_if_trap(run_state: Node, room: RoomData, enemy_name: String, res: Dictionary) -> void:
+	if not room.breaks_tablet or run_state.tablet_broken:
+		return
+	run_state.tablet_broken = true
+	res["broke_tablet"] = true
+	res["lines"].append("[color=red]CRACK! %s smashed your tablet to pieces![/color]" % enemy_name)
 
 ## The reward for parrying every attack of the enemy turn: one two-handed tablet smash that
 ## hits every living enemy (stunned ones too) for ParryTiming.counter_damage.
@@ -1004,6 +1017,9 @@ static func finish_enemy_turn(run_state: Node, phase: Dictionary) -> Array[Strin
 static func _on_enemy_defeated(run_state: Node, room: RoomData, e: EnemyData, lines: Array[String]) -> void:
 	room.completed = true
 	run_state.char_limit_override = 0
+	if run_state.tablet_broken:
+		run_state.tablet_broken = false
+		lines.append("[color=aqua]You tape the tablet back together. It boots. Barely.[/color]")
 	var base_coins := e.money_drop
 	if not run_state.combat_enemies.is_empty():
 		base_coins = 0
@@ -1581,6 +1597,9 @@ static func _handle_fight_talk(run_state: Node, room: RoomData) -> Dictionary:
 	var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
 	if e == null:
 		return {"ok": false, "bad": false, "free_action": true, "lines": ["No one here to talk to."]}
+	if room.breaks_tablet:
+		var why := "%s can't read your handwriting." if run_state.tablet_broken else "%s isn't listening. It's staring at your tablet."
+		return {"ok": true, "free_action": true, "lines": ["[color=yellow]%s[/color]" % (why % e.display_name_key)]}
 	if e.is_boss or not _is_talkable_enemy(e.id):
 		return {"ok": true, "free_action": true, "lines": ["[color=yellow]%s refuses to listen.[/color]" % e.display_name]}
 	var lines: Array[String] = [
@@ -1593,7 +1612,7 @@ static func _handle_fight_talk(run_state: Node, room: RoomData) -> Dictionary:
 static func _handle_fight_reply(run_state: Node, room: RoomData, choice_arg: String) -> Dictionary:
 	var db := _get_game_db(run_state)
 	var e: EnemyData = db.enemies.get(room.enemy_id, null) if db != null else null
-	if e == null or e.is_boss or not _is_talkable_enemy(e.id):
+	if e == null or e.is_boss or room.breaks_tablet or not _is_talkable_enemy(e.id):
 		return {"ok": false, "bad": false, "free_action": true, "lines": ["[color=yellow]It won't listen.[/color]"]}
 	var ch := choice_arg.strip_edges().to_lower()
 	if ch == "1" or ch == "spare" or ch == "leave":

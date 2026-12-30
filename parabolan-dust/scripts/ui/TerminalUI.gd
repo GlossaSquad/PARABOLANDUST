@@ -12,6 +12,7 @@ const DoorBossChase = preload("res://scripts/systems/DoorBossChase.gd")
 const Win95BsodDesktopScript = preload("res://scripts/ui/Win95BsodDesktop.gd")
 const GameMakerMinigameScript = preload("res://scripts/ui/GameMakerMinigame.gd")
 const PencilPaperBossScript = preload("res://scripts/ui/PencilPaperBoss.gd")
+const PaperTerminalScript = preload("res://scripts/ui/PaperTerminal.gd")
 const FlatHub3DScript = preload("res://scripts/rooms/FlatHub3D.gd")
 const MeowbertTutorialOverlayScript = preload("res://scripts/ui/MeowbertTutorialOverlay.gd")
 const RoomStage3DScript = preload("res://scripts/rooms/RoomStage3D.gd")
@@ -238,6 +239,8 @@ func _sync_hidden_subviewports() -> void:
 func _process(delta: float) -> void:
 	if _ep_active:
 		_tick_enemy_phase(delta)
+	if _paper_state != PaperState.OFF:
+		_tick_paper_mode(delta)
 	_cursor_timer += delta
 	if _cursor_timer >= 0.45:
 		_cursor_timer = 0.0
@@ -402,7 +405,7 @@ func _wake_from_idle_owo() -> void:
 		_redraw()
 
 func _tick_idle_owo(delta: float) -> void:
-	if _is_any_modal_active():
+	if _is_any_modal_active() or _paper_state != PaperState.OFF:
 		_idle_seconds = 0.0
 		return
 	_idle_seconds += delta
@@ -543,7 +546,10 @@ func _input(event: InputEvent) -> void:
 
 	match k.keycode:
 		KEY_ENTER, KEY_KP_ENTER:
-			_submit_current()
+			if _paper_state == PaperState.WRITING:
+				_submit_from_paper()
+			else:
+				_submit_current()
 			get_viewport().set_input_as_handled()
 		KEY_LEFT:
 			if _cursor_pos > 0:
@@ -567,13 +573,13 @@ func _input(event: InputEvent) -> void:
 			if _cursor_pos > 0:
 				_input_buf = _input_buf.substr(0, _cursor_pos - 1) + _input_buf.substr(_cursor_pos)
 				_cursor_pos -= 1
-				AudioManager.play_sfx("key_type", 0.08, 0.09)
+				_play_type_sfx()
 				_reset_blink()
 			get_viewport().set_input_as_handled()
 		KEY_DELETE:
 			if _cursor_pos < _input_buf.length():
 				_input_buf = _input_buf.substr(0, _cursor_pos) + _input_buf.substr(_cursor_pos + 1)
-				AudioManager.play_sfx("key_type", 0.08, 0.09)
+				_play_type_sfx()
 				_reset_blink()
 			get_viewport().set_input_as_handled()
 		KEY_UP:
@@ -599,9 +605,15 @@ func _input(event: InputEvent) -> void:
 				var ch := char(k.unicode)
 				_input_buf = _input_buf.substr(0, _cursor_pos) + ch + _input_buf.substr(_cursor_pos)
 				_cursor_pos += 1
-				AudioManager.play_sfx("key_type", 0.08, 0.09)
+				_play_type_sfx()
 				_reset_blink()
 				get_viewport().set_input_as_handled()
+
+func _play_type_sfx() -> void:
+	if _paper_state == PaperState.WRITING:
+		AudioManager.play_sfx("pen_write", 0.12)
+	else:
+		AudioManager.play_sfx("key_type", 0.08, 0.09)
 
 func _reset_blink() -> void:
 	_cursor_on = true
@@ -754,7 +766,8 @@ func _submit_current() -> void:
 		_append_log("[color=red][BLOCKED] %s Remove %d chars.[/color]" % [parsed["error"], parsed["excess"]])
 		return
 
-	AudioManager.play_sfx("key_enter", 0.04, 0.12)
+	if _paper_state == PaperState.OFF:
+		AudioManager.play_sfx("key_enter", 0.04, 0.12)
 
 	var trimmed_cmd := raw_text.strip_edges()
 	_last_raw_submitted = trimmed_cmd
@@ -1627,6 +1640,7 @@ func _trigger_player_death() -> void:
 		return
 	_death_screen_active = true
 	_death_can_restart = false
+	_drop_paper_mode() # the menu after the blackout needs a working tablet
 	_startup_transition_id += 1
 	_owo_active = false
 	if _ep_active:
@@ -1904,6 +1918,8 @@ func _execute_free_command(verb: String, args: Array) -> void:
 		AudioManager.play_sfx("bad_command")
 		_append_log("[color=red]Permission denied: '%s' requires sudo rights outside a Rhythm Phantom encounter.[/color]" % verb)
 		return
+	if verb in ["boss", "@boss", "fnf", "@fnf", "@door", "@edmerge", "@flat", "@maker", "@idle"]:
+		_drop_paper_mode() # these take the screen or the tablet over
 	match verb:
 		"call", "nyanbert":
 			var target := str(args[0]).strip_edges().to_lower() if not args.is_empty() else ("nyanbert" if verb == "nyanbert" else "")
@@ -2023,6 +2039,15 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						pb.start_boss()
 				"emma", "mom":
 					_start_emma_final_boss()
+				"tablet", "breaker":
+					var tres := RunState.debug_spawn_tablet_breaker(str(args[1]).to_lower() if args.size() >= 2 else "")
+					if bool(tres["ok"]):
+						current_mode = "attack"
+						_apply_current_run_room_3d()
+						for l in GameplayLoop.describe_room(RunState):
+							_append_log(l)
+					else:
+						_append_log("[color=red]%s[/color]" % str(tres["msg"]))
 				"maker", "gamemaker":
 					if _is_tablet_fullscreen:
 						_set_tablet_fullscreen(false, true)
@@ -2030,7 +2055,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					_append_log("[color=aqua][NYANBERT'S GAME MAKER] Make me a game right now, human![/color]")
 					gm_b.start_minigame()
 				_:
-					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma | maker>[/color]")
+					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma | maker | tablet [enemy]>[/color]")
 		"@maker":
 			if _is_tablet_fullscreen:
 				_set_tablet_fullscreen(false, true)
@@ -2288,7 +2313,11 @@ func _execute_free_command(verb: String, args: Array) -> void:
 			if tab and tab.has_method("toggle_flip"):
 				tab.toggle_flip()
 		"bios", "@bios":
-			_set_bios_open(true)
+			var pause_menu := get_tree().root.find_child("VhsPauseOverlay", true, false) if _paper_state != PaperState.OFF else null
+			if pause_menu != null: # no screen in the hands: the same menu as with F10
+				pause_menu.open_settings.call_deferred()
+			else:
+				_set_bios_open(true)
 		"@rareintro":
 			_start_intro_sequence(true)
 		"@intro":
@@ -2655,6 +2684,7 @@ func _apply_current_run_room_3d() -> void:
 	if room == null:
 		return
 	_leave_meowbert_behind()
+	_sync_tablet_tape()
 	var stage2d := get_tree().root.find_child("RoomStage2D", true, false)
 	var r3d_cont := get_tree().root.find_child("Room3DContainer", true, false)
 	var stage3d := get_tree().root.find_child("RoomStage3D", true, false)
@@ -2934,6 +2964,8 @@ func _redraw() -> void:
 		else:
 			starter_hint = "\n[left][color=#5a7a62][font_size=12]try: look | inspect | talk | inv | enter forward | help[/font_size][/color][/left]"
 	_set_log_text("\n".join(_lines) + "\n" + live_line + starter_hint)
+	if _paper_state == PaperState.WRITING:
+		_sync_paper(rem_chars, over)
 
 
 # --- Scrollback ------------------------------------------------------------
@@ -2972,6 +3004,9 @@ func _update_log_scroll_lock() -> void:
 
 func _scroll_log_page(dir: int) -> void:
 	if log_output == null:
+		return
+	if _paper_state == PaperState.WRITING:
+		_paper.scroll_log(dir)
 		return
 	var sb := log_output.get_v_scroll_bar()
 	if sb == null:
@@ -3063,6 +3098,8 @@ func open_run_bios() -> bool:
 	_run_bios_prev_text = log_output.text
 	log_output.process_mode = Node.PROCESS_MODE_ALWAYS # keeps the Discord link clickable
 	_set_bios_open(true)
+	if _paper_state == PaperState.WRITING:
+		_paper.visible = false # the menu is on the tablet as always, smashed or not
 	if on_tablet and _startup_phase == StartupPhase.NONE:
 		var tab := get_tree().root.find_child("Tablet3D", true, false)
 		if tab != null and tab.has_method("begin_menu_pose"):
@@ -3078,10 +3115,15 @@ func close_run_bios() -> void:
 	var tab := get_tree().root.find_child("Tablet3D", true, false)
 	if tab != null and tab.has_method("end_menu_pose"):
 		tab.end_menu_pose()
+	if _paper_state == PaperState.WRITING:
+		_paper.visible = not _paper.covered
 
 ## Same keys as in _input() with the BIOS open. Returns false once the BIOS has closed itself.
 func run_bios_key(k: InputEventKey) -> bool:
 	if k.echo and k.keycode in [KEY_F10, KEY_Q, KEY_ESCAPE, KEY_F, KEY_F11]:
+		return true
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("zoom_menu") and bool(tab.zoom_menu(k)):
 		return true
 	if k.keycode == KEY_F11 or (not k.ctrl_pressed and not k.alt_pressed and (k.keycode == KEY_F or k.physical_keycode == KEY_F)):
 		_toggle_window_fullscreen()
@@ -3566,6 +3608,7 @@ func _show_intro_logo(show_logo: bool) -> void:
 
 
 func _reset_tablet_if_present() -> void:
+	_drop_paper_mode()
 	if _door_trans_rect != null:
 		_door_trans_rect.visible = false
 	var tab := get_tree().root.find_child("Tablet3D", true, false)
@@ -4240,8 +4283,11 @@ func _start_enemy_turn(music_if_done: bool) -> bool:
 	var s3d := get_tree().root.find_child("RoomStage3D", true, false)
 	if str(phase["mode"]) != "combat" or attackers.is_empty() or not _enemy_phase_qte_available(s3d):
 		for idx in attackers:
-			for l in GameplayLoop.resolve_enemy_attack(RunState, int(idx), ParryTiming.OUTCOME_HIT)["lines"]:
+			var hit := GameplayLoop.resolve_enemy_attack(RunState, int(idx), ParryTiming.OUTCOME_HIT)
+			for l in hit["lines"]:
 				_append_log(str(l))
+			if bool(hit["broke_tablet"]):
+				_start_tablet_break(false)
 		var died := _finish_enemy_turn(phase, music_if_done)
 		var cur := RunState.get_current_room()
 		if not died and not attackers.is_empty() and s3d != null and cur != null and not cur.completed and RunState.enemy_hp > 0 and s3d.has_method("play_enemy_attack"):
@@ -4316,7 +4362,7 @@ func _ep_next_attack() -> void:
 		_ep_strike_started = false
 		_ep_locked_out = false
 		_ep_resolved = false
-		_ep_can_parry = _ep_tablet != null and is_instance_valid(_ep_tablet) and _ep_tablet.has_method("can_parry") and bool(_ep_tablet.can_parry())
+		_ep_can_parry = _paper_state == PaperState.WRITING or (_ep_tablet != null and is_instance_valid(_ep_tablet) and _ep_tablet.has_method("can_parry") and bool(_ep_tablet.can_parry()))
 		_ep_go(EnemyPhaseStage.ATTACK)
 		if _ep_s3d_call("begin_enemy_attack", [idx, _ep_impact_t - ParryTiming.STRIKE_TIME]) != true:
 			# Nothing on screen to read the timing from: the attack simply lands.
@@ -4343,13 +4389,21 @@ func _ep_resolve(outcome: String) -> Dictionary:
 		_append_log(str(l))
 	return res
 
-func _ep_land_hit() -> void:
+## Returns true when this strike broke the tablet.
+func _ep_land_hit() -> bool:
 	var res := _ep_resolve(ParryTiming.OUTCOME_HIT)
 	if int(res.get("taken", 0)) > 0:
 		AudioManager.play_sfx("take_damage", 0.06)
 	else:
 		AudioManager.play_sfx("defend_block", 0.06)
-	_ep_tablet_call("play_hit_recoil")
+	if bool(res.get("broke_tablet", false)):
+		_start_tablet_break(false)
+		return true
+	if _paper_state == PaperState.WRITING:
+		_paper.play_hit_recoil()
+	else:
+		_ep_tablet_call("play_hit_recoil")
+	return false
 
 func _tick_enemy_phase(delta: float) -> void:
 	if _startup_phase != StartupPhase.NONE or _death_screen_active or _bios_open:
@@ -4367,8 +4421,7 @@ func _tick_enemy_phase(delta: float) -> void:
 			if _ep_t >= _ep_impact_t + ParryTiming.window(_ep_wide()).y:
 				_ep_s3d_call("hide_parry_cue")
 				_ep_s3d_call("play_enemy_hit_landed")
-				_ep_land_hit()
-				_ep_recover(ParryTiming.RECOVER_TIME)
+				_ep_recover(TABLET_BREAK_PAUSE if _ep_land_hit() else ParryTiming.RECOVER_TIME)
 		EnemyPhaseStage.COUNTER_WAIT:
 			if _ep_t >= ParryTiming.COUNTER_WINDOW:
 				_ep_tablet_call("play_parry_release")
@@ -4415,12 +4468,23 @@ func _on_parry_key() -> void:
 			if verdict == ParryTiming.PRESS_EARLY:
 				_ep_locked_out = true
 				AudioManager.play_sfx("parry_whiff", 0.08)
-				_ep_tablet_call("play_parry_whiff")
+				if _paper_state == PaperState.WRITING:
+					_paper.play_parry_whiff()
+				else:
+					_ep_tablet_call("play_parry_whiff")
 			elif verdict == ParryTiming.PRESS_PARRY:
 				AudioManager.play_sfx("parry", 0.05)
 				_ep_s3d_call("play_enemy_parried")
 				_ep_s3d_call("hide_parry_cue") # the raised tablet shows its own "F!" prompt
-				_ep_resolve(ParryTiming.OUTCOME_PARRY)
+				var res := _ep_resolve(ParryTiming.OUTCOME_PARRY)
+				if bool(res.get("broke_tablet", false)):
+					_start_tablet_break(true)
+					_ep_recover(TABLET_BREAK_PAUSE)
+					return
+				if _paper_state == PaperState.WRITING:
+					_paper.play_parry_rip() # nothing left to smash with
+					_ep_recover(PAPER_PARRY_PAUSE)
+					return
 				var smash_open := _ep_all_parried and not _ep_queue.any(_ep_can_attack)
 				_ep_tablet_call("play_parry_block", [smash_open])
 				if smash_open:
@@ -4457,6 +4521,192 @@ func _ep_abort() -> void:
 	_ep_tablet_call("reset_combat_pose")
 	_ep_stage3d = null
 	_ep_tablet = null
+
+# --- Smashed tablet: the same terminal on paper -----------------------------------
+# In the trap room (RoomData.breaks_tablet) the first enemy strike sets RunState.tablet_broken:
+# Tablet3D plays the smash and drops out of the hands, then PaperTerminal shows this
+# terminal's input line and log as handwriting. The commands and the rules stay the same.
+# F still parries: the enemy rips the sheet, so there is no smash afterwards.
+# The tablet comes back once tablet_broken is cleared (victory, a new room, death, menu).
+
+const TABLET_BREAK_TIME := 1.6 ## Tablet3D.play_break() is over, the notepad comes out
+const TABLET_BREAK_PAUSE := 2.35 ## length of the enemy turn after the smash
+const PAPER_PARRY_PAUSE := 1.05 ## the ripped sheet is replaced within it
+const PAPER_KEEP_TIME := 2.2 ## seconds to read the victory lines on the paper
+
+enum PaperState { OFF, BREAKING, WRITING }
+
+var _paper_state: int = PaperState.OFF
+var _paper_left: float = 0.0
+var _paper_room: RoomData = null
+var _paper: Control = null
+var _bbcode_re: RegEx = null
+
+func _start_tablet_break(parried: bool) -> void:
+	_paper_state = PaperState.BREAKING
+	_paper_left = TABLET_BREAK_TIME
+	_paper_room = RunState.get_current_room()
+	AudioManager.stop_music()
+	AudioManager.play_sfx("tablet_break", 0.03)
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("play_break"):
+		tab.play_break(parried)
+
+func _tick_paper_mode(delta: float) -> void:
+	if RunState.get_current_room() != _paper_room or _startup_phase != StartupPhase.NONE or _room_loading:
+		_drop_paper_mode()
+		return
+	if _paper_room.completed:
+		RunState.tablet_broken = false
+	_paper_left -= delta
+	if _paper_state == PaperState.BREAKING:
+		if _paper_left > 0.0 or RunState.hp <= 0: # dead already: the death screen is next
+			return
+		if RunState.tablet_broken:
+			_open_paper()
+		else:
+			_drop_paper_mode()
+		return
+	_paper.covered = _is_any_modal_active()
+	if RunState.tablet_broken:
+		_paper_left = PAPER_KEEP_TIME
+	elif _paper_left <= 0.0 and not _paper.is_throwing():
+		_drop_paper_mode()
+
+func _open_paper() -> void:
+	if _paper == null or not is_instance_valid(_paper):
+		var tab_cont := get_tree().root.find_child("Tablet3DContainer", true, false) as Control
+		if tab_cont == null:
+			_drop_paper_mode()
+			return
+		_paper = PaperTerminalScript.new()
+		tab_cont.add_sibling(_paper)
+	_paper_state = PaperState.WRITING
+	_paper_left = PAPER_KEEP_TIME
+	_input_buf = ""
+	_cursor_pos = 0
+	_lines.clear()
+	_lines.append("[color=gray]tablet's dead. found a pen and a notepad.[/color]")
+	_lines.append("[color=gray]same commands, just by hand. %s ends the turn.[/color]" % RunState.end_turn_keyword)
+	_lines.append("[color=gray]F still parries. the paper won't survive it.[/color]")
+	_paper.open()
+	AudioManager.play_music("boss_pencil", 0.9, true)
+	_redraw()
+
+## Puts the paper away and gives the working tablet back, whatever was going on.
+func _drop_paper_mode() -> void:
+	if _paper_state == PaperState.OFF:
+		return
+	_paper_state = PaperState.OFF
+	_paper_room = null
+	RunState.tablet_broken = false
+	# the door transition and the death screen raise the tablet themselves
+	var raised := _room_loading or _death_screen_active or _is_tablet_fullscreen
+	if _paper != null and is_instance_valid(_paper):
+		_paper.close(raised or _startup_phase != StartupPhase.NONE)
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("repair_tablet"):
+		tab.repair_tablet(not raised)
+	_sync_tablet_tape()
+	_queue_redraw()
+
+func _sync_tablet_tape() -> void:
+	var tab := get_tree().root.find_child("Tablet3D", true, false)
+	if tab != null and tab.has_method("set_taped"):
+		tab.set_taped(RunState.is_tablet_taped())
+
+func zoom_paper(dir: int) -> void:
+	if _paper_state == PaperState.WRITING:
+		_paper.zoom(dir)
+
+## Verbs that throw the sheet; the rare ones of a run count too, except the purely defensive ones.
+const PAPER_ATTACKS: Array[String] = ["a", "atk", "attack", "hit", "swp", "sweep", "aoe", "brk", "break", "stun", "drn", "drain", "hex", "dot", "bld", "bleed", "sac"]
+const PAPER_DEFENSIVE_UNIQUES: Array[String] = ["mirror", "mend", "ward"]
+const PAPER_FOCUS: Array[String] = ["f", "foc", "focus"]
+enum PaperThrow { NONE, BALL, PLANE }
+
+## Enter on paper. The sheet is thrown at the enemy with an attack (it lands, then the attack
+## takes effect), at the end of the turn and when the chars run out. An attack with a focus in
+## the same command flies as a paper plane. Everything else is just written down and the next
+## command goes on the same sheet.
+func _submit_from_paper() -> void:
+	if _paper.is_throwing():
+		return
+	var raw := _input_buf
+	var kind := _paper_throw_kind(raw)
+	if kind == PaperThrow.NONE:
+		var had_chars := RunState.turn_chars_remaining > 0
+		_submit_current()
+		if _paper_state != PaperState.WRITING or not _input_buf.is_empty():
+			return
+		if had_chars and RunState.turn_chars_remaining <= 0 and not _paper_room.completed:
+			_paper.throw_sheet()
+		else:
+			_paper.next_line()
+		return
+	_input_buf = ""
+	_cursor_pos = 0
+	_paper.throw_sheet(_on_paper_landed.bind(raw), kind == PaperThrow.PLANE)
+
+func _paper_throw_kind(raw: String) -> PaperThrow:
+	if _confirm_quit or GameplayLoop.is_free_time_zone(RunState.get_current_room()):
+		return PaperThrow.NONE
+	var parsed := CommandParser.parse_command(_expand_alias(raw), RunState.turn_chars_remaining, RunState.end_turn_keyword)
+	if not bool(parsed["ok"]):
+		return PaperThrow.NONE
+	if parsed["type"] == "end_turn":
+		return PaperThrow.BALL
+	var ends_turn := bool(parsed.get("auto_end_turn", false))
+	if parsed["type"] != "action":
+		return PaperThrow.BALL if ends_turn else PaperThrow.NONE
+	# a command that will be refused stays on the sheet
+	var segs: Array = parsed["segments"]
+	if RunState.turn_chars_remaining <= 0 or RunState.get_command_char_cost(segs, int(parsed.get("char_count", 0))) > RunState.turn_chars_remaining:
+		return PaperThrow.NONE
+	var attacks := false
+	var focused := false
+	for seg in segs:
+		var verb := str(seg.get("verb", "")).to_lower().trim_prefix("$").trim_prefix("*").trim_prefix("#").trim_prefix("@")
+		if RunState.turn_locked_verbs.has(verb):
+			return PaperThrow.NONE
+		if verb in PAPER_ATTACKS or (RunState.has_run_unique_command(verb) and not (verb in PAPER_DEFENSIVE_UNIQUES)):
+			attacks = true
+		elif verb in PAPER_FOCUS:
+			focused = true
+	if attacks and focused:
+		return PaperThrow.PLANE
+	return PaperThrow.BALL if attacks or ends_turn else PaperThrow.NONE
+
+func _on_paper_landed(raw: String) -> void:
+	if _paper_state != PaperState.WRITING or _ep_active or _death_screen_active:
+		return
+	# whatever was typed while the ball was flying stays on the new sheet
+	var typed := _input_buf
+	var cursor := _cursor_pos
+	_input_buf = raw
+	_cursor_pos = raw.length()
+	_submit_current()
+	if _input_buf.is_empty():
+		_input_buf = typed
+		_cursor_pos = cursor
+	_queue_redraw()
+
+func _plain_text(bbcode: String) -> String:
+	if _bbcode_re == null:
+		_bbcode_re = RegEx.create_from_string("\\[/?(?:color|b|i|u|s|left|center|right|font_size|url)(?:=[^\\]]*)?\\]")
+	return _bbcode_re.sub(bbcode, "", true).replace("[lb]", "[")
+
+func _sync_paper(rem_chars: int, over: bool) -> void:
+	var foe := ""
+	for ce in RunState.combat_enemies:
+		foe = "%s %d/%d" % [str(ce.get("name", "")), int(ce.get("hp", 0)), int(ce.get("max_hp", 0))]
+	var log_lines: Array[String] = []
+	for l in _lines.slice(-24):
+		log_lines.append(_plain_text(str(l)))
+	_paper.show_state({
+		"text": _input_buf, "cursor": _cursor_pos, "chars": rem_chars, "over": over, "busy": _ep_active,
+		"header": [foe, "me %d/%d" % [RunState.hp, RunState.max_hp]], "log": log_lines,
+	})
 
 func _living_enemy_count() -> int:
 	if RunState.combat_enemies.is_empty():

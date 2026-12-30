@@ -94,6 +94,15 @@ const SFX_CLIPS: Dictionary = {
 	"parry": "res://assets/audio/sfx/goodoneshot.ogg", # F in time: strike bounces off the tablet
 	"parry_whiff": "res://assets/audio/sfx/tabletrotatert.ogg", # F too early
 	"tablet_smash": "res://assets/audio/sfx/bonk.mp3", # two-handed counter connects
+	# Trap room: the tablet breaks, commands are written on paper (generated clips)
+	"tablet_break": "res://assets/audio/sfx/tablet_break.ogg",
+	"tablet_snap": "res://assets/audio/sfx/tablet_snap.ogg",
+	"pen_write": "res://assets/audio/sfx/pen_write.ogg",
+	"pen_tap": "res://assets/audio/sfx/pen_tap.ogg",
+	"paper_crumple": "res://assets/audio/sfx/paper_crumple.ogg",
+	"paper_fold": "res://assets/audio/sfx/paper_fold.ogg",
+	"plane_throw": "res://assets/audio/sfx/plane_throw.ogg",
+	"paper_rip": "res://assets/audio/sfx/paper_rip.ogg",
 
 	# --- Items, Pickups & Shop ---
 	"item_attained": "res://assets/audio/sfx/item_attained.ogg",
@@ -174,6 +183,14 @@ const SFX_VOLUME_SCALE: Dictionary = {
 	"parry": 0.40,
 	"parry_whiff": 0.40,
 	"tablet_smash": 0.35,
+	"tablet_break": 0.50,
+	"tablet_snap": 0.50,
+	"pen_write": 0.35,
+	"pen_tap": 0.30,
+	"paper_crumple": 0.40,
+	"paper_fold": 0.40,
+	"plane_throw": 0.40,
+	"paper_rip": 0.45,
 }
 
 ## Seconds to skip at the start of a clip (silence before the actual sound).

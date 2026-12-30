@@ -36,6 +36,7 @@ var locked_exit: int = -1
 var enemy_id: String = ""
 var enemy_ids: Array[String] = [] # Multi-enemy mixup support (primary + optional support enemy)
 var mixup_tag: String = "" # "", "bodyguard_hacker", "rule_stack"
+var breaks_tablet: bool = false # One ordinary-looking enemy whose first strike smashes the tablet (see RunState.tablet_broken)
 var character_ids: Array[String] = [] # >1 triggers collaborative shared scene if scene_count matches
 var reward_item_ids: Array[String] = []
 var draft_item_ids: Array[String] = [] # 1-of-3 roguelike chest draft codes
