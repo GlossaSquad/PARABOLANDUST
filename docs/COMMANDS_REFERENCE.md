@@ -53,7 +53,7 @@
 | `brk` (`break`, `stun`) | Deals `0.6x` (`1.0x` with `brkmod`) damage and stuns/weakens target | Combat |
 | `drn` (`drain`) | Deals `0.8x` (`1.1x` with `drnmod`) damage and heals `5` (`8`) HP | Combat |
 | `pry` (`parry`), `hex` (`dot`), `bld` (`bleed`, `sac`) | Parry stance (+block, wider F-parry window this enemy turn), DoT hex, or self-bleed/sacrifice | Combat |
-| `F` key (not typed) | Parry the enemy strike with the tablet when `!` flashes (0 DMG); parry **every** attack of the turn and press `F` again right after the last one to smash **all** enemies for `base_atk`. The turn scale on top shows who strikes and when. Each parry costs 5 chars on your next turn (parries never leave you below 10) | Enemy turn (after `;`) |
+| `F` key (not typed) | Parry the enemy strike with the tablet when `!` flashes (0 DMG); parry **every** attack of the turn and press `F` again right after the last one to smash **all** enemies for `base_atk`. The turn scale on top shows who strikes and when. Each parry costs 5 chars on your next turn (parries never leave you below 10). On paper (broken tablet) the enemy rips the sheet instead: still 0 DMG, but no smash | Enemy turn (after `;`) |
 | `a`, `d`, `f` | 1-char aliases for `atk`, `def`, `foc` | Combat + `alias` item owned |
 | `pulse`, `siphon`, `surge`, `mirror`, `vortex`, `static`, `void`, `echo` | Unique run/item combat abilities | Combat (when unlocked in run) |
 | `fnf`, `@fnf` | Launches FNF rhythm battle | Only in `rhythm_phantom` room |
@@ -73,6 +73,7 @@
 | `sudo worm <path> <key> <delta>` | Uncapped `worm` edits (any file, any delta, unlimited/room, `hp`/`coins` in `/inv/stats.cfg`) | `sudo` active |
 | `sudo <any cmd>` | Executes any command bypassing char limit, mode sigils, door minigames, and door boss chase | `sudo` active |
 | `boss <door\|bsod\|pencil\|emma>`, `@boss <...>` | Launches any boss encounter directly | `sudo` active |
+| `boss tablet [enemy]`, `@boss tablet [enemy]` | Turns the current room into the broken-tablet trap: one ordinary enemy (`fluffy_rabbit` by default) whose first strike breaks the tablet in two, then commands are written on paper (the sheet is thrown at the enemy with an attack, at the end of the turn or when the chars run out; an attack with a focus in the same command, e.g. `foc \| atk`, flies as a paper plane; `Ctrl` `+` / `-` zoom the sheet). In a normal run it is the first fight of floor 2 | `sudo` active |
 | `@door [simon\|depressed]` | Launches door minigame in practice mode | `sudo` active |
 | `@edmerge` | Triggers the Arp + Gio → Ed reunion scene/puzzle | `sudo` active |
 | `@flat` | Enters the 3D Flat Hub (`FlatHub3D`) | `sudo` active |

@@ -14,6 +14,7 @@ const STANDALONE_SAVE_PATH := "user://parabolan_player_save.json"
 const STANDALONE_TUTORIAL_MARKER_PATH := "user://parabolan_player_tutorial.json"
 const INSTALL_MANIFEST_NAME := "install_manifest.json"
 const SAVE_SCHEMA_VERSION := 2
+const TABLET_BREAKER_HP_MULT := 1.5 ## sturdy enough to outlive the player's first turn and strike
 
 var _cached_install_id: String = ""
 var _install_id_checked: bool = false
@@ -142,6 +143,7 @@ var boss_wire_order: Array[String] = []
 var boss_banned_char: String = ""
 var combat_enemies: Array[Dictionary] = []
 var player_parry_active: bool = false
+var tablet_broken: bool = false ## smashed in this fight: no parry, commands are written on paper (TerminalUI, PaperTerminal)
 var shop_stock: Array[Dictionary] = []
 var active_door_minigame: Dictionary = {}
 var active_door_boss: Dictionary = {}
@@ -1016,6 +1018,10 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 				r.enemy_ids.append(pick_e)
 			if r.enemy_ids.size() > 1 and i > 1:
 				r.mixup_tag = "bodyguard_hacker" if floor_idx == 1 else "rule_stack"
+			# The first fight of floor 2 is a trap: a lone ordinary enemy that breaks the tablet.
+			# Set after all the rolls, so the rest of a seeded (saved) run stays the same.
+			if floor_idx == 2 and i == 1:
+				_make_tablet_breaker_room(r, primary_e)
 		elif r.room_type == RoomData.RoomType.BOSS:
 			r.enemy_id = "rust_warden" if floor_idx == 1 else "null_auditor"
 			r.enemy_ids = [r.enemy_id]
@@ -1046,6 +1052,21 @@ func _build_floor_rooms(floor_idx: int, room_count: int, rng: RandomNumberGenera
 		rooms.append(r)
 
 	return rooms
+
+func _make_tablet_breaker_room(r: RoomData, enemy_id: String) -> void:
+	r.room_type = RoomData.RoomType.ACTION_FIGHT
+	r.breaks_tablet = true
+	r.mixup_tag = ""
+	r.enemy_id = enemy_id
+	r.enemy_ids = [enemy_id]
+
+## True once the tablet was smashed and taped back together in this run.
+func is_tablet_taped() -> bool:
+	for rooms in all_floors.values():
+		for r in rooms:
+			if r.breaks_tablet and r.completed:
+				return true
+	return false
 
 func _build_endgame_rooms(rng: RandomNumberGenerator) -> Array[RoomData]:
 	var rooms: Array[RoomData] = []
@@ -1212,6 +1233,7 @@ func enter_room(room_idx: int) -> void:
 		_init_room_state(room)
 
 func _init_room_state(room: RoomData) -> void:
+	tablet_broken = false
 	enemy_hp = 0
 	enemy_atk_override = -1
 	support_enemy_id = ""
@@ -1265,6 +1287,8 @@ func _init_room_state(room: RoomData) -> void:
 				var target_code := "%s%d" % [prefix, cnum]
 				# Rebalanced HP (+60% for multi-action turns) & final boss scaling
 				var scaled_hp := int(round(float(e.max_hp) * 1.6)) + (45 if is_final and idx == 0 else 0)
+				if room.breaks_tablet:
+					scaled_hp = int(round(float(scaled_hp) * TABLET_BREAKER_HP_MULT))
 				var scaled_atk: int = int(e.base_atk) + (4 if is_final and idx == 0 else 0)
 				combat_enemies.append({
 					"id": eid,
@@ -1433,6 +1457,19 @@ func debug_spawn_enemy(enemy_key: String = "fluffy_rabbit") -> Dictionary:
 	turn_action_used = false
 	_init_room_state(room)
 	return {"ok": true, "msg": "spawned %s (%d HP, %d ATK)" % [e.display_name_key, e.max_hp, e.base_atk]}
+
+## Turns the current room into the broken-tablet level (@boss tablet).
+func debug_spawn_tablet_breaker(enemy_key: String = "") -> Dictionary:
+	var e = GameDB.get_enemy_by_id_or_tag(enemy_key if not enemy_key.is_empty() else "fluffy_rabbit")
+	if e == null or e.is_boss:
+		return {"ok": false, "msg": "need a regular enemy, e.g. fluffy_rabbit or static_hound"}
+	var room := get_current_room()
+	if room == null:
+		return {"ok": false, "msg": "no active room"}
+	_make_tablet_breaker_room(room, e.id)
+	room.completed = false
+	_init_room_state(room)
+	return {"ok": true}
 
 func debug_spawn_chest(item_code: String = "") -> Dictionary:
 	var room := get_current_room()

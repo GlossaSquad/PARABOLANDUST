@@ -69,6 +69,17 @@ var _kick_wait: float = 0.0
 var _left_tween: Tween = null
 var _spin_tween: Tween = null
 var _menu_saved_pose: Dictionary = {} ## pose to go back to when the paused-game BIOS closes
+# Smashed tablet (the trap room): a crack, then two halves that slip out of the hands.
+var _broken: bool = false ## out of use; keys go straight to the terminal, which writes on paper
+var _screen_fx_t: float = -1.0 ## seconds since the screen was smashed, < 0 = the screen works
+var _crack_mesh: MeshInstance3D = null
+var _crack_tex: Array[Texture2D] = []
+var _halves: Array[Node3D] = [] ## left, right; built for the first break
+var _split_open: float = 0.0 ## 0 = in one piece, 1 = a half in each hand
+var _split_drop: float = 0.0 ## 1 = both halves have fallen out of view
+var _tape_mesh: MeshInstance3D = null ## tape over the seam, stays until the end of the run
+var _taped: bool = false
+var _shards: Array[Dictionary] = [] ## {"node", "vel", "spin", "left"}
 
 const ZOOM_MIN: float = -0.24
 const ZOOM_MAX: float = 0.18
@@ -202,6 +213,8 @@ func reset_tablet_state() -> void:
 		back_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func toggle_flip() -> void:
+	if _broken:
+		return
 	_is_flipped = not _is_flipped
 	if tablet_pivot:
 		tablet_pivot.rotation_degrees.y = 180.0 if _is_flipped else 0.0
@@ -247,6 +260,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	if not tablet_pivot:
 		return
+	_tick_break_fx(delta)
 	var vp_size := get_viewport().get_visible_rect().size
 	var norm_x := clampf(get_viewport().get_mouse_position().x / maxf(vp_size.x, 1.0), 0.0, 1.0)
 	var base_yaw := 180.0 if _is_flipped else 0.0
@@ -430,19 +444,7 @@ func _make_hand(spec: Dictionary) -> Node3D:
 		return hand
 	var size: Vector2 = spec["size"]
 	var uv: Vector2 = spec["thumb_uv"]
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.45
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	var quad := QuadMesh.new()
-	quad.size = size
-	var mi := MeshInstance3D.new()
-	mi.mesh = quad
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mi := _make_cutout(tex, size)
 	# the hand node's origin is the thumb tip, so it can be placed and turned around it
 	mi.position = Vector3((0.5 - uv.x) * size.x, (uv.y - 0.5) * size.y, 0.0)
 	hand.add_child(mi)
@@ -467,6 +469,9 @@ func _update_hands() -> void:
 		var at := HAND_RIGHT_IDLE.bezier_interpolate(HAND_RIGHT_CORNER, HAND_RIGHT_CORNER, HAND_RIGHT_GRIP, gr)
 		at += TYPE_SWAP_GRIP * smoothstep(0.0, 0.5, _type_t) + HAND_RIGHT_OUT * _right_out_t
 		_place_hand(_right_hand, at, HAND_GRIP_ROT * gr, lerpf(1.0, HAND_GRIP_SCALE, gr))
+	if _is_split() and _menu_saved_pose.is_empty(): # each hand is left with its half
+		_left_hand.transform = _half_transform(-1.0) * _left_hand.transform
+		_right_hand.transform = _half_transform(1.0) * _right_hand.transform
 	if _type_hand != null:
 		_type_hand.visible = _type_t >= 0.5 and _right_out_t <= 0.01
 		var down := _type_press > 0.0 and _type_t > 0.85
@@ -644,7 +649,7 @@ func _apply_spin_pose() -> void:
 
 ## True when the tablet is up and in hand, so it can block a strike.
 func can_parry() -> bool:
-	return not is_stowed() and _is_tablet_shown() and _paw_handoff_t <= 0.01 and _pose_t < 0.5
+	return not _broken and not is_stowed() and _is_tablet_shown() and _paw_handoff_t <= 0.01 and _pose_t < 0.5
 
 ## Enemy turn starts: turn the screen side back to the player.
 func enter_combat_stance() -> void:
@@ -792,6 +797,298 @@ func play_counter_swing(hit_t: float, total_t: float, sweep: bool = false) -> vo
 	tw.chain()
 	_tween_to_normal_hold(tw, back)
 
+# --- Smashed tablet (the trap room, driven by TerminalUI) -------------------------
+# The blow lands in the middle of the screen, a crack runs up and down from there and the
+# tablet snaps in two: each hand is left with a half, then both halves drop out of view.
+# The halves are built once from the same materials as the casing and the screen.
+
+const TABLET_ART_DIR := "res://assets/pngs/tablet/"
+const FACE_SIZE := Vector2(1.68, 0.94) ## front of the casing
+const SCREEN_SIZE := Vector2(1.44, 0.72)
+const FACE_PX := 0.01 ## the face sprites are 168x94 px
+const CASING_Z := 0.045 ## half of the casing's thickness
+## Where it breaks, in face sprite pixels, top to bottom. The crack and board sprites are drawn along it.
+const SPLIT_LINE: Array[Vector2] = [
+	Vector2(86, 0), Vector2(82, 9), Vector2(88, 17), Vector2(80, 27), Vector2(84, 35), Vector2(90, 45),
+	Vector2(81, 54), Vector2(87, 64), Vector2(79, 73), Vector2(85, 84), Vector2(82, 94),
+]
+const CRACK_AT := Vector2(0.0, 0.12) ## where the strike lands (pivot-local)
+const CRACK_FRAMES := 5
+const CRACK_STEP := 0.075 ## seconds per frame of the running crack
+const BREAK_HOLD := Vector3(0.0, 0.16, 0.04) ## tablet offset while it comes apart
+
+## parried = the tablet was raised as a shield first.
+func play_break(parried: bool) -> void:
+	_broken = true
+	_taken_away = true
+	_show_counter_cue(false)
+	_type_on = false
+	if is_stowed(): # put away with ~: broken all the same, just out of sight
+		return
+	if _pose_tween != null and _pose_tween.is_valid():
+		_pose_tween.kill()
+	_pose_t = 0.0
+	_type_t = 0.0
+	var tw := _restart_act_tween()
+	var from := Vector3.ZERO
+	var roll := 0.0
+	if parried:
+		# the same snap into the two-handed block as in play_parry_block()
+		from = Vector3(0.0, 0.34, -0.75)
+		roll = GRIP_ROLL
+		tw.tween_property(self, "_grip_t", 1.0, 0.07)
+		tw.tween_property(self, "_act_pos", from, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "_act_rot", Vector3(-12.0, 0.0, roll + 5.0), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.chain()
+	tw.tween_callback(_crack_screen)
+	tw.tween_property(self, "_act_pos", from * 0.5 + Vector3(0.03, -0.08, 0.20), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(15.0, 0.0, roll * 0.7 - 7.0), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# back in front of the eyes, held by the short edges, while the crack runs on
+	tw.chain().tween_property(self, "_grip_t", 0.0, 0.18)
+	tw.tween_property(self, "_act_pos", BREAK_HOLD, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_act_rot", Vector3(3.0, 0.0, 0.0), 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# snap
+	tw.chain().tween_callback(_split_in_two)
+	tw.tween_property(self, "_split_open", 1.0, 0.24).from(0.05).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# a second to stare at the two halves, then they are gone
+	tw.chain().tween_interval(0.45)
+	tw.chain().tween_property(self, "_split_drop", 1.0, 0.44)
+	tw.chain().tween_callback(_finish_break)
+
+func _finish_break() -> void:
+	reset_combat_pose()
+	_pose_t = -1.0
+
+func _crack_screen() -> void:
+	_screen_fx_t = 0.0
+	if _crack_mesh == null:
+		for i in range(CRACK_FRAMES):
+			_crack_tex.append(_load_hand_tex(TABLET_ART_DIR + "cracks_%d.png" % i, 0))
+		_crack_mesh = _make_face_decal(_crack_tex[0], CASING_Z + 0.0038)
+	_refresh_break_look()
+	_throw_shards(6, false)
+
+func _split_in_two() -> void:
+	if _halves.is_empty():
+		for side: float in [-1.0, 1.0]:
+			_halves.append(_build_half(side))
+	_split_open = 0.05
+	_refresh_break_look()
+	_throw_shards(16, true)
+	var am := _get_am()
+	if am != null and am.has_method("play_sfx"):
+		am.play_sfx("tablet_snap", 0.03)
+
+## Glass flies off the point of the blow, or off the whole line of the break.
+func _throw_shards(count: int, along_split: bool) -> void:
+	for i in range(count):
+		var tex := _load_hand_tex(TABLET_ART_DIR + "shard_%d.png" % (i % 3), 0)
+		if tex == null:
+			return
+		var shard := _make_cutout(tex, Vector2(tex.get_size()) * randf_range(0.007, 0.013))
+		add_child(shard)
+		var off := Vector2.from_angle(randf() * TAU) * randf_range(0.03, 0.12)
+		var at := CRACK_AT + off
+		if along_split:
+			var y := randf_range(-0.42, 0.42)
+			at = Vector2(_split_x(y) + off.x, y)
+		shard.position = tablet_pivot.transform * Vector3(at.x, at.y, 0.08)
+		shard.rotation.z = randf() * TAU
+		_shards.append({
+			"node": shard,
+			"vel": Vector3(off.x * 9.0 + randf_range(-0.3, 0.3), off.y * 5.0 + randf_range(0.5, 1.5), randf_range(0.3, 1.3)),
+			"spin": randf_range(-11.0, 11.0),
+			"left": randf_range(0.8, 1.2),
+		})
+
+func _tick_break_fx(delta: float) -> void:
+	for i in range(_shards.size() - 1, -1, -1):
+		var s := _shards[i]
+		var node := s["node"] as Node3D
+		s["left"] = float(s["left"]) - delta
+		if float(s["left"]) <= 0.0:
+			node.queue_free()
+			_shards.remove_at(i)
+			continue
+		s["vel"] = (s["vel"] as Vector3) + Vector3(0.0, -4.6 * delta, 0.0)
+		node.position += (s["vel"] as Vector3) * delta
+		node.rotation.z += float(s["spin"]) * delta
+	if _screen_fx_t < 0.0:
+		return
+	_screen_fx_t += delta
+	_refresh_break_look()
+
+## Whole, cracked or in two pieces. The settings menu always gets the whole tablet: it is
+## the same menu as in any other fight.
+func _refresh_break_look() -> void:
+	var smashed := _screen_fx_t >= 0.0 and _menu_saved_pose.is_empty()
+	var split := smashed and _is_split()
+	for mesh: MeshInstance3D in [casing_mesh, screen_mesh, back_mesh]:
+		if mesh != null:
+			mesh.visible = not split
+	if _tape_mesh != null:
+		_tape_mesh.visible = _taped and not smashed
+	if _crack_mesh != null:
+		_crack_mesh.visible = smashed and not split
+		if smashed:
+			(_crack_mesh.material_override as StandardMaterial3D).albedo_texture = _crack_tex[mini(int(_screen_fx_t / CRACK_STEP), CRACK_FRAMES - 1)]
+	for i in range(_halves.size()):
+		_halves[i].visible = split
+		_halves[i].transform = _half_transform(-1.0 if i == 0 else 1.0)
+	if not smashed:
+		_set_screen_tint(Color.WHITE)
+		return
+	# the picture flickers in a few wrong colours and dies
+	const FLICKER: Array[Color] = [Color(2.4, 2.4, 2.4), Color(0.1, 0.1, 0.1), Color(1.8, 0.3, 0.4), Color(1.0, 1.0, 1.0), Color(0.4, 0.9, 2.0), Color(0.15, 0.15, 0.15), Color(1.2, 1.2, 1.2), Color(0.05, 0.05, 0.05), Color(0.6, 0.2, 0.9)]
+	var step := int(_screen_fx_t / 0.06)
+	_set_screen_tint(FLICKER[step] if step < FLICKER.size() else Color(0.05, 0.05, 0.06))
+
+func _set_screen_tint(col: Color) -> void:
+	var mat := screen_mesh.get_surface_override_material(0) as StandardMaterial3D if screen_mesh != null else null
+	if mat != null:
+		mat.albedo_color = col
+
+func _is_split() -> bool:
+	return _split_open > 0.0 and not _halves.is_empty()
+
+## A half turns around the thumb that holds it: the broken end sags, then all of it falls.
+func _half_transform(side: float) -> Transform3D:
+	var hold := Vector3(HAND_RIGHT_IDLE.x * side, HAND_RIGHT_IDLE.y, 0.0)
+	var fall := clampf(_split_drop * 1.25 - (0.25 if side > 0.0 else 0.0), 0.0, 1.0)
+	fall *= fall
+	var turn := Vector3(-24.0 * fall, side * -10.0 * _split_open, side * (12.0 * _split_open + 26.0 * fall))
+	var shift := Vector3(side * (0.07 * _split_open + 0.20 * fall), -0.03 * _split_open - 2.0 * fall, 0.05 * _split_open)
+	return Transform3D(Basis.from_euler(turn * (PI / 180.0)), hold + shift) * Transform3D(Basis.IDENTITY, -hold)
+
+func _split_x(y: float) -> float:
+	var row := FACE_SIZE.y * 0.5 / FACE_PX - y / FACE_PX
+	for i in range(1, SPLIT_LINE.size()):
+		if row <= SPLIT_LINE[i].y or i == SPLIT_LINE.size() - 1:
+			var a := SPLIT_LINE[i - 1]
+			var b := SPLIT_LINE[i]
+			return (lerpf(a.x, b.x, clampf((row - a.y) / (b.y - a.y), 0.0, 1.0)) - FACE_SIZE.x * 0.5 / FACE_PX) * FACE_PX
+	return 0.0
+
+func _build_half(side: float) -> Node3D:
+	var half := Node3D.new()
+	half.name = "HalfLeft" if side < 0.0 else "HalfRight"
+	tablet_pivot.add_child(half)
+	var casing_mat := casing_mesh.get_surface_override_material(0)
+	# BoxMesh shows a third by a half of its texture on the front, so the halves do the same
+	half.add_child(_half_face(side, FACE_SIZE, CASING_Z, Vector2(1.0 / 3.0, 0.5), casing_mat))
+	half.add_child(_half_rim(side, casing_mat))
+	half.add_child(_half_face(side, SCREEN_SIZE, CASING_Z + 0.003, Vector2.ONE, screen_mesh.get_surface_override_material(0)))
+	var crack := _make_cutout(_crack_tex[CRACK_FRAMES - 1], FACE_SIZE) # only for its material
+	half.add_child(_half_face(side, FACE_SIZE, CASING_Z + 0.0045, Vector2.ONE, crack.material_override))
+	crack.free()
+	# the board and the torn wires stick out of the break
+	var guts := _make_cutout(_load_hand_tex(TABLET_ART_DIR + ("guts_l.png" if side < 0.0 else "guts_r.png"), 0), FACE_SIZE)
+	guts.position.z = CASING_Z - 0.02
+	half.add_child(guts)
+	return half
+
+## The part of a centred rectangle between the outer edge and the break.
+func _half_face(side: float, rect: Vector2, z: float, uv_scale: Vector2, mat: Material) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := _split_rows(rect.y)
+	var outer := side * rect.x * 0.5
+	for i in range(1, rows.size()):
+		var top := rows[i - 1]
+		var low := rows[i]
+		var quad: Array[Vector2] = [Vector2(outer, top), Vector2(_split_x(top), top), Vector2(_split_x(low), low), Vector2(outer, low)]
+		if side > 0.0:
+			quad = [quad[1], quad[0], quad[3], quad[2]]
+		for c: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.BACK)
+			st.set_uv(Vector2(quad[c].x / rect.x + 0.5, 0.5 - quad[c].y / rect.y) * uv_scale)
+			st.add_vertex(Vector3(quad[c].x, quad[c].y, z))
+	return _mesh_node(st, mat)
+
+## Thickness of a half: outer edge, top, bottom and the break itself.
+func _half_rim(side: float, mat: Material) -> MeshInstance3D:
+	var h := FACE_SIZE.y * 0.5
+	var outer := side * FACE_SIZE.x * 0.5
+	var line: Array[Vector2] = [Vector2(outer, -h), Vector2(outer, h)]
+	for y in _split_rows(FACE_SIZE.y):
+		line.append(Vector2(_split_x(y), y))
+	line.append(line[0])
+	if side > 0.0:
+		line.reverse()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(1, line.size()):
+		var a := line[i - 1]
+		var b := line[i]
+		var dir := (b - a).normalized()
+		var quad: Array[Vector3] = [Vector3(a.x, a.y, -CASING_Z), Vector3(b.x, b.y, -CASING_Z), Vector3(b.x, b.y, CASING_Z), Vector3(a.x, a.y, CASING_Z)]
+		for c: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3(-dir.y, dir.x, 0.0))
+			st.set_uv(Vector2(0.01, 0.01)) # the dark corner pixel of the casing
+			st.add_vertex(quad[c])
+	return _mesh_node(st, mat)
+
+func _split_rows(height: float) -> Array[float]:
+	var rows: Array[float] = [height * 0.5]
+	for p in SPLIT_LINE:
+		var y := FACE_SIZE.y * 0.5 - p.y * FACE_PX
+		if absf(y) < height * 0.5 - 0.001:
+			rows.append(y)
+	rows.append(-height * 0.5)
+	return rows
+
+func _mesh_node(st: SurfaceTool, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+## The tablet works again. bring_back = also raise it into the normal hold; otherwise whoever
+## called moves it (door transition, death screen, menu).
+func repair_tablet(bring_back: bool) -> void:
+	_screen_fx_t = -1.0
+	_split_open = 0.0
+	_split_drop = 0.0
+	_refresh_break_look()
+	if not _broken:
+		return
+	_broken = false
+	_taken_away = false
+	reset_combat_pose()
+	if bring_back:
+		_pose_t = -1.0
+		pick_up_tablet(0.45)
+
+func set_taped(on: bool) -> void:
+	_taped = on
+	if on and _tape_mesh == null:
+		_tape_mesh = _make_face_decal(_load_hand_tex(TABLET_ART_DIR + "tape.png", 0), CASING_Z + 0.0044)
+	_refresh_break_look()
+
+## Pixel-art picture over the whole front of the casing.
+func _make_face_decal(tex: Texture2D, z: float) -> MeshInstance3D:
+	var mi := _make_cutout(tex, FACE_SIZE)
+	mi.position.z = z
+	tablet_pivot.add_child(mi)
+	return mi
+
+func _make_cutout(tex: Texture2D, size: Vector2) -> MeshInstance3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.45
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var quad := QuadMesh.new()
+	quad.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
 func _poll_back_mouse_drawing() -> void:
 	if not _is_flipped or is_stowed() or _is_startup_active() or not _is_tablet_shown():
 		_scratching_back = false
@@ -901,6 +1198,15 @@ func adjust_zoom(delta: float) -> void:
 	if am and am.has_method("play_sfx"):
 		am.play_sfx("tablet_zoom")
 
+## Ctrl +/- in the settings menu; the game is paused, so the pose is refreshed by hand.
+func zoom_menu(k: InputEventKey) -> bool:
+	var zoom := zoom_dir(k)
+	if zoom == 0 or _is_startup_active():
+		return false
+	adjust_zoom(ZOOM_STEP * zoom)
+	_process(0.0)
+	return true
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_alt_down = false
@@ -959,14 +1265,45 @@ func _is_enemy_phase_active() -> bool:
 	var term := _get_terminal_ui()
 	return term != null and term.has_method("is_enemy_phase_active") and bool(term.is_enemy_phase_active())
 
+## Ctrl and + or -: 1 closer, -1 further, 0 = another key.
+static func zoom_dir(k: InputEventKey) -> int:
+	if k == null or not k.pressed or not k.ctrl_pressed or k.alt_pressed:
+		return 0
+	if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD] or k.physical_keycode in [KEY_EQUAL, KEY_KP_ADD]:
+		return 1
+	if k.keycode in [KEY_MINUS, KEY_UNDERSCORE, KEY_KP_SUBTRACT] or k.physical_keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
+		return -1
+	return 0
+
 func _input(event: InputEvent) -> void:
+	# On paper there is no font size to change, so Ctrl+Shift does the same as Ctrl.
+	var zoom := zoom_dir(event as InputEventKey)
+	if zoom != 0 and _broken:
+		var writer := _get_terminal_ui()
+		if writer != null and writer.has_method("zoom_paper"):
+			writer.zoom_paper(zoom)
+		get_viewport().set_input_as_handled()
+		return
 	# Enemy turn: every key goes straight to the terminal (F = parry / counter);
 	# no flipping, stowing or carving on the back while an attack is coming.
 	if event is InputEventKey and _is_enemy_phase_active():
+		if zoom != 0 and not (event as InputEventKey).shift_pressed:
+			adjust_zoom(ZOOM_STEP * zoom)
+			get_viewport().set_input_as_handled()
+			return
 		if terminal_viewport != null:
 			terminal_viewport.push_input(event)
 			if terminal_viewport.is_input_handled():
 				get_viewport().set_input_as_handled()
+		return
+	# Smashed: nothing to flip, stow or zoom, but typing goes on (the terminal writes on paper).
+	if _broken:
+		if event is InputEventKey and terminal_viewport != null:
+			var pk := event as InputEventKey
+			if pk.keycode != KEY_QUOTELEFT and pk.physical_keycode != KEY_QUOTELEFT:
+				terminal_viewport.push_input(event)
+				if terminal_viewport.is_input_handled():
+					get_viewport().set_input_as_handled()
 		return
 	var in_startup := _is_startup_active() or _is_death_active()
 	if event is InputEventKey:
@@ -1006,15 +1343,10 @@ func _input(event: InputEvent) -> void:
 			return
 		elif k.pressed and (k.alt_pressed or _alt_down):
 			_alt_chord_used = true
-		if not in_startup and k.pressed and k.ctrl_pressed and not k.shift_pressed:
-			if k.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]:
-				adjust_zoom(ZOOM_STEP)
-				get_viewport().set_input_as_handled()
-				return
-			elif k.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
-				adjust_zoom(-ZOOM_STEP)
-				get_viewport().set_input_as_handled()
-				return
+		if not in_startup and zoom != 0 and not k.shift_pressed:
+			adjust_zoom(ZOOM_STEP * zoom)
+			get_viewport().set_input_as_handled()
+			return
 	if _is_flipped and (in_startup or not _is_tablet_shown()):
 		_is_flipped = false
 		if tablet_pivot:
