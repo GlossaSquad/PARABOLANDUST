@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en" data-os-theme="win95">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParabolanDust — Win95 Terminal Roguelike (v0.1.7-demo)</title>
+  <meta name="description" content="ParabolanDust — a 3D terminal-driven psychological roguelike built in Godot 4.7. Navigate Nowhereland through a handheld 3D tablet." />
+  <link rel="icon" type="image/png" href="assets/icons/small/my_computer.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- BIOS -> Win95 Boot Sequence (skippable, reduced-motion aware) -->
+  <div id="boot-screen" class="boot-screen" role="dialog" aria-modal="true" aria-label="System boot sequence">
+    <div class="boot-inner">
+      <div class="boot-header">
+        <img src="assets/logos/logo.png" alt="ParabolanDust monogram" class="boot-logo" width="64" height="64" />
+        <div>
+          <div class="boot-title">PARABOLAN BIOS v0.1.7-demo</div>
+          <div class="boot-sub">Nowhereland Handheld Terminal Interface — Build 1995.12</div>
+        </div>
+      </div>
+      <pre id="boot-log" class="boot-log" aria-live="polite"></pre>
+      <div class="boot-progress-wrap" aria-hidden="true">
+        <div id="boot-progress-bar" class="boot-progress-bar"></div>
+      </div>
+      <button type="button" id="boot-skip" class="win-btn boot-skip-btn">Skip boot [Enter / Click]</button>
+    </div>
+  </div>
+
+  <!-- Easter Egg Interactive BSOD Overlay -->
+  <div id="bsod-overlay" class="bsod-overlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="bsod-heading">
+    <div class="bsod-content">
+      <div id="bsod-heading" class="bsod-badge">PARABOLAN_OS 95</div>
+      <p>A fatal exception 0E has occurred at 0028:C0011E36 in VXD PARABOLAN(01) + 00010E36. The current reality loop will be terminated.</p>
+      <ul>
+        <li>* Press any key or click below to reboot back to Nowhereland Desktop.</li>
+        <li>* Dust detected inside motherboard. Try blowing on your tablet.</li>
+        <li>* Sudo tip: type <code>open bosses</code> in the tablet to fight this monitor in person.</li>
+      </ul>
+      <p class="bsod-press">Press any key to continue <span class="blink-cursor">_</span></p>
+      <button type="button" id="bsod-reboot" class="bsod-btn">Reboot Desktop</button>
+    </div>
+  </div>
+
+  <!-- Main Win95 Desktop -->
+  <main id="desktop" class="desktop" aria-label="ParabolanDust Windows 95 Desktop">
+    <div class="crt-overlay" aria-hidden="true"></div>
+    <div class="desktop-watermark" aria-hidden="true">
+      <img src="assets/logos/logo.png" alt="" width="160" height="160" />
+    </div>
+
+    <!-- Desktop Icons Rail -->
+    <nav class="desktop-icons" aria-label="Desktop shortcuts">
+      <button type="button" class="desktop-icon" data-open="game">
+        <img src="assets/icons/big/my_computer.png" alt="" width="32" height="32" />
+        <span>PARABOLAN.EXE</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="bosses">
+        <img src="assets/icons/big/scan_cd.png" alt="" width="32" height="32" />
+        <span>BOSSES.SYS</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="music">
+        <img src="assets/icons/big/midi_file.png" alt="" width="32" height="32" />
+        <span>JUKEBOX.OGG</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="readme">
+        <img src="assets/icons/big/notepad.png" alt="" width="32" height="32" />
+        <span>README.TXT</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="download">
+        <img src="assets/icons/big/internet_explorer.png" alt="" width="32" height="32" />
+        <span>DOWNLOAD.URL</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="bios">
+        <img src="assets/icons/big/settings.png" alt="" width="32" height="32" />
+        <span>BIOS.CFG</span>
+      </button>
+      <button type="button" class="desktop-icon" data-open="trash">
+        <img src="assets/icons/big/recycle_bin_full.png" alt="" width="32" height="32" />
+        <span>TRASH.BIN</span>
+      </button>
+    </nav>
+
+    <!-- Windows Layer -->
+    <div id="windows-layer" class="windows-layer">
+
+      <!-- WINDOW 1: PARABOLAN.EXE (Hero Presentation) -->
+      <section class="win-window is-active" id="win-game" data-app="game" data-title="PARABOLAN.EXE" data-icon="assets/icons/small/my_computer.png" aria-labelledby="title-game" style="left: 118px; top: 18px; width: 650px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/my_computer.png" alt="" width="16" height="16" />
+            <h1 id="title-game" class="win-title-text">PARABOLAN.EXE — ParabolanDust v0.1.7-demo</h1>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize PARABOLAN.EXE">_</button>
+            <button type="button" class="win-ctrl" data-action="maximize" aria-label="Maximize PARABOLAN.EXE">&#9633;</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close PARABOLAN.EXE">&times;</button>
+          </div>
+        </header>
+        <div class="win-menubar" aria-hidden="true">
+          <span><u>F</u>ile</span><span><u>R</u>un</span><span><u>L</u>oop</span><span><u>H</u>elp</span>
+        </div>
+        <div class="win-body game-body">
+          <div class="hero-stage">
+            <div class="hero-stage-top">
+              <img src="assets/logos/logoingame.png" alt="ParabolanDust ASCII Logo" class="hero-ascii-logo" />
+              <span class="version-pill">v0.1.7-demo &middot; Godot 4.7 &middot; Win / Linux</span>
+            </div>
+            <p class="hero-lead">
+              A 3D terminal-driven psychological roguelike set in Nowhereland. Hold a glowing pixel tablet, pipe shell-style commands inside a strict 30-character budget, parry incoming strikes with <code>F</code>, and survive four reality-breaking meta-bosses.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="win-btn win-btn-primary" data-open="download">
+                <img src="assets/icons/small/floppy.png" alt="" width="16" height="16" />
+                Download Free Demo
+              </button>
+              <button type="button" class="win-btn" data-open="bosses">
+                <img src="assets/icons/small/alert.png" alt="" width="16" height="16" />
+                Inspect Bosses
+              </button>
+              <button type="button" class="win-btn" data-open="music">
+                <img src="assets/icons/small/music.png" alt="" width="16" height="16" />
+                Play OST
+              </button>
+              <button type="button" class="win-btn" id="hero-focus-tablet">
+                <img src="assets/icons/small/run_program.png" alt="" width="16" height="16" />
+                Use Tablet
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Screenshot Switcher -->
+          <div class="shot-viewer sunken-panel">
+            <div class="shot-frame">
+              <img id="shot-img" src="assets/shots/shot_combat.png" alt="Combat room facing Static Hound with the handheld terminal tablet" />
+              <div id="shot-caption" class="shot-caption">Combat: Static Hound &mdash; compose <code>atk | foc;</code> within 30 chars.</div>
+            </div>
+            <div class="shot-tabs" role="tablist" aria-label="Gameplay screenshots">
+              <button type="button" class="win-btn is-pressed" role="tab" aria-selected="true" data-shot="combat">01. Terminal Combat</button>
+              <button type="button" class="win-btn" role="tab" aria-selected="false" data-shot="menu">02. Main Menu &amp; Tablet</button>
+              <button type="button" class="win-btn" role="tab" aria-selected="false" data-shot="flathub">03. 3D Small Flat Hub</button>
+            </div>
+          </div>
+
+          <div class="feature-strip">
+            <div class="feature-cell sunken-panel">
+              <strong>30-Char Composed Syntax</strong>
+              <span>Chain <code>foc | atk | drn;</code> with Linux-style pipes. Spaces are free; typos break your combo.</span>
+            </div>
+            <div class="feature-cell sunken-panel">
+              <strong>Ouroboros Loop Structure</strong>
+              <span>Shifting 3D rooms, irreversible logs, meta-bosses, and looping back through FlatHub3D.</span>
+            </div>
+            <div class="feature-cell sunken-panel">
+              <strong>Weirdcore Atmosphere</strong>
+              <span>Godot 4.7 3D scenes, original FL Studio OST, photocollage entities &amp; pixel bosses.</span>
+            </div>
+          </div>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">ALL FILES ARE SAFE</span>
+          <span class="status-cell">v0.1.7-demo</span>
+          <span class="status-cell">Tip: drive the site from the Tablet below</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 2: BOSSES.SYS (Animated Meta-Bosses + Cast) -->
+      <section class="win-window" id="win-bosses" data-app="bosses" data-title="BOSSES.SYS" data-icon="assets/icons/small/scan_cd.png" aria-labelledby="title-bosses" hidden style="left: 170px; top: 44px; width: 610px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/scan_cd.png" alt="" width="16" height="16" />
+            <h2 id="title-bosses" class="win-title-text">BOSSES.SYS — Threat &amp; Entity Monitor</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize BOSSES.SYS">_</button>
+            <button type="button" class="win-ctrl" data-action="maximize" aria-label="Maximize BOSSES.SYS">&#9633;</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close BOSSES.SYS">&times;</button>
+          </div>
+        </header>
+        <div class="win-body">
+          <div class="win-tabs" role="tablist" aria-label="Entity categories">
+            <button type="button" class="win-tab is-selected" role="tab" aria-selected="true" data-boss-tab="arena">Meta-Bosses (Live Sprites)</button>
+            <button type="button" class="win-tab" role="tab" aria-selected="false" data-boss-tab="cast">Nowhereland Cast</button>
+          </div>
+
+          <div id="boss-panel-arena" class="tab-panel">
+            <div class="boss-selector" role="group" aria-label="Select boss">
+              <button type="button" class="win-btn is-pressed" data-boss="win95_bsod">Win95 BSOD</button>
+              <button type="button" class="win-btn" data-boss="door_boss">Door Boss</button>
+              <button type="button" class="win-btn" data-boss="pencil_boss">Pencil Paper</button>
+              <button type="button" class="win-btn" data-boss="rhythm_phantom">Rhythm Phantom</button>
+            </div>
+
+            <div class="boss-arena sunken-panel">
+              <div class="boss-stage" id="boss-stage">
+                <div class="boss-hud">
+                  <span id="boss-name-label">WIN95 BSOD // 0x0000000E</span>
+                  <span id="boss-hp-text">HP 100/100</span>
+                </div>
+                <div class="hp-bar-track" aria-hidden="true">
+                  <div id="boss-hp-fill" class="hp-bar-fill" style="width: 100%"></div>
+                </div>
+                <div class="boss-sprite-wrap">
+                  <img id="boss-sprite" src="assets/bosses/win95_bsod/idle_0.png" alt="Animated boss sprite" />
+                </div>
+                <div id="boss-combat-log" class="boss-combat-log" aria-live="polite">
+                  Intent: Spawning Minesweeper, Paint &amp; Solitaire gauntlet.
+                </div>
+              </div>
+              <div class="boss-info">
+                <p id="boss-desc">Desktop boss gauntlet escalating from Win95 to Win98 to XP. Clear Minesweeper, Paint, and Solitaire while parrying Clippy popups and fatal exceptions.</p>
+                <div class="boss-controls">
+                  <button type="button" class="win-btn win-btn-primary" id="btn-boss-atk">Run <code>atk</code> (-25 HP)</button>
+                  <button type="button" class="win-btn" id="btn-boss-parry">Parry <code>[F]</code></button>
+                  <button type="button" class="win-btn" id="btn-boss-reset">Reset HP</button>
+                </div>
+                <p class="boss-hint">Or type <code>atk</code> / <code>foc | atk;</code> directly inside the Tablet below.</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="boss-panel-cast" class="tab-panel" hidden>
+            <div class="cast-grid">
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/fluffy_rabbit.png" alt="Fluffy Rabbit enemy" loading="lazy" />
+                <h3>Fluffy Rabbit</h3>
+                <p>Looks harmless. Attacks the second your syntax slips.</p>
+              </article>
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/flag_jammer.png" alt="Flag Jammer CRT tripod" loading="lazy" />
+                <h3>Flag Jammer</h3>
+                <p>Locks verbs mid-turn. Clear it with <code>cls</code> or break its signal.</p>
+              </article>
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/null_auditor.png" alt="Null Auditor mannequin" loading="lazy" />
+                <h3>Null Auditor</h3>
+                <p>Measures every wasted character in your command buffer.</p>
+              </article>
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/arp.png" alt="Arp snow leopard NPC" loading="lazy" />
+                <h3>Arp</h3>
+                <p>Half of the reunited pair. Reaches out through the dust.</p>
+              </article>
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/gio.png" alt="Gio owl-cat NPC" loading="lazy" />
+                <h3>Gio</h3>
+                <p>Watches from the rafters. Pairs with Arp in the Ed reunion.</p>
+              </article>
+              <article class="cast-card sunken-panel">
+                <img src="assets/cast/emma.png" alt="Emma the Motherly Figure" loading="lazy" />
+                <h3>Emma (Motherly Figure)</h3>
+                <p>Final encounter behind the Answer Room. Resolves the pair's loop.</p>
+              </article>
+            </div>
+          </div>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">4 Meta-Bosses</span>
+          <span class="status-cell" id="boss-status-cell">State: IDLE</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 3: JUKEBOX.OGG (Original OST Player) -->
+      <section class="win-window" id="win-music" data-app="music" data-title="JUKEBOX.OGG" data-icon="assets/icons/small/midi_file.png" aria-labelledby="title-music" hidden style="left: 240px; top: 72px; width: 450px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/midi_file.png" alt="" width="16" height="16" />
+            <h2 id="title-music" class="win-title-text">JUKEBOX.OGG — Original Soundtrack</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize JUKEBOX.OGG">_</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close JUKEBOX.OGG">&times;</button>
+          </div>
+        </header>
+        <div class="win-body music-body">
+          <div class="visualizer-wrap sunken-panel">
+            <canvas id="audio-viz" width="400" height="84" aria-hidden="true"></canvas>
+            <div class="track-readout">
+              <span id="track-title">01. mainmenu.ogg — Main Menu</span>
+              <span id="track-time">00:00 / 00:00</span>
+            </div>
+          </div>
+
+          <div class="music-controls">
+            <button type="button" class="win-btn" id="btn-prev-track" aria-label="Previous track">|&lt;</button>
+            <button type="button" class="win-btn win-btn-primary" id="btn-play-pause">Play</button>
+            <button type="button" class="win-btn" id="btn-stop-track">Stop</button>
+            <button type="button" class="win-btn" id="btn-next-track" aria-label="Next track">&gt;|</button>
+            <label class="vol-wrap">
+              <span>Vol</span>
+              <input type="range" id="music-volume" min="0" max="1" step="0.05" value="0.55" />
+            </label>
+          </div>
+
+          <input type="range" id="music-seek" class="music-seek" min="0" max="100" value="0" aria-label="Track seek position" />
+
+          <ul class="playlist sunken-panel" id="playlist" role="listbox" aria-label="Soundtrack playlist">
+            <li><button type="button" class="playlist-item is-playing" data-track="0">01. mainmenu.ogg &mdash; Title Room</button></li>
+            <li><button type="button" class="playlist-item" data-track="1">02. FirstEncounter.ogg &mdash; Combat Loop</button></li>
+            <li><button type="button" class="playlist-item" data-track="2">03. does doors dream of no kicks.ogg &mdash; Door Chase</button></li>
+            <li><button type="button" class="playlist-item" data-track="3">04. duo of loneliness.ogg &mdash; Small Flat</button></li>
+          </ul>
+          <audio id="ost-audio" preload="none"></audio>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">FL Studio Originals</span>
+          <span class="status-cell" id="music-status-cell">Stopped</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 4: README.TXT (Notepad — Lore & Mechanics) -->
+      <section class="win-window" id="win-readme" data-app="readme" data-title="README.TXT" data-icon="assets/icons/small/notepad.png" aria-labelledby="title-readme" hidden style="left: 195px; top: 58px; width: 540px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/notepad.png" alt="" width="16" height="16" />
+            <h2 id="title-readme" class="win-title-text">README.TXT — Notepad</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize README.TXT">_</button>
+            <button type="button" class="win-ctrl" data-action="maximize" aria-label="Maximize README.TXT">&#9633;</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close README.TXT">&times;</button>
+          </div>
+        </header>
+        <div class="win-menubar" aria-hidden="true">
+          <span><u>F</u>ile</span><span><u>E</u>dit</span><span><u>S</u>earch</span><span><u>H</u>elp</span>
+        </div>
+        <div class="win-body notepad-body sunken-panel">
+          <h3>PARABOLANDUST (v0.1.7-demo)</h3>
+          <p>You wake inside Nowhereland with a heavy 3D terminal tablet and no map. Every room speaks in logs. Every word costs budget. Every choice stays written into the loop.</p>
+
+          <h4>Core Turn Rules</h4>
+          <ul>
+            <li><strong>30-Char Command Limit:</strong> Spaces do not count. Chain attacks, focus multipliers, and drains with Linux-style pipes (<code>foc | atk | drn;</code>).</li>
+            <li><strong>Explicit Turn End:</strong> Enter runs your composed action immediately. Append <code>;</code> or type <code>end turn</code> to let enemies strike.</li>
+            <li><strong>Tablet Parry (<code>F</code>):</strong> Press <code>F</code> when <code>!</code> flashes to block for 0 damage. Parry every strike in a turn to counter-smash all enemies.</li>
+            <li><strong>Virtual Filesystem:</strong> Run <code>ls</code>, <code>cat /room/enemy.cfg</code>, and <code>worm</code> to bend enemy stats directly.</li>
+          </ul>
+
+          <p class="team-note">Win95 UI kit credits: SeeOne Pixel Retro Desktop.</p>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">UTF-8</span>
+          <span class="status-cell">Read-Only Log</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 5: DOWNLOAD.URL (Releases & Quick Start) -->
+      <section class="win-window" id="win-download" data-app="download" data-title="DOWNLOAD.URL" data-icon="assets/icons/small/internet_explorer.png" aria-labelledby="title-download" hidden style="left: 220px; top: 60px; width: 560px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/internet_explorer.png" alt="" width="16" height="16" />
+            <h2 id="title-download" class="win-title-text">DOWNLOAD.URL — Get ParabolanDust</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize DOWNLOAD.URL">_</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close DOWNLOAD.URL">&times;</button>
+          </div>
+        </header>
+        <div class="ie-address-bar">
+          <span>Address</span>
+          <div class="ie-url sunken-panel">https://github.com/GlossaSquad/PARABOLANDUST/releases</div>
+        </div>
+        <div class="win-body download-body">
+          <div class="safe-banner sunken-panel">
+            <img src="assets/icons/small/info.png" alt="" width="24" height="24" />
+            <div>
+              <strong>ALL FILES ARE SAFE &mdash; Free Open-Source Demo (v0.1.7-demo)</strong>
+              <p>Pre-built Windows and Linux binaries are packaged automatically via GitHub Actions.</p>
+            </div>
+          </div>
+
+          <div class="download-grid">
+            <div class="dl-card sunken-panel">
+              <h3>Windows Build</h3>
+              <p>Standalone <code>ParabolanDust.exe</code> &mdash; no install required.</p>
+              <a class="win-btn win-btn-primary" href="https://github.com/GlossaSquad/PARABOLANDUST/releases/latest" target="_blank" rel="noopener noreferrer">Download .EXE</a>
+            </div>
+            <div class="dl-card sunken-panel">
+              <h3>Linux Build</h3>
+              <p>Portable <code>ParabolanDust-Linux.tar.gz</code> archive.</p>
+              <a class="win-btn win-btn-primary" href="https://github.com/GlossaSquad/PARABOLANDUST/releases/latest" target="_blank" rel="noopener noreferrer">Download .TAR.GZ</a>
+            </div>
+          </div>
+
+          <div class="source-box sunken-panel">
+            <strong>Run from Source (Godot 4.7, GL Compatibility / Jolt Physics)</strong>
+            <pre>git clone https://github.com/GlossaSquad/PARABOLANDUST.git
+cd PARABOLANDUST
+play_demo.bat   # or ./play_linux.sh</pre>
+          </div>
+
+          <div class="community-links">
+            <a class="win-btn" href="https://github.com/GlossaSquad/PARABOLANDUST" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+            <a class="win-btn" href="https://discord.gg/DSCk7Wz4P" target="_blank" rel="noopener noreferrer">Discord (OwO)</a>
+            <a class="win-btn" href="https://github.com/GlossaSquad/PARABOLANDUST/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+          </div>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">Static .io site &middot; Zero backend</span>
+          <span class="status-cell">Ready</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 6: BIOS.CFG (Theme Escalation, CRT, Sudo 00220011) -->
+      <section class="win-window" id="win-bios" data-app="bios" data-title="BIOS.CFG" data-icon="assets/icons/small/settings.png" aria-labelledby="title-bios" hidden style="left: 260px; top: 82px; width: 470px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/settings.png" alt="" width="16" height="16" />
+            <h2 id="title-bios" class="win-title-text">BIOS.CFG — System &amp; Sudo Utility (F10)</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize BIOS.CFG">_</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close BIOS.CFG">&times;</button>
+          </div>
+        </header>
+        <div class="win-body bios-body">
+          <div class="bios-screen">
+            <div class="bios-heading">PARABOLAN CMOS SETUP UTILITY &mdash; v0.1.7</div>
+            <div class="bios-row">
+              <span>OS Visual Escalation:</span>
+              <div class="bios-theme-btns">
+                <button type="button" class="win-btn is-pressed" data-set-theme="win95">Win95</button>
+                <button type="button" class="win-btn" data-set-theme="win98">Win98</button>
+                <button type="button" class="win-btn" data-set-theme="winxp">WinXP</button>
+              </div>
+            </div>
+            <div class="bios-row">
+              <label for="toggle-crt">CRT Scanlines Overlay:</label>
+              <input type="checkbox" id="toggle-crt" checked />
+            </div>
+            <div class="bios-row">
+              <label for="toggle-sfx">Desktop &amp; Tablet SFX:</label>
+              <input type="checkbox" id="toggle-sfx" checked />
+            </div>
+            <hr class="bios-hr" />
+            <form id="bios-sudo-form" class="bios-sudo-form">
+              <label for="bios-code-input">Privileged Dev Code (hint: check back of tablet via <code>@flip</code>):</label>
+              <div class="bios-code-row">
+                <input type="text" id="bios-code-input" class="bios-input" placeholder="Enter 8-digit code..." maxlength="12" autocomplete="off" />
+                <button type="submit" class="win-btn">Unlock</button>
+              </div>
+              <div id="bios-sudo-msg" class="bios-sudo-msg" aria-live="polite">Status: Standard User (30-char tablet limit active)</div>
+            </form>
+          </div>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">Press F10 anytime for BIOS</span>
+          <span class="status-cell" id="bios-sudo-badge">USER</span>
+        </footer>
+      </section>
+
+      <!-- WINDOW 7: TRASH.BIN (Recycle Bin Joke Popups from Win95BsodDesktop.gd) -->
+      <section class="win-window" id="win-trash" data-app="trash" data-title="TRASH.BIN" data-icon="assets/icons/small/recycle_bin_full.png" aria-labelledby="title-trash" hidden style="left: 290px; top: 96px; width: 420px;">
+        <header class="win-titlebar" data-drag-handle>
+          <div class="win-title-left">
+            <img src="assets/icons/small/recycle_bin_full.png" alt="" width="16" height="16" />
+            <h2 id="title-trash" class="win-title-text">Recycle Bin — Corrupted Artifacts</h2>
+          </div>
+          <div class="win-controls">
+            <button type="button" class="win-ctrl" data-action="minimize" aria-label="Minimize Recycle Bin">_</button>
+            <button type="button" class="win-ctrl win-ctrl-close" data-action="close" aria-label="Close Recycle Bin">&times;</button>
+          </div>
+        </header>
+        <div class="win-body trash-body">
+          <ul class="trash-list sunken-panel">
+            <li><img src="assets/icons/small/error.png" alt="" width="16" height="16" /> <span>System32_backup.dll (Recommended by Clippy)</span></li>
+            <li><img src="assets/icons/small/warning.png" alt="" width="16" height="16" /> <span>parry_skill.dll (Missing)</span></li>
+            <li><img src="assets/icons/small/chip.png" alt="" width="16" height="16" /> <span>more_ram_64mb.exe (Stalled at 99%)</span></li>
+            <li><img src="assets/icons/small/lock.png" alt="" width="16" height="16" /> <span>old_courage.cfg (Blocked by Win95 Firewall)</span></li>
+          </ul>
+          <div class="trash-actions">
+            <button type="button" class="win-btn" id="btn-spawn-error">Restore Random File</button>
+            <button type="button" class="win-btn" id="btn-trigger-bsod">Delete System32</button>
+          </div>
+        </div>
+        <footer class="win-statusbar">
+          <span class="status-cell">4 objects (64.0 KB dust)</span>
+        </footer>
+      </section>
+    </div>
+
+    <!-- Ambient Joke Popup Host -->
+    <div id="popup-layer" class="popup-layer" aria-live="polite"></div>
+
+    <!-- SIGNATURE INTERACTIVE ELEMENT: True 6-Face 3D Handheld ParabolanDust Tablet -->
+    <aside id="tablet-dock" class="tablet-dock" aria-label="Interactive 3D Handheld ParabolanDust Tablet">
+      <!-- Hologram Projector (Arp / Gio from Tablet3D.gd) -->
+      <div id="tablet-holo" class="tablet-holo" hidden aria-live="polite">
+        <div class="holo-beam" aria-hidden="true"></div>
+        <div class="holo-card">
+          <img id="holo-img" src="assets/cast/arp_open.png" alt="Hologram projection" width="54" height="54" />
+          <div class="holo-text-wrap">
+            <div id="holo-speaker" class="holo-speaker">HOLOGRAM // ARP</div>
+            <div id="holo-line" class="holo-line">Quit staring at the tablet. We're on the clock.</div>
+          </div>
+          <button type="button" id="holo-close" class="holo-close" aria-label="Dismiss hologram">&times;</button>
+        </div>
+      </div>
+
+      <div id="tablet-card" class="tablet-card">
+        <!-- 3D Extruded Casing Side Walls -->
+        <div class="tablet-edge tablet-edge-top" aria-hidden="true">
+          <span class="edge-vent"></span>
+          <span class="edge-power"></span>
+          <span class="edge-vent"></span>
+        </div>
+        <div class="tablet-edge tablet-edge-bottom" aria-hidden="true">
+          <span class="edge-port"></span>
+          <span class="edge-charge-led"></span>
+        </div>
+        <div class="tablet-edge tablet-edge-left" aria-hidden="true">
+          <span class="edge-grip"></span>
+        </div>
+        <div class="tablet-edge tablet-edge-right" aria-hidden="true">
+          <span class="edge-grip"></span>
+        </div>
+
+        <!-- FRONT SIDE: Live 3D Terminal & Interactive Story Runner -->
+        <div class="tablet-face tablet-front">
+          <div class="tablet-glare" aria-hidden="true"></div>
+          <div class="tablet-bezel-top" id="tablet-orbit-handle" title="Drag bezel in 3D Orbit mode to inspect tablet">
+            <div class="tablet-led-group">
+              <span class="tablet-led" aria-hidden="true"></span>
+              <span class="tablet-model">TABLET-3D MK-I</span>
+              <span id="tablet-memory-pill" class="tablet-memory-pill" title="Unlocked Nowhereland story fragments">LOOP #01 &middot; MEM 0/4</span>
+            </div>
+            <div class="tablet-bezel-actions">
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-prev" title="Previous room">&lt;</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-next" title="Next room">&gt;</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-story" title="Play next story chapter">Story</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-spin" title="Fingertip spin trick (@spin)">@spin</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-orbit" aria-pressed="false" title="Drag to inspect in 360° 3D">3D Orbit</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-flip" title="Flip 180° to scratchable back (@flip)">@flip</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-collapse" aria-expanded="true" title="Collapse tablet">_</button>
+            </div>
+          </div>
+
+          <div class="tablet-screen" id="tablet-screen">
+            <div id="tablet-output" class="tablet-output" aria-live="polite">
+              <div class="t-line t-muted">NOWHERE-DOS 95 // HANDHELD TABLET 3D ONLINE.</div>
+              <div class="t-line t-amber">[STORY] You woke up in Nowhereland with 30 chars, no name, and an incoming call.</div>
+              <div class="t-line t-green">Type <strong>story</strong> to begin, <strong>@flip</strong> to scratch the back, or <strong>open bosses</strong>.</div>
+            </div>
+            <!-- Contextual Interactive Choice Bar (Phone Calls / Story Choices) -->
+            <div id="tablet-choice-bar" class="tablet-choice-bar" hidden></div>
+            <form id="tablet-form" class="tablet-input-row" autocomplete="off">
+              <label for="tablet-input" id="tablet-prompt" class="tablet-prompt">user$&gt;(<span id="tablet-budget">30</span>)</label>
+              <input type="text" id="tablet-input" class="tablet-input" placeholder="story | open bosses | @flip | @spin | help" spellcheck="false" aria-label="Tablet terminal command input" />
+              <button type="submit" class="tablet-send-btn">RUN</button>
+            </form>
+            <div class="tablet-chips" aria-label="Quick tablet story and navigation commands">
+              <button type="button" class="t-chip t-chip-story" data-cmd="story intro">story intro</button>
+              <button type="button" class="t-chip t-chip-story" data-cmd="story flat">story flat</button>
+              <button type="button" class="t-chip t-chip-story" data-cmd="story pair">story pair</button>
+              <button type="button" class="t-chip t-chip-story" data-cmd="story loop">story loop</button>
+              <button type="button" class="t-chip" data-cmd="open bosses">open bosses</button>
+              <button type="button" class="t-chip" data-cmd="open music">open music</button>
+              <button type="button" class="t-chip" data-cmd="@holo">@holo</button>
+              <button type="button" class="t-chip" data-cmd="st -m">st -m</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- BACK SIDE: Physical Casing, Archived Loop Scratches & Freehand Canvas -->
+        <div class="tablet-face tablet-back" aria-hidden="true">
+          <div class="tablet-bezel-top">
+            <span class="tablet-model">BACK CASING // SN: 00220011-NOWHERE</span>
+            <div class="tablet-bezel-actions">
+              <button type="button" class="tablet-mini-btn" id="btn-scratch-clear" title="Wipe your scratches">Clear Ink</button>
+              <button type="button" class="tablet-mini-btn" id="btn-tablet-flip-back">Flip Front</button>
+            </div>
+          </div>
+          <div class="tablet-back-body">
+            <div class="scratch-pad-wrap">
+              <div class="scratch-archived" aria-hidden="true">
+                <span>LOOP #0 ARCHIVE:</span>
+                <span>&gt; BIOS (F10): 00220011</span>
+                <span>&gt; DON'T TRUST THE RABBIT</span>
+                <span>&gt; ARP + GIO -&gt; ED</span>
+                <span>&gt; PRESS [F] ON !</span>
+              </div>
+              <canvas id="tablet-scratch-canvas" class="scratch-canvas" width="280" height="118" aria-label="Draw or scratch notes onto the back of the tablet"></canvas>
+              <div class="scratch-caption">Drag to scratch onto casing (saved locally)</div>
+            </div>
+            <div class="tablet-notes-wrap">
+              <div class="notes-header">STICKY NOTES (<code>note &lt;text&gt;</code>)</div>
+              <ul id="tablet-notes-list" class="tablet-notes-list"></ul>
+              <form id="tablet-note-form" class="tablet-note-form">
+                <input type="text" id="tablet-note-input" placeholder="Stick a note..." maxlength="80" />
+                <button type="submit" class="tablet-mini-btn">Stick</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Nyanbert Companion Widget -->
+    <aside id="nyanbert-widget" class="nyanbert-widget" aria-label="Nyanbert desktop helper">
+      <div id="nyanbert-bubble" class="nyanbert-bubble" hidden>
+        <p id="nyanbert-text">Mrrp! Type <code>open bosses</code> or click <code>@flip</code> on your tablet!</p>
+        <button type="button" id="nyanbert-close-bubble" class="nyanbert-x" aria-label="Dismiss Nyanbert tip">&times;</button>
+      </div>
+      <button type="button" id="nyanbert-btn" class="nyanbert-btn" aria-label="Talk to Nyanbert">
+        <img id="nyanbert-img" src="assets/nyanbert/close.png" alt="Nyanbert cat companion" width="84" height="84" />
+        <span class="nyanbert-tag">Nyanbert</span>
+      </button>
+    </aside>
+  </main>
+
+  <!-- Start Menu Popup -->
+  <nav id="start-menu" class="start-menu" hidden aria-label="Windows 95 Start Menu">
+    <div class="start-banner" aria-hidden="true"><span>Parabolan<strong>95</strong></span></div>
+    <ul class="start-items">
+      <li><button type="button" data-open="game"><img src="assets/icons/small/my_computer.png" alt="" width="16" height="16" /> PARABOLAN.EXE</button></li>
+      <li><button type="button" data-open="bosses"><img src="assets/icons/small/scan_cd.png" alt="" width="16" height="16" /> BOSSES.SYS</button></li>
+      <li><button type="button" data-open="music"><img src="assets/icons/small/midi_file.png" alt="" width="16" height="16" /> JUKEBOX.OGG</button></li>
+      <li><button type="button" data-open="readme"><img src="assets/icons/small/notepad.png" alt="" width="16" height="16" /> README.TXT</button></li>
+      <li><button type="button" data-open="download"><img src="assets/icons/small/internet_explorer.png" alt="" width="16" height="16" /> Download Demo</button></li>
+      <li class="start-sep" aria-hidden="true"></li>
+      <li><button type="button" data-open="bios"><img src="assets/icons/small/settings.png" alt="" width="16" height="16" /> BIOS Settings (F10)</button></li>
+      <li><button type="button" id="start-toggle-tablet"><img src="assets/icons/small/run_program.png" alt="" width="16" height="16" /> Toggle 3D Tablet</button></li>
+      <li><button type="button" id="start-summon-nyanbert"><img src="assets/icons/small/help.png" alt="" width="16" height="16" /> Call Nyanbert</button></li>
+      <li class="start-sep" aria-hidden="true"></li>
+      <li><button type="button" id="start-bsod"><img src="assets/icons/small/error.png" alt="" width="16" height="16" /> Shut Down (BSOD)...</button></li>
+    </ul>
+  </nav>
+
+  <!-- Win95 Taskbar -->
+  <footer id="taskbar" class="taskbar" role="contentinfo">
+    <button type="button" id="start-btn" class="win-btn start-btn" aria-expanded="false" aria-controls="start-menu">
+      <img src="assets/icons/small/start.png" alt="" width="16" height="16" />
+      <strong>Start</strong>
+    </button>
+    <div class="taskbar-sep" aria-hidden="true"></div>
+    <div id="taskbar-windows" class="taskbar-windows" role="group" aria-label="Open windows"></div>
+    <div class="taskbar-tray sunken-panel">
+      <button type="button" id="tray-tablet-btn" class="tray-btn" title="Toggle Handheld Tablet">Tablet</button>
+      <button type="button" id="tray-sfx-btn" class="tray-btn" title="Toggle Sound FX" aria-pressed="true">SFX:ON</button>
+      <button type="button" id="tray-clock" class="tray-clock" title="Click to sync/desync cursed Nowhereland clock">11:59 PM</button>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

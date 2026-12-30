@@ -41,6 +41,9 @@ const ENEMY_SPEED := {
 	"static_hound": 0.85,
 	"rust_warden": 1.15,
 	"meowbert": 1.5, # tutorial sparring: slow enough to watch the turn scale
+	"win95_bsod": 0.98,
+	"bsod_98": 0.86,
+	"bsod_xp": 0.74,
 }
 
 static func impact_time(enemy_id: String, jitter01: float) -> float:

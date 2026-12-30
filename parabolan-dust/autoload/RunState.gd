@@ -104,6 +104,7 @@ var last_loop_outcome: String = "first_boot"
 var inventory_codes: Array[String] = [] # Passive/Active/Stat items held by code
 var pickup_counts: Dictionary = {} # pickup_id -> int
 var money: int = 0
+var custom_game_record: Dictionary = {} # Persisted "Make Your Own Game" relic, 16x16 hero/sword & beat
 
 # Turn & Room state
 var turn_action_used: bool = false
@@ -644,6 +645,7 @@ func save_profile() -> bool:
 		"emma_rejections": emma_rejections,
 		"emma_calls_declined": emma_calls_declined,
 		"emma_boss_losses": emma_boss_losses,
+		"custom_game_record": custom_game_record,
 		"completed_rooms": _serialize_completed_rooms(),
 	}
 	return _write_json_atomic(_get_save_path(), data)
@@ -688,6 +690,8 @@ func load_profile() -> bool:
 	fast_tablet_mode = bool(d.get("fast_tablet_mode", false))
 	ed_reunited = bool(d.get("ed_reunited", false))
 	ed_merge_ruined = bool(d.get("ed_merge_ruined", false))
+	if d.has("custom_game_record") and typeof(d["custom_game_record"]) == TYPE_DICTIONARY:
+		custom_game_record = (d["custom_game_record"] as Dictionary).duplicate(true)
 	emma_rejections = int(d.get("emma_rejections", 0))
 	emma_calls_declined = int(d.get("emma_calls_declined", 0))
 	emma_boss_losses = int(d.get("emma_boss_losses", 0))

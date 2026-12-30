@@ -10,6 +10,7 @@ const FnfRhythmBattleScript = preload("res://scripts/ui/FnfRhythmBattle.gd")
 const DoorMinigame = preload("res://scripts/systems/DoorMinigame.gd")
 const DoorBossChase = preload("res://scripts/systems/DoorBossChase.gd")
 const Win95BsodDesktopScript = preload("res://scripts/ui/Win95BsodDesktop.gd")
+const GameMakerMinigameScript = preload("res://scripts/ui/GameMakerMinigame.gd")
 const PencilPaperBossScript = preload("res://scripts/ui/PencilPaperBoss.gd")
 const FlatHub3DScript = preload("res://scripts/rooms/FlatHub3D.gd")
 const MeowbertTutorialOverlayScript = preload("res://scripts/ui/MeowbertTutorialOverlay.gd")
@@ -51,6 +52,7 @@ var _code_interp: MiniCodeInterpreter = MiniCodeInterpreter.new()
 var _last_raw_submitted: String = ""
 var _fnf_desktop_app: Control = null
 var _bsod_desktop_app: Control = null
+var _game_maker_app: Control = null
 var _pencil_boss_overlay: Control = null
 var _flat_hub_overlay: Control = null
 enum TutPhase { OFF, LOOK, TALK, GEAR, FIGHT, HEAL, BACK, EXIT }
@@ -285,6 +287,8 @@ func _is_any_modal_active() -> bool:
 	if _fnf_desktop_app != null and _fnf_desktop_app.has_method("is_battle_active") and bool(_fnf_desktop_app.is_battle_active()):
 		return true
 	if _bsod_desktop_app != null and _bsod_desktop_app.has_method("is_boss_active") and bool(_bsod_desktop_app.is_boss_active()):
+		return true
+	if _game_maker_app != null and _game_maker_app.has_method("is_minigame_active") and bool(_game_maker_app.is_minigame_active()):
 		return true
 	if _pencil_boss_overlay != null and _pencil_boss_overlay.has_method("is_boss_active") and bool(_pencil_boss_overlay.is_boss_active()):
 		return true
@@ -1056,14 +1060,22 @@ func _on_bsod_boss_finished(won: bool) -> void:
 	else:
 		_restore_door_music()
 	if won:
-		RunState.add_pickup("coins", 40)
+		var parry_bonus := 0
+		if _bsod_desktop_app != null and is_instance_valid(_bsod_desktop_app) and _bsod_desktop_app.has_method("get_parry_bonus"):
+			parry_bonus = int(_bsod_desktop_app.get_parry_bonus())
+		var total_coins := 40 + parry_bonus
+		RunState.add_pickup("coins", total_coins)
 		var room: RoomData = RunState.get_current_room()
 		if room != null and room.room_type == RoomData.RoomType.BOSS:
 			room.completed = true
 			RunState.enemy_hp = 0
 		RunState.save_profile()
-		_append_log("[color=lime][BSOD REBOOTED] Win95 BSOD Boss defeated! (+40 coins) Type enter next for the Answer Room.[/color]")
+		var bonus_txt := " (+%d parry smash bonus!)" % parry_bonus if parry_bonus > 0 else ""
+		_append_log("[color=lime][BSOD REBOOTED] Win95->98->XP BSOD Boss uninstalled! (+%d coins%s) Clippy was sent to Recycle Bin. Type enter next for the Answer Room.[/color]" % [total_coins, bonus_txt])
 	else:
+		if RunState.hp <= 0:
+			_trigger_player_death()
+			return
 		_append_log("[color=yellow][BSOD ABORTED] Returned to terminal.[/color]")
 		# Deferred so a 'reset' that aborted the BSOD has already moved the run on.
 		call_deferred("_print_boss_fallback")
@@ -1075,6 +1087,29 @@ func _print_boss_fallback() -> void:
 		_append_log(fl)
 	if not lines.is_empty():
 		_redraw()
+
+func _ensure_game_maker_app() -> Control:
+	if _game_maker_app == null or not is_instance_valid(_game_maker_app):
+		_game_maker_app = GameMakerMinigameScript.new()
+		_game_maker_app.name = "GameMakerMinigame"
+		_game_maker_app.minigame_finished.connect(_on_game_maker_finished)
+		add_child(_game_maker_app)
+	_game_maker_app.process_mode = Node.PROCESS_MODE_INHERIT
+	return _game_maker_app
+
+func _on_game_maker_finished(result: Dictionary) -> void:
+	RunState.custom_game_record = result.duplicate(true)
+	var reward_id := str(result.get("reward_item_id", "story_indie_flop"))
+	var roast := str(result.get("roast_line", ""))
+	var it := GameDB.get_item_by_code(reward_id)
+	var item_name := it.display_name_key if it != null else reward_id
+	if not RunState.has_item(reward_id):
+		RunState.add_item(reward_id)
+	RunState.save_profile()
+	AudioManager.play_sfx("item_attained")
+	_append_log("[color=aqua]Nyanbert:[/color] \"%s Cool effort. The game sucks anyway.\"" % roast)
+	_append_log("[color=lime][RELIC ACQUIRED] %s (%s)[/color]" % [item_name, reward_id])
+	_redraw()
 
 func _ensure_pencil_boss_overlay() -> Control:
 	if _pencil_boss_overlay == null or not is_instance_valid(_pencil_boss_overlay):
@@ -1567,6 +1602,26 @@ func _on_fnf_battle_finished(won: bool, score: int, max_combo: int, accuracy: fl
 func is_death_active() -> bool:
 	return _death_screen_active
 
+func _ensure_death_blackout() -> ColorRect:
+	if not is_inside_tree():
+		return null
+	var game_cont := get_tree().root.find_child("GameContainer", true, false) as Control
+	if game_cont == null:
+		return null
+	var existing := game_cont.get_node_or_null("DeathBlackout") as ColorRect
+	if existing != null:
+		existing.move_to_front()
+		return existing
+	var cr := ColorRect.new()
+	cr.name = "DeathBlackout"
+	cr.color = Color(0.0, 0.0, 0.0, 0.0)
+	cr.mouse_filter = Control.MOUSE_FILTER_STOP
+	cr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cr.visible = false
+	game_cont.add_child(cr)
+	cr.move_to_front()
+	return cr
+
 func _trigger_player_death() -> void:
 	if _death_screen_active:
 		return
@@ -1574,6 +1629,8 @@ func _trigger_player_death() -> void:
 	_death_can_restart = false
 	_startup_transition_id += 1
 	_owo_active = false
+	if _ep_active:
+		_ep_abort()
 	if _bios_open:
 		_set_bios_open(false)
 	_close_dialog_menu()
@@ -1581,12 +1638,20 @@ func _trigger_player_death() -> void:
 		_fnf_desktop_app.visible = false
 		_fnf_desktop_app.process_mode = Node.PROCESS_MODE_DISABLED
 	if _bsod_desktop_app != null and is_instance_valid(_bsod_desktop_app):
+		if _bsod_desktop_app.has_method("is_boss_active") and bool(_bsod_desktop_app.is_boss_active()):
+			_bsod_desktop_app.set("_active", false)
 		_bsod_desktop_app.visible = false
 		_bsod_desktop_app.process_mode = Node.PROCESS_MODE_DISABLED
+	if _game_maker_app != null and is_instance_valid(_game_maker_app):
+		if _game_maker_app.has_method("abort_minigame"):
+			_game_maker_app.abort_minigame()
+		_game_maker_app.visible = false
+		_game_maker_app.process_mode = Node.PROCESS_MODE_DISABLED
 	if _pencil_boss_overlay != null and is_instance_valid(_pencil_boss_overlay):
 		_pencil_boss_overlay.visible = false
 		_pencil_boss_overlay.process_mode = Node.PROCESS_MODE_DISABLED
 	RunState.active_door_minigame.clear()
+	RunState.active_door_boss.clear()
 	_room_loading = false
 	if _death_tween and _death_tween.is_valid():
 		_death_tween.kill()
@@ -1594,73 +1659,43 @@ func _trigger_player_death() -> void:
 		_door_trans_rect.visible = false
 	if _death_hint_lbl != null:
 		_death_hint_lbl.visible = false
+	if _owo_rect != null:
+		_owo_rect.visible = false
 	_lines.clear()
 	_input_buf = ""
 	_cursor_pos = 0
+	if log_output:
+		log_output.text = ""
+	if screen_bg != null:
+		screen_bg.color = Color(0.0, 0.0, 0.0, 1.0)
 	RunState.last_loop_outcome = "defeat"
 	RunState.save_profile()
 
-	AudioManager.play_music("dialog_mother_sorry", 0.35, true)
 	AudioManager.play_sfx("pc_shutdown", 0.0)
+	AudioManager.play_sfx("player_death", 0.0)
 
-	# Raise the laptop/tablet up to fullscreen for the post-death message
-	var tab := get_tree().root.find_child("Tablet3D", true, false)
-	if tab != null:
-		if tab.has_method("reset_tablet_state"):
-			tab.reset_tablet_state()
-		if tab.has_method("play_fnaf_raise"):
-			tab.play_fnaf_raise(0.55)
-	_set_tablet_fullscreen(true, false)
+	var blk := _ensure_death_blackout()
+	if blk != null:
+		blk.visible = true
+		blk.color = Color(0.0, 0.0, 0.0, 0.0)
+		blk.move_to_front()
 
-	var r_face := _ensure_owo_rect()
-	r_face.texture = _xwx_tex
-	r_face.scale = Vector2.ONE
-	r_face.modulate = Color.WHITE
-	r_face.pivot_offset = (size if size.x > 10.0 else Vector2(560.0, 280.0)) * 0.5
-	r_face.visible = true
-	if log_output:
-		log_output.text = ""
-
-	var next_idx := randi() % DEATH_MOTIVATIONAL_SETS.size()
-	if DEATH_MOTIVATIONAL_SETS.size() > 1 and next_idx == _death_quote_idx:
-		next_idx = (next_idx + 1) % DEATH_MOTIVATIONAL_SETS.size()
-	_death_quote_idx = next_idx
-	var chosen_lines: Array = DEATH_MOTIVATIONAL_SETS[next_idx]
-
+	# Move cleanly to full black screen, hold briefly, then transition straight to Main Menu.
 	var tw := create_tween()
 	_death_tween = tw
-	tw.tween_interval(0.85)
-	tw.tween_property(r_face, "scale:y", 0.03, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_property(r_face, "scale:x", 0.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(r_face, "modulate:a", 0.0, 0.18)
+	if blk != null:
+		tw.tween_property(blk, "color:a", 1.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	else:
+		tw.tween_interval(0.45)
 	tw.tween_callback(func() -> void:
 		if not _death_screen_active:
 			return
-		r_face.visible = false
 		_death_can_restart = true
-		_lines.clear()
-		_lines.append("")
-		_lines.append("[center][color=#ff6b7a][b]XwX  //  SIGNAL INTERRUPTED[/b][/color][/center]")
-		_lines.append("")
-		_redraw()
 	)
-	for i in range(chosen_lines.size()):
-		var msg_line := str(chosen_lines[i])
-		tw.tween_interval(0.55 if i == 0 else 0.95)
-		tw.tween_callback(func() -> void:
-			if not _death_screen_active:
-				return
-			_lines.append("[center][color=#b8f5c8]%s[/color][/center]" % msg_line)
-			_lines.append("")
-			_redraw()
-		)
-	tw.tween_interval(0.65)
+	tw.tween_interval(0.95)
 	tw.tween_callback(func() -> void:
-		if not _death_screen_active:
-			return
-		_lines.append("")
-		_lines.append("[center][color=#ffd54f][b][ PRESS ENTER OR SPACE FOR MENU ][/b][/color][/center]")
-		_redraw()
+		if _death_screen_active:
+			_exit_death_screen()
 	)
 
 func _exit_death_screen() -> void:
@@ -1674,12 +1709,26 @@ func _exit_death_screen() -> void:
 		_owo_rect.visible = false
 		_owo_rect.scale = Vector2.ONE
 		_owo_rect.modulate = Color.WHITE
+	if screen_bg != null and _term_bg_captured:
+		screen_bg.color = _term_base_bg_color
 	_lines.clear()
+	_clear_stage3d_boss()
 	RunState.reset_run(false)
 	RunState.last_loop_outcome = "defeat"
 	RunState.save_profile()
-	# _enter_dvd_screensaver() lowers the raised laptop/tablet smoothly into the DVD screensaver, then any key opens the menu
-	_enter_dvd_screensaver()
+	_reset_tablet_if_present()
+	_set_tablet_fullscreen(false, true)
+	_enter_startup_menu()
+	var blk := _ensure_death_blackout()
+	if blk != null:
+		blk.visible = true
+		blk.color = Color(0.0, 0.0, 0.0, 1.0)
+		blk.move_to_front()
+		var ftw := blk.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		ftw.tween_property(blk, "color:a", 0.0, 0.65)
+		ftw.tween_callback(func() -> void:
+			blk.visible = false
+		)
 
 func _execute_sudo_command(args: Array) -> void:
 	if not RunState.has_sudo():
@@ -1812,7 +1861,7 @@ func _call_nyanbert_helper() -> void:
 		_append_log(tp)
 
 const SUDO_TEST_COMMANDS: Array[String] = [
-	"boss", "@boss", "@door", "@edmerge", "@flat",
+	"boss", "@boss", "@door", "@edmerge", "@flat", "@maker", "@idle",
 	"@debugslots", "@regenslots", "@regenfill", "@slotroom", "@validate", "@testroom",
 	"@sfx", "@music", "@intro", "@rareintro", "debug",
 ]
@@ -1974,8 +2023,28 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						pb.start_boss()
 				"emma", "mom":
 					_start_emma_final_boss()
+				"maker", "gamemaker":
+					if _is_tablet_fullscreen:
+						_set_tablet_fullscreen(false, true)
+					var gm_b := _ensure_game_maker_app()
+					_append_log("[color=aqua][NYANBERT'S GAME MAKER] Make me a game right now, human![/color]")
+					gm_b.start_minigame()
 				_:
-					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma>[/color]")
+					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma | maker>[/color]")
+		"@maker":
+			if _is_tablet_fullscreen:
+				_set_tablet_fullscreen(false, true)
+			var gm := _ensure_game_maker_app()
+			_append_log("[color=aqua][NYANBERT'S GAME MAKER] Make me a game right now, human![/color]")
+			gm.start_minigame()
+		"@idle":
+			var kind := str(args[0]).to_lower() if not args.is_empty() else ""
+			var tab_i := get_tree().root.find_child("Tablet3D", true, false)
+			if tab_i != null and tab_i.has_method("trigger_idle_trick"):
+				var res := str(tab_i.trigger_idle_trick(kind, true))
+				_append_log("[color=aqua][IDLE] Triggered: %s (usage: @idle <napkin | holofood | holonpc | arp | gio | spin | stop>)[/color]" % res)
+			else:
+				_append_log("[color=yellow][IDLE] Tablet3D not available.[/color]")
 		"@edmerge":
 			_start_ed_merge_scene()
 		"@flat":
@@ -4419,7 +4488,13 @@ func _turn_scale_item(idx: int, t: float) -> Dictionary:
 ## next enemy turn (average wind-ups), during the enemy turn the real times count down.
 ## "items" = attacks to come ("t" = seconds to the impact), "done" = attacks already over.
 func get_turn_scale() -> Dictionary:
-	if _startup_phase != StartupPhase.NONE or _bios_open or _room_loading or not (_tut_phase in [TutPhase.OFF, TutPhase.FIGHT]) or _is_any_modal_active():
+	if _startup_phase != StartupPhase.NONE or _bios_open or _room_loading or not (_tut_phase in [TutPhase.OFF, TutPhase.FIGHT]):
+		return {}
+	if _bsod_desktop_app != null and is_instance_valid(_bsod_desktop_app) and _bsod_desktop_app.has_method("is_boss_active") and bool(_bsod_desktop_app.is_boss_active()):
+		if _bsod_desktop_app.has_method("get_turn_scale_override"):
+			return _bsod_desktop_app.get_turn_scale_override()
+		return {}
+	if _is_any_modal_active():
 		return {}
 	var items: Array[Dictionary] = []
 	if _ep_active:

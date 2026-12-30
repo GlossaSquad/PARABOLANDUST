@@ -446,6 +446,18 @@ func play_sfx(sfx_id: String, pitch_jitter: float = 0.05, max_duration: float = 
 		)
 	return true
 
+func play_stream(stream: AudioStream, pitch_jitter: float = 0.04, volume_scale: float = 1.0) -> bool:
+	if stream == null or _sfx_pool.is_empty():
+		return false
+	var player: AudioStreamPlayer = _sfx_pool[_sfx_pool_idx]
+	_sfx_pool_idx = (_sfx_pool_idx + 1) % _sfx_pool.size()
+	player.stop()
+	player.stream = stream
+	player.volume_db = linear_to_db(maxf(volume_scale, 0.0001)) + 4.0
+	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	player.play(0.0)
+	return true
+
 func set_music_volume(linear_0_to_1: float) -> void:
 	_music_volume_linear = clampf(linear_0_to_1, 0.0, 1.0)
 	var scaled := maxf(_music_volume_linear * MUSIC_MASTER_SCALE, 0.0001)
