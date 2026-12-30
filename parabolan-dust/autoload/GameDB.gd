@@ -91,6 +91,12 @@ func _register_confirmed_items() -> void:
 	_add_item("ovdmod", "Overdrive Module", "ovd grants +16 chars this turn for only -10 next turn.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["cmd_ovd"])
 	_add_item("mhlmod", "Symbiosis Module", "mhl heals you +16 HP and enemies only +6 HP.", ItemData.Category.PASSIVE, ItemData.Rarity.REGULAR, 0, 0, 0, ["cmd_mhl"])
 
+	# 5. Rare Story Relics (from Nyanbert's "Make Your Own Game" minigame)
+	_add_item("story_vaporware", "Unfinished Vaporware", "25% chance first enemy attack fails to load (misses); unlocks Nyanbert vaporware dialogue.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["story_relic", "gm_vaporware"])
+	_add_item("story_mixtape", "Cursed Chiptune Cart", "Plays 1 bar of your custom beat on crit for +4 bonus DMG; unlocks Nyanbert audio roast.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["story_relic", "gm_mixtape"])
+	_add_item("story_sketch_blade", "Questionable Relic", "Flashes your custom 16x16 'sword' on attack/counter for +5 DMG; Nyanbert refuses to describe it.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 0, 0, ["story_relic", "gm_sketch_blade"])
+	_add_item("story_indie_flop", "0/10 Indie Masterpiece", "+2 ATK, +2 Char Limit, flashes your custom 16x16 'sword' on counter; unlocks secret ending credit.", ItemData.Category.PASSIVE, ItemData.Rarity.POWERFUL, 0, 2, 2, ["story_relic", "gm_indie_flop"])
+
 func _register_confirmed_pickups() -> void:
 	var defs := [
 		["med", "med", "Medkit (+25 HP)", PickupData.PickupType.HEAL, 25],

@@ -54,6 +54,9 @@ var _type_idle: float = 0.0
 var _type_press: float = 0.0 ## seconds the finger stays down
 var _type_at: Vector2 = TYPE_HOME
 var _type_target: Vector2 = TYPE_HOME
+var _finger_hijack_t: float = 0.0 ## >0: BSOD boss is physically pulling/nudging the player's finger
+var _finger_hijack_target: Vector2 = TYPE_HOME
+var _finger_hijack_tap: bool = false
 # AFK trick: the tablet spins on the tip of one finger.
 var _spin_hand: Node3D = null
 var _spinning: bool = false
@@ -80,6 +83,62 @@ var _split_drop: float = 0.0 ## 1 = both halves have fallen out of view
 var _tape_mesh: MeshInstance3D = null ## tape over the seam, stays until the end of the run
 var _taped: bool = false
 var _shards: Array[Dictionary] = [] ## {"node", "vel", "spin", "left"}
+
+# AFK Idle Variety: spin, napkin->random dish, holographic food (no napkin), holographic Arp/Gio nag.
+enum IdleTrick { NONE, SPIN, NAPKIN_DISH, HOLO_FOOD, HOLO_NPC }
+const IDLE_DISH_COUNT := 9
+const IDLE_DISH_DIR := "res://assets/pngs/idle_dishes/"
+const HOLO_NPC_SPECS: Array[Dictionary] = [
+	{
+		"id": "arp",
+		"open": "res://assets/pngs/arp/open-arp.png",
+		"closed": "res://assets/pngs/arp/close-arp.png",
+		"voice": "voice_duo_1",
+		"tint": Color(0.25, 0.92, 1.0),
+		"lines": [
+			"ARP: Stop wasting time! Type something!",
+			"ARP: Quit staring at the tablet. We're on the clock.",
+			"ARP: Move it, operator! No time to idle!",
+		],
+	},
+	{
+		"id": "gio",
+		"open": "res://assets/pngs/gio/gio-open.png",
+		"closed": "res://assets/pngs/gio/gio-closed.png",
+		"voice": "voice_duo_2",
+		"tint": Color(0.45, 0.78, 1.0),
+		"lines": [
+			"GIO: Hello?! Don't waste time! Press a key!",
+			"GIO: Less daydreaming, more moving! Come on!",
+			"GIO: Are you asleep?! Stop wasting time!",
+		],
+	},
+]
+var _idle_trick: int = IdleTrick.NONE
+var _idle_last_trick: int = IdleTrick.NONE
+var _idle_manual: bool = false
+var _idle_manual_grace: float = 0.0
+var _idle_t: float = 0.0
+var _idle_dish_idx: int = 0
+var _idle_npc_id: String = ""
+var _idle_npc_line: String = ""
+var _idle_npc_tex_open: Texture2D = null
+var _idle_npc_tex_closed: Texture2D = null
+var _idle_props_root: Node3D = null
+var _dish_mesh: MeshInstance3D = null
+var _napkin_mesh: MeshInstance3D = null
+var _holo_beam: MeshInstance3D = null
+var _holo_mesh: MeshInstance3D = null
+var _holo_caption: Label3D = null
+var _holo_shader: Shader = null
+var _napkin_tex: Texture2D = null
+var _dish_tex_cache: Dictionary = {}
+var _idle_tween: Tween = null
+var _napkin_pos: Vector3 = Vector3(1.5, -0.35, 0.09)
+var _napkin_rot_z: float = 0.0
+var _napkin_vis: bool = false
+var _dish_vis: bool = false
+var _holo_scale_t: float = 0.0
 
 const ZOOM_MIN: float = -0.24
 const ZOOM_MAX: float = 0.18
@@ -411,20 +470,147 @@ func _build_hands() -> void:
 	_spin_hand = _make_hand(HAND_SPIN)
 	_spin_hand.name = "SpinHand"
 	add_child(_spin_hand)
+	_build_idle_props()
 	_update_hands()
 
-## Same loading path as RoomBillboard2D._load_pixelated_tex: imported texture if there is
-## one, raw PNG otherwise (fresh clone without an editor import), NEAREST down to pixel_h.
+func _build_idle_props() -> void:
+	if tablet_pivot == null or _idle_props_root != null:
+		return
+	_idle_props_root = Node3D.new()
+	_idle_props_root.name = "IdleProps"
+	tablet_pivot.add_child(_idle_props_root)
+
+	if ResourceLoader.exists("res://assets/shaders/hologram_idle.gdshader"):
+		_holo_shader = load("res://assets/shaders/hologram_idle.gdshader") as Shader
+
+	# 1. Flat dish revealed on the tablet screen after moving the napkin
+	_dish_mesh = MeshInstance3D.new()
+	_dish_mesh.name = "NapkinDish"
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.84, 0.62)
+	_dish_mesh.mesh = dq
+	var dmat := StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_dish_mesh.material_override = dmat
+	_dish_mesh.position = Vector3(0.0, 0.01, 0.056)
+	_dish_mesh.visible = false
+	_idle_props_root.add_child(_dish_mesh)
+
+	# 2. White linen napkin waved across the tablet
+	_napkin_mesh = MeshInstance3D.new()
+	_napkin_mesh.name = "NapkinCloth"
+	var nq := QuadMesh.new()
+	nq.size = Vector2(1.18, 0.94)
+	_napkin_mesh.mesh = nq
+	var nmat := StandardMaterial3D.new()
+	nmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	nmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	nmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	nmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_napkin_tex = _load_hand_tex(IDLE_DISH_DIR + "napkin.png", 160)
+	if _napkin_tex != null:
+		nmat.albedo_texture = _napkin_tex
+	_napkin_mesh.material_override = nmat
+	_napkin_mesh.visible = false
+	_idle_props_root.add_child(_napkin_mesh)
+
+	# 3. Holographic projection beam rising from the tablet screen
+	_holo_beam = MeshInstance3D.new()
+	_holo_beam.name = "HoloBeam"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.42
+	cyl.bottom_radius = 0.14
+	cyl.height = 0.56
+	cyl.radial_segments = 16
+	cyl.cap_top = false
+	cyl.cap_bottom = false
+	_holo_beam.mesh = cyl
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bmat.albedo_color = Color(0.18, 0.85, 1.0, 0.22)
+	_holo_beam.material_override = bmat
+	_holo_beam.position = Vector3(0.0, 0.28, 0.08)
+	_holo_beam.visible = false
+	_idle_props_root.add_child(_holo_beam)
+
+	# 4. Floating holographic quad (displays either random fine-dining food OR Arp / Gio)
+	_holo_mesh = MeshInstance3D.new()
+	_holo_mesh.name = "HoloProjection"
+	var hq := QuadMesh.new()
+	hq.size = Vector2(0.76, 0.62)
+	_holo_mesh.mesh = hq
+	if _holo_shader != null:
+		var smat := ShaderMaterial.new()
+		smat.shader = _holo_shader
+		_holo_mesh.material_override = smat
+	else:
+		var fmat := StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		fmat.albedo_color = Color(0.45, 0.95, 1.0, 0.85)
+		_holo_mesh.material_override = fmat
+	_holo_mesh.position = Vector3(0.0, 0.44, 0.11)
+	_holo_mesh.visible = false
+	_idle_props_root.add_child(_holo_mesh)
+
+	# 5. Holographic speech caption for Arp / Gio nagging us not to waste time
+	_holo_caption = Label3D.new()
+	_holo_caption.name = "HoloCaption"
+	_holo_caption.text = ""
+	_holo_caption.modulate = Color(0.42, 0.96, 1.0, 0.95)
+	_holo_caption.outline_modulate = Color(0.02, 0.08, 0.14, 0.95)
+	_holo_caption.font_size = 34
+	_holo_caption.outline_size = 10
+	_holo_caption.pixel_size = 0.0028
+	_holo_caption.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_holo_caption.no_depth_test = true
+	_holo_caption.render_priority = 9
+	_holo_caption.position = Vector3(0.0, 0.84, 0.12)
+	_holo_caption.visible = false
+	_idle_props_root.add_child(_holo_caption)
+
+func _get_dish_tex(idx: int) -> Texture2D:
+	var ci := posmod(idx, IDLE_DISH_COUNT)
+	if not _dish_tex_cache.has(ci):
+		_dish_tex_cache[ci] = _load_hand_tex(IDLE_DISH_DIR + "dish_%d.png" % ci, 144)
+	return _dish_tex_cache[ci] as Texture2D
+
+func _set_holo_visual(tex: Texture2D, tint: Color, quad_sz: Vector2) -> void:
+	if _holo_mesh == null:
+		return
+	var hq := _holo_mesh.mesh as QuadMesh
+	if hq != null:
+		hq.size = quad_sz
+	var mat := _holo_mesh.material_override
+	if mat is ShaderMaterial:
+		var sm := mat as ShaderMaterial
+		sm.set_shader_parameter("albedo_tex", tex)
+		sm.set_shader_parameter("holo_tint", Vector3(tint.r, tint.g, tint.b))
+	elif mat is StandardMaterial3D:
+		var st := mat as StandardMaterial3D
+		st.albedo_texture = tex
+		st.albedo_color = Color(tint.r, tint.g, tint.b, 0.86)
+	if _holo_beam != null and _holo_beam.material_override is StandardMaterial3D:
+		(_holo_beam.material_override as StandardMaterial3D).albedo_color = Color(tint.r, tint.g, tint.b, 0.24)
+
+## Prefer raw PNG on disk in dev/fresh clones (avoids missing .godot/imported/*.ctex errors),
+## falling back to ResourceLoader in exported PCK builds; NEAREST down to pixel_h.
 func _load_hand_tex(res_path: String, pixel_h: int) -> Texture2D:
 	var img: Image = null
-	if ResourceLoader.exists(res_path):
+	var abs_p := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_p):
+		img = Image.load_from_file(abs_p)
+	if img == null and ResourceLoader.exists(res_path):
 		var t := load(res_path) as Texture2D
 		if t != null:
 			img = t.get_image()
-	if img == null:
-		var abs_p := ProjectSettings.globalize_path(res_path)
-		if FileAccess.file_exists(abs_p):
-			img = Image.load_from_file(abs_p)
 	if img == null:
 		return null
 	if img.is_compressed():
@@ -538,6 +724,28 @@ func _type_key_pos(k: InputEventKey) -> Vector2:
 	return TYPE_KEYS.position + TYPE_KEYS.size * uv
 
 func _tick_typing(delta: float) -> void:
+	if _finger_hijack_t > 0.0:
+		if _is_flipped or absf(_pose_t) > 0.5 or _grip_t > 0.05 or _paw_handoff_t > 0.01:
+			_finger_hijack_t = 0.0
+			_finger_hijack_tap = false
+		else:
+			_finger_hijack_t = maxf(0.0, _finger_hijack_t - delta)
+			_type_on = true
+			_type_idle = 0.0
+			_type_target = _finger_hijack_target + Vector2(sin(_time * 48.0) * 0.014, cos(_time * 55.0) * 0.012)
+			if _finger_hijack_tap and _finger_hijack_t <= 0.14:
+				_type_press = maxf(_type_press, TYPE_PRESS_TIME)
+				_finger_hijack_tap = false
+	elif _is_bsod_active() and not _is_flipped and absf(_pose_t) <= 0.5 and _grip_t <= 0.05 and _paw_handoff_t <= 0.01 and _is_tablet_shown():
+		var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport)
+		if hit_vp.x >= 0.0:
+			var local_pt := _screen_vp_to_tablet_local(hit_vp)
+			if local_pt != Vector2.INF:
+				_type_on = true
+				_type_idle = 0.0
+				_type_target = local_pt
+				if _type_t <= 0.5:
+					_type_at = local_pt
 	if _type_on:
 		_type_idle += delta
 		if _type_idle >= TYPE_LEAVE_AFTER or _is_flipped or absf(_pose_t) > 0.5:
@@ -547,33 +755,318 @@ func _tick_typing(delta: float) -> void:
 	if _type_t > 0.85: # the tap waits until the hand has arrived
 		_type_press = maxf(0.0, _type_press - delta)
 
+## Converts a 2D pixel coordinate on TerminalViewport (e.g. 560x280 BSOD desktop)
+## into TabletPivot-local (x, y) coordinates for the 3D pointing finger.
+func _screen_vp_to_tablet_local(vp_pos: Vector2) -> Vector2:
+	var vp_sz := Vector2(560.0, 280.0)
+	if terminal_viewport != null and terminal_viewport.size.x > 0 and terminal_viewport.size.y > 0:
+		vp_sz = Vector2(terminal_viewport.size)
+	var u := clampf(vp_pos.x / maxf(vp_sz.x, 1.0), 0.0, 1.0)
+	var v := clampf(vp_pos.y / maxf(vp_sz.y, 1.0), 0.0, 1.0)
+	var q_sz := Vector2(1.48, 0.78)
+	var xform := Transform3D.IDENTITY
+	if screen_mesh != null:
+		xform = screen_mesh.transform
+		var qm := screen_mesh.mesh as QuadMesh
+		if qm != null:
+			q_sz = qm.size
+	var pivot_local := xform * Vector3((u - 0.5) * q_sz.x, (0.5 - v) * q_sz.y, 0.0)
+	return Vector2(pivot_local.x, pivot_local.y)
+
+## Moves the 3D right index finger directly over a 2D point on the tablet screen and optionally taps down.
+func point_finger_at_screen(vp_pos: Vector2, pressed: bool = false) -> void:
+	if _is_flipped or absf(_pose_t) > 0.5 or _grip_t > 0.05:
+		return
+	var local_pt := _screen_vp_to_tablet_local(vp_pos)
+	if local_pt == Vector2.INF:
+		return
+	if pressed:
+		_finger_hijack_t = 0.0
+		_finger_hijack_tap = false
+		_type_press = maxf(_type_press, TYPE_PRESS_TIME * 1.4)
+	elif _finger_hijack_t > 0.0:
+		return
+	_type_on = true
+	_type_idle = 0.0
+	_type_target = local_pt
+	if _type_t <= 0.5:
+		_type_at = local_pt
+
+## BSOD Boss physically grabs/nudges the 3D index finger to a target point on the tablet screen.
+func nudge_finger_to_screen(vp_pos: Vector2, hold_sec: float = 0.45, tap: bool = false) -> void:
+	if _is_flipped or absf(_pose_t) > 0.5 or _grip_t > 0.05:
+		return
+	var local_pt := _screen_vp_to_tablet_local(vp_pos)
+	if local_pt == Vector2.INF:
+		return
+	_finger_hijack_t = maxf(0.1, hold_sec)
+	_finger_hijack_target = local_pt
+	_finger_hijack_tap = tap
+	_type_on = true
+	_type_idle = 0.0
+	_type_target = local_pt
+	if _type_t <= 0.5:
+		_type_at = local_pt
+
+func release_finger_hijack() -> void:
+	_finger_hijack_t = 0.0
+	_finger_hijack_tap = false
+
+func get_finger_state() -> Dictionary:
+	return {
+		"on": _type_on,
+		"t": _type_t,
+		"target": _type_target,
+		"at": _type_at,
+		"press": _type_press,
+		"hijack_t": _finger_hijack_t,
+	}
+
 # --- AFK: spinning the tablet on one finger ------------------------------------
 
 func _can_spin() -> bool:
 	if _is_flipped or absf(_pose_t) > 0.01 or _paw_handoff_t > 0.01 or not _is_tablet_shown() or _is_bsod_active():
 		return false
+	if _idle_manual:
+		return true
 	var term := _get_terminal_ui()
 	return term != null and term.has_method("is_afk") and bool(term.is_afk())
 
 func _tick_afk_spin(delta: float) -> void:
+	if _idle_manual_grace > 0.0:
+		_idle_manual_grace = maxf(0.0, _idle_manual_grace - delta)
 	if not _can_spin():
 		_afk_t = 0.0
-		if _spinning:
+		if _spinning or _idle_trick != IdleTrick.NONE:
 			stop_spin()
 		return
-	_afk_t += delta
-	if not _spinning:
+	if _idle_trick == IdleTrick.NONE:
+		_afk_t += delta
 		if _afk_t >= SPIN_AFTER:
-			_start_spin()
+			_start_random_idle_trick()
 		return
-	_spin_time += delta
-	if _spin_kicks == 0:
-		return # still being picked up and wound back, see _start_spin()
-	_spin_speed *= exp(-SPIN_FRICTION * delta)
-	_spin_angle = wrapf(_spin_angle - _spin_speed * delta, -180.0, 180.0)
-	_kick_wait -= delta
-	if _kick_wait <= 0.0 and (_spin_kicks < SPIN_KICKS.size() or _spin_speed < SPIN_KEEP):
-		_push_tablet(false)
+
+	_idle_t += delta
+	match _idle_trick:
+		IdleTrick.SPIN:
+			_spin_time += delta
+			if _spin_kicks == 0:
+				return # still being picked up and wound back, see _start_spin()
+			_spin_speed *= exp(-SPIN_FRICTION * delta)
+			_spin_angle = wrapf(_spin_angle - _spin_speed * delta, -180.0, 180.0)
+			_kick_wait -= delta
+			if _kick_wait <= 0.0 and (_spin_kicks < SPIN_KICKS.size() or _spin_speed < SPIN_KEEP):
+				_push_tablet(false)
+		IdleTrick.NAPKIN_DISH:
+			_update_napkin_idle_visuals()
+		IdleTrick.HOLO_FOOD, IdleTrick.HOLO_NPC:
+			_update_holo_idle_visuals()
+
+func _start_random_idle_trick() -> void:
+	var pool: Array[int] = [IdleTrick.NAPKIN_DISH, IdleTrick.HOLO_FOOD, IdleTrick.HOLO_NPC, IdleTrick.SPIN]
+	var choices: Array[int] = []
+	for t in pool:
+		if t != _idle_last_trick:
+			choices.append(t)
+	var pick: int = choices[randi() % choices.size()] if not choices.is_empty() else IdleTrick.NAPKIN_DISH
+	_start_idle_trick_enum(pick)
+
+## Launches a specific idle trick ("spin", "napkin", "holofood", "holonpc") or random when empty.
+func trigger_idle_trick(kind: String = "", manual: bool = true) -> String:
+	var k := kind.strip_edges().to_lower()
+	if k == "stop" or k == "off" or k == "none":
+		stop_spin()
+		return "none"
+	var chosen := IdleTrick.NONE
+	match k:
+		"spin":
+			chosen = IdleTrick.SPIN
+		"napkin", "dish", "napkin_dish":
+			chosen = IdleTrick.NAPKIN_DISH
+		"holofood", "food", "holo_food":
+			chosen = IdleTrick.HOLO_FOOD
+		"holonpc", "npc", "arp", "gio", "holo_npc":
+			chosen = IdleTrick.HOLO_NPC
+		_:
+			var pool: Array[int] = [IdleTrick.NAPKIN_DISH, IdleTrick.HOLO_FOOD, IdleTrick.HOLO_NPC, IdleTrick.SPIN]
+			chosen = pool[randi() % pool.size()]
+	stop_spin()
+	_idle_manual = manual
+	_idle_manual_grace = 0.25 if manual else 0.0
+	_start_idle_trick_enum(chosen, k if (k == "arp" or k == "gio") else "")
+	match chosen:
+		IdleTrick.SPIN:
+			return "spin"
+		IdleTrick.NAPKIN_DISH:
+			return "napkin"
+		IdleTrick.HOLO_FOOD:
+			return "holofood"
+		IdleTrick.HOLO_NPC:
+			return "holonpc:" + _idle_npc_id
+	return "none"
+
+func _start_idle_trick_enum(trick: int, forced_npc: String = "") -> void:
+	_idle_trick = trick
+	_idle_last_trick = trick
+	_idle_t = 0.0
+	match trick:
+		IdleTrick.SPIN:
+			_start_spin()
+		IdleTrick.NAPKIN_DISH:
+			_start_napkin_dish_idle()
+		IdleTrick.HOLO_FOOD:
+			_start_holo_food_idle()
+		IdleTrick.HOLO_NPC:
+			_start_holo_npc_idle(forced_npc)
+
+func _restart_idle_tween() -> Tween:
+	if _idle_tween != null and _idle_tween.is_valid():
+		_idle_tween.kill()
+	_idle_tween = create_tween()
+	return _idle_tween
+
+func _start_napkin_dish_idle() -> void:
+	_idle_dish_idx = randi() % IDLE_DISH_COUNT
+	_napkin_vis = true
+	_dish_vis = false
+	_holo_scale_t = 0.0
+	_napkin_pos = Vector3(1.45, -0.30, 0.09)
+	_napkin_rot_z = -18.0
+	if _dish_mesh != null and _dish_mesh.material_override is StandardMaterial3D:
+		(_dish_mesh.material_override as StandardMaterial3D).albedo_texture = _get_dish_tex(_idle_dish_idx)
+	if _holo_beam != null:
+		_holo_beam.visible = false
+	if _holo_mesh != null:
+		_holo_mesh.visible = false
+	if _holo_caption != null:
+		_holo_caption.visible = false
+	# Right hand lets go of the edge to flourish the napkin across the tablet
+	var htw := _restart_spin_tween()
+	htw.tween_property(self, "_right_out_t", 0.85, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	htw.tween_property(self, "_right_out_t", 0.0, 0.35).set_delay(1.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var tw := _restart_idle_tween()
+	# 1. Sweep napkin over the tablet
+	tw.tween_property(self, "_napkin_pos", Vector3(0.0, 0.02, 0.09), 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "_napkin_rot_z", 5.0, 0.48)
+	# 2. Dramatic magician wiggle -> spawn random fine-dining dish underneath
+	tw.tween_callback(func() -> void:
+		_dish_vis = true
+		var am := _get_am()
+		if am and am.has_method("play_sfx"):
+			am.play_sfx("tablet_flip", 0.08)
+	)
+	tw.tween_property(self, "_napkin_pos", Vector3(-0.08, 0.06, 0.10), 0.24).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(self, "_napkin_rot_z", -6.0, 0.24)
+	# 3. Whisk napkin away to reveal the plated fine-dining dish on the tablet!
+	tw.tween_property(self, "_napkin_pos", Vector3(1.65, 0.42, 0.12), 0.46).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, "_napkin_rot_z", -28.0, 0.46)
+	tw.tween_callback(func() -> void:
+		_napkin_vis = false
+		var am := _get_am()
+		if am and am.has_method("play_sfx"):
+			am.play_sfx("item_shiny", 0.05)
+	)
+	_update_napkin_idle_visuals()
+
+func _start_holo_food_idle() -> void:
+	# Pure holographic projection — NO napkin, ONLY floating holographic fine-dining food
+	_idle_dish_idx = randi() % IDLE_DISH_COUNT
+	_napkin_vis = false
+	_dish_vis = false
+	_holo_scale_t = 0.0
+	_set_holo_visual(_get_dish_tex(_idle_dish_idx), Color(0.24, 0.96, 0.88), Vector2(0.74, 0.56))
+	if _holo_caption != null:
+		_holo_caption.visible = false
+	var am := _get_am()
+	if am and am.has_method("play_sfx"):
+		am.play_sfx("item_shiny", 0.10)
+	var tw := _restart_idle_tween()
+	tw.tween_property(self, "_holo_scale_t", 1.0, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_update_holo_idle_visuals()
+
+func _start_holo_npc_idle(forced_npc: String = "") -> void:
+	# Holographic Arp or Gio beaming up to nag the player not to waste time!
+	_napkin_vis = false
+	_dish_vis = false
+	_holo_scale_t = 0.0
+	var spec: Dictionary = HOLO_NPC_SPECS[randi() % HOLO_NPC_SPECS.size()]
+	if not forced_npc.is_empty():
+		for sp in HOLO_NPC_SPECS:
+			if str(sp["id"]) == forced_npc:
+				spec = sp
+				break
+	_idle_npc_id = str(spec["id"])
+	var lines: Array = spec["lines"]
+	_idle_npc_line = str(lines[randi() % lines.size()])
+	_idle_npc_tex_open = _load_hand_tex(str(spec["open"]), 160)
+	_idle_npc_tex_closed = _load_hand_tex(str(spec["closed"]), 160)
+	var tint: Color = spec["tint"]
+	_set_holo_visual(_idle_npc_tex_open if _idle_npc_tex_open != null else _idle_npc_tex_closed, tint, Vector2(0.68, 0.72))
+	if _holo_caption != null:
+		_holo_caption.text = _idle_npc_line
+		_holo_caption.modulate = Color(tint.r, tint.g, tint.b, 0.96)
+		_holo_caption.visible = true
+	var am := _get_am()
+	if am and am.has_method("play_sfx"):
+		am.play_sfx(str(spec["voice"]), 0.06)
+	var tw := _restart_idle_tween()
+	tw.tween_property(self, "_holo_scale_t", 1.0, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_update_holo_idle_visuals()
+
+func _update_napkin_idle_visuals() -> void:
+	if _napkin_mesh != null:
+		_napkin_mesh.visible = _napkin_vis and _idle_props_root != null and _hands_root != null and _hands_root.visible
+		_napkin_mesh.position = _napkin_pos + Vector3(0.0, sin(_idle_t * 9.0) * 0.012, 0.0)
+		_napkin_mesh.rotation_degrees = Vector3(0.0, 0.0, _napkin_rot_z + sin(_idle_t * 7.0) * 2.5)
+	if _dish_mesh != null:
+		_dish_mesh.visible = _dish_vis and _hands_root != null and _hands_root.visible
+		_dish_mesh.position = Vector3(0.0, 0.01 + sin(_idle_t * 2.4) * 0.004, 0.056)
+		_dish_mesh.rotation_degrees = Vector3(0.0, 0.0, sin(_idle_t * 1.8) * 1.6)
+	if _holo_beam != null:
+		_holo_beam.visible = false
+	if _holo_mesh != null:
+		_holo_mesh.visible = false
+	if _holo_caption != null:
+		_holo_caption.visible = false
+
+func _update_holo_idle_visuals() -> void:
+	var vis := _holo_scale_t > 0.02 and (_hands_root == null or _hands_root.visible)
+	if _napkin_mesh != null:
+		_napkin_mesh.visible = false
+	if _dish_mesh != null:
+		_dish_mesh.visible = false
+	if _holo_beam != null:
+		_holo_beam.visible = vis
+		_holo_beam.scale = Vector3(maxf(0.01, _holo_scale_t), maxf(0.01, _holo_scale_t), maxf(0.01, _holo_scale_t))
+	if _holo_mesh != null:
+		_holo_mesh.visible = vis
+		var bob := sin(_idle_t * 2.6) * 0.024
+		_holo_mesh.position = Vector3(0.0, 0.44 + bob, 0.11)
+		_holo_mesh.rotation_degrees = Vector3(0.0, sin(_idle_t * 1.6) * 18.0, 0.0)
+		var sc := maxf(0.01, _holo_scale_t)
+		_holo_mesh.scale = Vector3(sc, sc, 1.0)
+		# Mouth-flap animation while Arp/Gio scold us for wasting time
+		if _idle_trick == IdleTrick.HOLO_NPC and _idle_npc_tex_open != null and _idle_npc_tex_closed != null:
+			var mouth_open := fposmod(_idle_t, 0.34) < 0.18
+			var cur_tex := _idle_npc_tex_open if mouth_open else _idle_npc_tex_closed
+			if _holo_mesh.material_override is ShaderMaterial:
+				(_holo_mesh.material_override as ShaderMaterial).set_shader_parameter("albedo_tex", cur_tex)
+			elif _holo_mesh.material_override is StandardMaterial3D:
+				(_holo_mesh.material_override as StandardMaterial3D).albedo_texture = cur_tex
+	if _holo_caption != null:
+		_holo_caption.visible = vis and _idle_trick == IdleTrick.HOLO_NPC
+		_holo_caption.position = Vector3(0.0, 0.84 + sin(_idle_t * 2.6) * 0.02, 0.12)
+
+func get_idle_trick_state() -> Dictionary:
+	return {
+		"trick": _idle_trick,
+		"dish_idx": _idle_dish_idx,
+		"napkin_vis": _napkin_vis,
+		"dish_vis": _dish_vis,
+		"holo_scale": _holo_scale_t,
+		"npc_id": _idle_npc_id,
+		"npc_line": _idle_npc_line,
+	}
 
 func _restart_spin_tween() -> Tween:
 	if _spin_tween != null and _spin_tween.is_valid():
@@ -617,11 +1110,30 @@ func _push_tablet(from_edge: bool) -> void:
 	_left_tween.tween_property(self, "_left_free_pos", PUSH_TO, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_left_tween.tween_property(self, "_left_free_pos", PUSH_OUT, 0.36).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 
-## The player is back: finish the turn the short way and take the edges again.
+## The player is back: finish the turn the short way and take the edges again,
+## and clear any active napkin/dish or holographic idle projection.
 func stop_spin() -> void:
 	_spinning = false
+	_idle_trick = IdleTrick.NONE
+	_idle_manual = false
+	_idle_manual_grace = 0.0
 	_afk_t = 0.0
 	_spin_speed = 0.0
+	_napkin_vis = false
+	_dish_vis = false
+	_holo_scale_t = 0.0
+	if _idle_tween != null and _idle_tween.is_valid():
+		_idle_tween.kill()
+	if _napkin_mesh != null:
+		_napkin_mesh.visible = false
+	if _dish_mesh != null:
+		_dish_mesh.visible = false
+	if _holo_beam != null:
+		_holo_beam.visible = false
+	if _holo_mesh != null:
+		_holo_mesh.visible = false
+	if _holo_caption != null:
+		_holo_caption.visible = false
 	if _left_tween != null and _left_tween.is_valid():
 		_left_tween.kill()
 	var tw := _restart_spin_tween()
@@ -654,6 +1166,7 @@ func can_parry() -> bool:
 ## Enemy turn starts: turn the screen side back to the player.
 func enter_combat_stance() -> void:
 	_type_on = false
+	release_finger_hijack()
 	if _is_flipped:
 		_is_flipped = false
 		_scratching_back = false
@@ -672,6 +1185,7 @@ func reset_combat_pose() -> void:
 	_act_pos = Vector3.ZERO
 	_act_rot = Vector3.ZERO
 	_grip_t = 0.0
+	release_finger_hijack()
 	_show_counter_cue(false)
 
 ## BIOS over the paused game: hold the tablet docked, screen side up, whatever it was doing
@@ -709,6 +1223,7 @@ func end_menu_pose() -> void:
 func play_parry_block(hold: bool = true) -> void:
 	_show_counter_cue(hold)
 	_type_on = false
+	release_finger_hijack()
 	_type_t = 0.0 # a finger still on the way back from the keys: the hand is needed now
 	var tw := _restart_act_tween()
 	# 1) snap into the two-handed grip and punch it toward the strike
@@ -1253,6 +1768,8 @@ func handle_root_mouse_event(event: InputEventMouse) -> bool:
 	var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, tab_vp_pos)
 	if hit_vp.x < 0.0:
 		return false
+	if _is_bsod_active():
+		point_finger_at_screen(hit_vp, event is InputEventMouseButton and event.pressed)
 	var ev_copy := event.duplicate() as InputEventMouse
 	if ev_copy == null:
 		return false
@@ -1403,6 +1920,8 @@ func _input(event: InputEvent) -> void:
 				return
 	if not _is_flipped and terminal_viewport:
 		if event is InputEventKey:
+			if event.is_pressed() and _idle_manual and _idle_manual_grace <= 0.0:
+				stop_spin()
 			var term := _get_terminal_ui()
 			var was_afk := term != null and term.has_method("is_afk") and bool(term.is_afk()) # that key only wakes the screen
 			terminal_viewport.push_input(event)
@@ -1413,6 +1932,8 @@ func _input(event: InputEvent) -> void:
 		elif event is InputEventMouseButton or event is InputEventMouseMotion:
 			var hit_vp := _raycast_quad_to_vp(screen_mesh, terminal_viewport, Vector2(-1.0, -1.0))
 			if hit_vp.x >= 0.0:
+				if _is_bsod_active():
+					point_finger_at_screen(hit_vp, event is InputEventMouseButton and event.pressed)
 				var ev_copy := event.duplicate() as InputEventMouse
 				if ev_copy != null:
 					ev_copy.position = hit_vp
