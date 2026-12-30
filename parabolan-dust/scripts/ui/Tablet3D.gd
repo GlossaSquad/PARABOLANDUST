@@ -825,7 +825,7 @@ func get_finger_state() -> Dictionary:
 # --- AFK: spinning the tablet on one finger ------------------------------------
 
 func _can_spin() -> bool:
-	if _is_flipped or absf(_pose_t) > 0.01 or _paw_handoff_t > 0.01 or not _is_tablet_shown() or _is_bsod_active():
+	if _broken or _is_flipped or absf(_pose_t) > 0.01 or _paw_handoff_t > 0.01 or not _is_tablet_shown() or _is_bsod_active():
 		return false
 	if _idle_manual:
 		return true
@@ -876,6 +876,8 @@ func trigger_idle_trick(kind: String = "", manual: bool = true) -> String:
 	var k := kind.strip_edges().to_lower()
 	if k == "stop" or k == "off" or k == "none":
 		stop_spin()
+		return "none"
+	if _broken:
 		return "none"
 	var chosen := IdleTrick.NONE
 	match k:

@@ -1640,7 +1640,7 @@ func _trigger_player_death() -> void:
 		return
 	_death_screen_active = true
 	_death_can_restart = false
-	_drop_paper_mode() # the death message needs the tablet
+	_drop_paper_mode() # the menu after the blackout needs a working tablet
 	_startup_transition_id += 1
 	_owo_active = false
 	if _ep_active:
@@ -1918,7 +1918,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 		AudioManager.play_sfx("bad_command")
 		_append_log("[color=red]Permission denied: '%s' requires sudo rights outside a Rhythm Phantom encounter.[/color]" % verb)
 		return
-	if verb in ["boss", "@boss", "fnf", "@fnf", "@door", "@edmerge", "@flat"]:
+	if verb in ["boss", "@boss", "fnf", "@fnf", "@door", "@edmerge", "@flat", "@maker", "@idle"]:
 		_drop_paper_mode() # these take the screen or the tablet over
 	match verb:
 		"call", "nyanbert":
@@ -2039,6 +2039,15 @@ func _execute_free_command(verb: String, args: Array) -> void:
 						pb.start_boss()
 				"emma", "mom":
 					_start_emma_final_boss()
+				"tablet", "breaker":
+					var tres := RunState.debug_spawn_tablet_breaker(str(args[1]).to_lower() if args.size() >= 2 else "")
+					if bool(tres["ok"]):
+						current_mode = "attack"
+						_apply_current_run_room_3d()
+						for l in GameplayLoop.describe_room(RunState):
+							_append_log(l)
+					else:
+						_append_log("[color=red]%s[/color]" % str(tres["msg"]))
 				"maker", "gamemaker":
 					if _is_tablet_fullscreen:
 						_set_tablet_fullscreen(false, true)
@@ -2046,7 +2055,7 @@ func _execute_free_command(verb: String, args: Array) -> void:
 					_append_log("[color=aqua][NYANBERT'S GAME MAKER] Make me a game right now, human![/color]")
 					gm_b.start_minigame()
 				_:
-					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma | maker>[/color]")
+					_append_log("[color=yellow]usage: @boss <door | bsod | pencil | emma | maker | tablet [enemy]>[/color]")
 		"@maker":
 			if _is_tablet_fullscreen:
 				_set_tablet_fullscreen(false, true)
